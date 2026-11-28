@@ -14,7 +14,7 @@ All notable changes to this project are documented in this file.
   On 6 GHz it is OWE only. The agent reports `supportOwe` at adoption, since
   the controller sends OWE only to APs that do (as `securityMode` 9).
   `OMADA_CAP_OWE=false` turns it off, and OWE SSIDs are then refused as
-  before. Clients on the open SSID are not listed yet.
+  before. Clients on the open SSID are listed and counted too.
 - `scripts/setup-openwrt.sh`: a setup wizard. It asks a few questions,
   detects the access point (and the JIDU6101 settings), sets a root password
   if there is none, sets the AP's address, writes `.env.ap`, runs the deploy

@@ -8,6 +8,7 @@ With the OWE capability on, the SSID is written as OpenWrt ``encryption owe``
 with ``owe_transition``: an open SSID plus a hidden OWE twin. Without it the
 SSID is refused, as before.
 """
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -17,6 +18,11 @@ from open_omada_device_agent.adapters.outbound.openwrt.capabilities import (
     detect_platform_capabilities,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.device_profile import GenericOpenWrtAccessPointProfile
+from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
+    OpenWrtHostapdClientTelemetry,
+    _augment_with_hostapd_ssid_stats,
+    hostapd_interfaces,
+)
 from open_omada_device_agent.ap_config import parse_config_body
 from open_omada_device_agent.domain import RadioBand
 from open_omada_device_agent.openwrt import CommandResult, OpenWrtUciAdapter, build_uci_batch, validate_update
@@ -241,3 +247,77 @@ def test_dev_cap_reports_owe_support(supported):
     profile._settings = SimpleNamespace()
 
     assert profile.dev_cap().get("supportOwe") is (True if supported else None)
+
+
+# ``ubus call network.wireless status`` for one OWE transition SSID (lab Jio,
+# trimmed): netifd lists only the OWE interface, not its open twin.
+OWE_STATUS = {
+    "radio1": {
+        "config": {"band": "5g", "channel": 149, "htmode": "HE80"},
+        "interfaces": [
+            {"ifname": "phy1-ap0", "config": {"ssid": "corp", "encryption": "psk2+ccmp"}},
+            {"ifname": "phy1-ap1", "config": {"ssid": "lab-open", "encryption": "owe", "owe_transition": True}},
+        ],
+    }
+}
+HOSTAPD_OBJECTS = "hostapd\nhostapd-auth\nhostapd.phy1-ap0\nhostapd.phy1-ap1\nhostapd.phy1-ap2\n"
+
+
+class _UbusRunner:
+    def __init__(self, status=OWE_STATUS, objects=HOSTAPD_OBJECTS, clients=None):
+        self.calls = []
+        self.status = status
+        self.objects = objects
+        self.clients = clients or {}
+
+    def run(self, args, *, input_text=None):
+        args = tuple(args)
+        self.calls.append(args)
+        if args == ("ubus", "call", "network.wireless", "status"):
+            return CommandResult(0, json.dumps(self.status), "")
+        if args == ("ubus", "list", "hostapd.*"):
+            return CommandResult(0, self.objects, "")
+        if args[:2] == ("ubus", "call") and args[3] == "get_status":
+            ssid = {"hostapd.phy1-ap2": "lab-open", "hostapd.phy1-ap1": "lab-openOWE"}.get(args[2], "x")
+            return CommandResult(0, json.dumps({"ssid": ssid}), "")
+        if args[:2] == ("ubus", "call") and args[3] == "get_clients":
+            return CommandResult(0, json.dumps({"clients": self.clients.get(args[2], {})}), "")
+        return CommandResult(1, "", "")
+
+
+def test_open_twin_of_an_owe_ssid_is_found():
+    interfaces = hostapd_interfaces(OWE_STATUS, _UbusRunner())
+
+    assert [(i.ifname, i.ssid, i.band) for i in interfaces] == [
+        ("phy1-ap0", "corp", RadioBand.FIVE_G),
+        ("phy1-ap1", "lab-open", RadioBand.FIVE_G),
+        ("phy1-ap2", "lab-open", RadioBand.FIVE_G),
+    ]
+
+
+def test_no_owe_ssid_means_no_extra_ubus_calls():
+    status = {"radio1": {"config": {"band": "5g"}, "interfaces": [OWE_STATUS["radio1"]["interfaces"][0]]}}
+    runner = _UbusRunner(status=status)
+
+    assert [i.ifname for i in hostapd_interfaces(status, runner)] == ["phy1-ap0"]
+    assert runner.calls == []
+
+
+def test_clients_on_both_owe_interfaces_are_listed_and_counted():
+    runner = _UbusRunner(
+        clients={
+            "hostapd.phy1-ap1": {"02:aa:bb:cc:dd:01": {"bytes": {"rx": 10, "tx": 20}}},
+            "hostapd.phy1-ap2": {"02:aa:bb:cc:dd:02": {"bytes": {"rx": 1, "tx": 2}}},
+        }
+    )
+
+    clients = OpenWrtHostapdClientTelemetry(runner).collect()
+    assert [(c.mac, c.ssid) for c in clients] == [
+        ("02:aa:bb:cc:dd:01", "lab-open"),
+        ("02:aa:bb:cc:dd:02", "lab-open"),
+    ]
+
+    payload = _augment_with_hostapd_ssid_stats({}, OWE_STATUS, _UbusRunner(clients=runner.clients))
+    stats = {item["ssid"]: item for item in payload["ssidStats_5G"]}
+    assert stats["lab-open"]["clntNum"] == 2
+    assert (stats["lab-open"]["down"], stats["lab-open"]["up"]) == (22, 11)
