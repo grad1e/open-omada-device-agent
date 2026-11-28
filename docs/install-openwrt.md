@@ -103,8 +103,8 @@ SSH asks for the AP's root password once. If you reset this AP before, first
 remove its old SSH key with `ssh-keygen -R 192.168.10.2`.
 
 The script installs `python3`, `python3-dotenv` and `python3-psutil` (plus
-`snmpd`, `lldpd`, `opennds`, `dnsmasq-full` and `conntrack` for SNMP, LLDP and
-the captive portal), copies the agent to `/root/open-omada-device-agent`, copies `.env.ap`
+`snmpd-ssl` (`snmpd` on opkg systems), `lldpd`, `opennds`, `dnsmasq-full`
+and `conntrack` for SNMP, LLDP and the captive portal), copies the agent to `/root/open-omada-device-agent`, copies `.env.ap`
 there as `.env`, installs the `open-omada-agent` boot service and starts it.
 The AP needs internet access for the packages. openNDS stays off until the
 controller configures a portal.
@@ -164,8 +164,8 @@ scripts/deploy-openwrt.sh --host root@192.168.10.2
 ```
 
 It installs the packages the agent uses (`python3`, `python3-dotenv`,
-`python3-psutil`, `snmpd`, `lldpd`, `opennds`, `dnsmasq-full`, `conntrack`) with `apk`
-or `opkg`; pass `--no-packages` to skip that. It syncs the source tree with
+`python3-psutil`, `snmpd-ssl` with `apk` or `snmpd` with `opkg`, `lldpd`,
+`opennds`, `dnsmasq-full`, `conntrack`); pass `--no-packages` to skip that. It syncs the source tree with
 `tar` over SSH and keeps the AP's `.env` unless you pass `--env FILE`. It
 writes the `/usr/bin/open-omada-agent` launcher, installs and enables the
 `open-omada-agent` boot service if it is missing, restarts it, and prints the
@@ -175,11 +175,18 @@ for all options (`--remote-dir`, `--no-restart`, `--no-packages`).
 ## JioRouter AX6000 (JIDU6101) notes
 
 - **Random MAC on some units.** Units with the December 2024 bootloader
-  (`MTKJIO_ATF_U-Boot_6148e527`) have no MAC address in flash that OpenWrt
-  can read, so the Ethernet MAC changes at every boot
-  ([openwrt/openwrt#26967](https://github.com/openwrt/openwrt/issues/26967)).
-  The agent warns about it. Pin the MAC from the label on the router before
-  you adopt it:
+  (`MTKJIO_ATF_U-Boot_6148e527`) have no `mac=` line in the `u-boot-env`
+  partition, so OpenWrt makes up new Ethernet and Wi-Fi MACs at every boot
+  ([openwrt/openwrt#26967](https://github.com/openwrt/openwrt/issues/26967);
+  Observed on a lab unit). The agent warns about it. Before you adopt, give
+  the agent the MAC from the label on the router in `.env.ap`:
+
+  ```sh
+  OMADA_DEVICE_MAC=<label MAC>
+  ```
+
+  That keeps the AP's identity in the controller stable. For a fixed
+  `br-lan` MAC too (for DHCP reservations), pin it as well:
 
   ```sh
   uci set network.@device[0].macaddr='<label MAC>'   # the br-lan device
@@ -187,9 +194,15 @@ for all options (`--remote-dir`, `--no-restart`, `--no-packages`).
   reboot
   ```
 
-  If the AP was already adopted with the random MAC, delete
-  `/root/open-omada-device-agent/.omada-device-mac`, forget the AP in the
-  controller, and adopt it again after the reboot.
+  Neither setting fixes the Wi-Fi MACs, which still change at every boot.
+  Adding the label MAC as `mac=` in `u-boot-env` fixes all of them at the
+  source.
+
+  If the AP was already adopted with a random MAC, push the new `.env.ap`
+  (`scripts/deploy-openwrt.sh --host ... --env .env.ap`), forget the AP in the
+  controller and adopt it again. `OMADA_DEVICE_MAC` overrides the saved
+  `/root/open-omada-device-agent/.omada-device-mac`; delete that file too, so
+  the random MAC cannot come back if you remove the setting later.
 - **Locate LED:** `OMADA_LED_BRIGHTNESS_PATH=/sys/class/leds/red:status/brightness`
   and `OMADA_LED_TRIGGER_PATH=/sys/class/leds/red:status/trigger`.
 - **Model to advertise:** `EAP683 UR` (dual-band Wi-Fi 6, 4x4, 160 MHz), as in
