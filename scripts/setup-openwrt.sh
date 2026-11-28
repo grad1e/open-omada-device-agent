@@ -146,6 +146,9 @@ valid_ipv4() {
     esac
     for part in $ip; do
         n=$((n + 1))
+        case "$part" in
+            0?*) warn "Write the address without leading zeros (192.168.10.2, not 192.168.10.02)."; return 1 ;;
+        esac
         if [ "${#part}" -gt 3 ] || [ "$part" -gt 255 ]; then
             warn "Each part of an IPv4 address is 0 to 255."
             return 1
@@ -310,7 +313,15 @@ update_account() {
     chmod 600 "$ENV_FILE" 2>/dev/null || true
 }
 
-ap() { ssh $SSH_OPTS "$AP_USER@$AP" "$@"; }
+# ap [-n] COMMAND: runs COMMAND on the AP. -n keeps ssh off the terminal's input.
+ap() {
+    if [ "${1:-}" = "-n" ]; then
+        shift
+        ssh -n $SSH_OPTS "$AP_USER@$AP" "$@"
+    else
+        ssh $SSH_OPTS "$AP_USER@$AP" "$@"
+    fi
+}
 
 close_ssh() {
     [ -n "$AP" ] || return 0
@@ -465,6 +476,7 @@ network() {
             ask gw "Your router (gateway)" "$(gateway_guess "$ip")" valid_ipv4
             ask dns "DNS server" "$gw" valid_ipv4
             cmds="uci set network.lan.proto='static'
+uci -q delete network.lan.netmask
 uci set network.lan.ipaddr='$ip/$prefix'
 uci set network.lan.gateway='$gw'
 uci -q delete network.lan.dns
@@ -491,6 +503,10 @@ uci set dhcp.lan.ra='disabled'"
     if [ "$PIN_MAC" -eq 1 ]; then
         cmds="${cmds:+$cmds
 }uci set network.@device[0].macaddr='$LABEL_MAC'"
+        # On DHCP a new MAC gets a new lease, so the address can change.
+        if [ "$how" = 3 ] && [ "$LAN_PROTO" = "dhcp" ]; then
+            NEW_AP=""
+        fi
     fi
     if [ -z "$cmds" ]; then
         ok "Keeping the AP at $AP."
@@ -622,7 +638,7 @@ device_account() {
         echo "Pushing the new settings to the AP."
         # Marks the log, so the check below only reads what the restarted agent writes.
         MARK="setup-$(date +%s)-$$-$tries"
-        ap "logger -t open_omada_setup $MARK" >/dev/null 2>&1 || true
+        ap -n "logger -t open_omada_setup $MARK" >/dev/null 2>&1 || true
         if ! "$DEPLOY" --host "$AP_USER@$AP" --env "$ENV_FILE" --no-packages >/dev/null; then
             err "Pushing the settings failed. Run this again later:"
             note "  scripts/deploy-openwrt.sh --host $AP_USER@$AP --env $ENV_FILE --no-packages"
@@ -690,13 +706,14 @@ ask_account() {
 
 # After a push, reads the agent log on the AP until the restarted agent's
 # reconnect is accepted (INFORM_RESPONSE) or rejected (Device Account
-# authentication rejected). Only lines after the wizard's mark ($1) and the
-# new agent's "Managed state found" count. Prints ok, rejected or unknown.
+# authentication rejected). Only lines after the wizard's mark ($1) from the
+# agent's current process (procd tags them open-omada-agent[PID]) count, so a
+# stopped agent's lines can't answer. Prints ok, rejected or unknown.
 CHECK_SCRIPT='
-log=$(logread -e open_omada 2>/dev/null | sed -n "/$1/,\$p")
-mark=$(printf "%s\n" "$log" | grep -n "Managed state found" | tail -n 1 | cut -d: -f1)
-[ -n "$mark" ] || { echo unknown; exit 0; }
-rest=$(printf "%s\n" "$log" | tail -n +"$mark")
+pid=$(ubus call service list "{\"name\":\"open-omada-agent\"}" 2>/dev/null \
+    | jsonfilter -e "@[\"open-omada-agent\"].instances.*.pid" 2>/dev/null | head -n 1)
+[ -n "$pid" ] || { echo unknown; exit 0; }
+rest=$(logread 2>/dev/null | sed -n "/$1/,\$p" | grep "open-omada-agent\[$pid\]")
 case "$rest" in
   *"authentication rejected"*) echo rejected ;;
   *INFORM_RESPONSE*) echo ok ;;
