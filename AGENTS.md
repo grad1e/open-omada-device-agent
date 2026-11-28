@@ -56,7 +56,7 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
    / `198.51.100.x` addresses and made-up SSIDs in code, tests and docs. Never
    write passwords, Wi-Fi keys or tokens anywhere, including logs you paste.
 3. **Advertise only what works.** Do not add a capability, component or
-   config key to what the agent reports unless the agent really applies it.
+   config key to what the agent reports unless the agent actually applies it.
 4. **Label evidence** in docs and PRs: Observed, Validated, Inferred or Unknown
    (see CONTRIBUTING.md).
 5. **Risky changes are opt-in.** Anything that can cut the AP off its network
@@ -134,7 +134,7 @@ that nothing is lost when that happens:
 
 - Hand read-heavy work to a separate agent: searching a large codebase,
   reading protocol captures or package docs, and reviewing a pull request
-  with fresh eyes. It keeps the main session's context small.
+  with fresh eyes. This keeps the main session's context small.
 - Give it a self-contained brief: what is known, the exact questions, where
   to look, and that it must only read.
 - Check the findings you build on yourself before using them; a sub-agent's

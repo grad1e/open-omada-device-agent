@@ -2,12 +2,12 @@
 
 ## Purpose
 
-ECSP is the device-management protocol used between Omada-managed network
-devices and an Omada controller. The protocol carries discovery, adoption,
+ECSP is the device-management protocol between Omada-managed network devices
+and an Omada controller. It carries discovery, adoption,
 authentication, configuration synchronization, periodic telemetry, commands,
 and device notifications.
 
-Open Omada Device Agent implements the **device side** of the subset documented
+Open Omada Device Agent implements the device side of the subset documented
 here.
 
 ## Transport model
@@ -35,7 +35,7 @@ sequenceDiagram
     MGR-->>D: Length-prefixed ECSP response
 ```
 
-Port numbers are controller-configurable and should be treated as defaults, not
+Port numbers are controller-configurable. Treat them as defaults, not
 protocol constants.
 
 ## ECSP message envelope
@@ -60,7 +60,7 @@ A representative device-to-controller message looks like:
 }
 ```
 
-Important header fields:
+Header fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -103,8 +103,8 @@ status is tracked separately in [protocol-status.md](protocol-status.md).
 
 ## Site-scoped discovery
 
-A key behavior in the tested Controller 6.2 family is the distinction between a
-logical controller identifier and a site-scoped destination identifier.
+The tested Controller 6.2 family distinguishes a logical controller identifier
+from a site-scoped destination identifier.
 
 The current agent keeps these concepts separate:
 
@@ -145,8 +145,8 @@ sequenceDiagram
 ## Authentication
 
 The current implementation supports the validated legacy V2 `cipherType=5`
-branch. It derives an uppercase MD5 representation of the password and then
-uses SHA-256 for the request and response proofs.
+branch. It derives an uppercase MD5 hex of the password, then uses SHA-256 for
+the request and response proofs.
 
 Conceptually:
 
@@ -177,8 +177,8 @@ sequenceDiagram
     MGR-->>D: VERIFY_RESULT_ACK(error=0)
 ```
 
-This legacy branch is preserved for interoperability research. It is not a
-recommendation to use MD5 for new authentication protocol design.
+This legacy branch exists for interoperability. It is not a recommendation to
+use MD5 in new authentication protocols.
 
 ## Capability negotiation
 
@@ -201,11 +201,11 @@ sequenceDiagram
     MGR-->>D: INIT_SYNC_RESULT_ACK(error=0)
 ```
 
-Open Omada intentionally advertises a small component set. Claiming a component
-without implementing its command/inform semantics can cause the controller to
-provision state the agent cannot correctly apply.
+Open Omada advertises a small component set on purpose. If the agent claims a
+component without implementing its command/inform semantics, the controller can
+provision state the agent cannot apply correctly.
 
 ## Lifecycle documentation
 
-For the complete first-adoption, managed reconnect, rediscovery, configuration,
-and runtime sequences, see [Device lifecycle](device-lifecycle.md).
+The first-adoption, managed reconnect, rediscovery, configuration, and runtime
+sequences are in [Device lifecycle](device-lifecycle.md).

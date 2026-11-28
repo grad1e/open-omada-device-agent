@@ -1,7 +1,7 @@
 # Research Methodology
 
 Open Omada is an interoperability project. Protocol documentation should be
-reproducible and should not depend on distributing proprietary vendor code.
+reproducible without distributing proprietary vendor code.
 
 ## Evidence levels
 
@@ -44,9 +44,9 @@ Do not commit:
 - proprietary web assets;
 - copied implementation bodies from non-public vendor code.
 
-It is acceptable for documentation to describe independently discovered wire
-behavior, field names required for interoperability, numeric message IDs, and
-behavioral observations.
+Documentation may describe independently discovered wire behavior, field
+names required for interoperability, numeric message IDs, and behavioral
+observations.
 
 ## Sanitization
 

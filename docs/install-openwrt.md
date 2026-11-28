@@ -7,7 +7,7 @@ for what is specific to it.
 
 You need:
 
-- An access point running **OpenWrt 23.05 or newer** (tested on 25.12) with
+- An access point running OpenWrt 23.05 or newer (tested on 25.12) with
   about 30 MB of free flash for Python.
 - A computer with `git`, `bash` and `ssh` on the same network.
 - An Omada controller the access point can reach (UDP 29810 and TCP 29814).
@@ -43,7 +43,7 @@ reboot
 For an address from your router instead (for example an Omada gateway's
 "Use Fixed IP Address" reservation), use `proto='dhcp'` and leave out
 `ipaddr`, `gateway` and `dns`. Some devices make up a new `br-lan` MAC at
-every boot, so a reservation would never match; the agent log tells you if
+every boot, so a reservation would never match. The agent log tells you if
 yours does and which `macaddr` line to add to `/etc/config/network`.
 
 Plug the access point into your network with a LAN port and check that it
@@ -102,10 +102,11 @@ scripts/deploy-openwrt.sh --host root@192.168.10.2 --env .env.ap
 SSH asks for the AP's root password once. If you reset this AP before, first
 remove its old SSH key with `ssh-keygen -R 192.168.10.2`.
 
-The script installs `python3`, `python3-dotenv` and `python3-psutil` (plus
+The script installs `python3`, `python3-dotenv` and `python3-psutil`, plus
 `snmpd-ssl` (`snmpd` on opkg systems), `lldpd`, `opennds`, `dnsmasq-full`
-and `conntrack` for SNMP, LLDP and the captive portal), copies the agent to `/root/open-omada-device-agent`, copies `.env.ap`
-there as `.env`, installs the `open-omada-agent` boot service and starts it.
+and `conntrack` for SNMP, LLDP and the captive portal. It copies the agent to
+`/root/open-omada-device-agent`, copies `.env.ap` there as `.env`, installs
+the `open-omada-agent` boot service and starts it.
 The AP needs internet access for the packages. openNDS stays off until the
 controller configures a portal.
 
@@ -165,11 +166,11 @@ scripts/deploy-openwrt.sh --host root@192.168.10.2
 
 It installs the packages the agent uses (`python3`, `python3-dotenv`,
 `python3-psutil`, `snmpd-ssl` with `apk` or `snmpd` with `opkg`, `lldpd`,
-`opennds`, `dnsmasq-full`, `conntrack`); pass `--no-packages` to skip that. It syncs the source tree with
-`tar` over SSH and keeps the AP's `.env` unless you pass `--env FILE`. It
-writes the `/usr/bin/open-omada-agent` launcher, installs and enables the
-`open-omada-agent` boot service if it is missing, restarts it, and prints the
-last lines of `logread -e open_omada`. Run `scripts/deploy-openwrt.sh --help`
+`opennds`, `dnsmasq-full`, `conntrack`). Pass `--no-packages` to skip that.
+It syncs the source tree with `tar` over SSH and keeps the AP's `.env` unless
+you pass `--env FILE`. It writes the `/usr/bin/open-omada-agent` launcher,
+installs and enables the `open-omada-agent` boot service if it is missing,
+restarts it, and prints the last lines of `logread -e open_omada`. Run `scripts/deploy-openwrt.sh --help`
 for all options (`--remote-dir`, `--no-restart`, `--no-packages`).
 
 ## JioRouter AX6000 (JIDU6101) notes

@@ -1,6 +1,6 @@
 # Changelog
 
-All notable project changes will be documented in this file.
+All notable changes to this project are documented in this file.
 
 ## Unreleased
 
@@ -8,9 +8,9 @@ All notable project changes will be documented in this file.
 
 - The agent reports the `scheduler` component when it manages Wi-Fi, so
   the controller no longer lists WLAN Schedule as not supported on
-  Configuration Result. PMF is still listed, most likely because the controller ties
-  it to mDNS support, which the agent does not have; PMF settings are
-  still applied.
+  Configuration Result. PMF is still listed, most likely because the
+  controller ties it to mDNS support, which the agent lacks. PMF settings
+  are still applied.
 - 802.11 Rate Control from the SSID editor: the minimum rate, management
   rate, "require clients" and 1 Mbps beacons are applied as the radio's
   `supported_rates`, `basic_rate` and `beacon_rate`. OpenWrt sets rates per
@@ -34,10 +34,10 @@ All notable project changes will be documented in this file.
   PMF Mandatory/Capable/Disable (`ieee80211w`), and 802.11r fast roaming
   (`ieee80211r` with the controller's mobility domain; WPA2 SSIDs derive
   the FT keys locally, WPA2/WPA3 SSIDs get FT key holders from the
-  controller's key). WPA3 and 802.11r are now
-  enabled when the AP's hostapd supports them (`hostapd -vsae`, `-v11r`);
-  `OMADA_CAP_WPA3_PSK=false` or `OMADA_CAP_80211R=false` turns them off.
-  Unknown version, cipher (including TKIP only) or PMF codes are refused. Each SET logs the SSID
+  controller's key). WPA3 and 802.11r are now enabled when the AP's
+  hostapd supports them (`hostapd -vsae`, `-v11r`); `OMADA_CAP_WPA3_PSK=false`
+  or `OMADA_CAP_80211R=false` turns them off. Unknown version, cipher
+  (including TKIP only) or PMF codes are refused. Each SET logs the SSID
   security settings (no keys).
 - `docs/protocol-status.md`: a "Parked work" section listing known gaps
   that are deliberately on hold, why, and what would unblock them, and the
@@ -55,7 +55,6 @@ All notable project changes will be documented in this file.
   `python3-psutil`, writes the `/usr/bin/open-omada-agent` launcher, and
   installs and enables the boot service when it is missing, so a fresh
   OpenWrt device needs no manual setup.
-
 - Device Config → IP Settings (opt-in with `OMADA_CAP_IP_SETTINGS=true`):
   DHCP or a static address, netmask, gateway and DNS from SET key
   `lanSetting` are written to the OpenWrt LAN interface. The change runs after
@@ -77,8 +76,8 @@ All notable project changes will be documented in this file.
 - Device Config → Services → LLDP: when `lldpd` is installed the agent
   advertises LLDP support, runs LLDP (only LLDP, not CDP/FDP/SONMP/EDP) on the
   LAN bridge's wired ports while the controller has it on (without the
-  package's placeholder LLDP-MED location), stops lldpd when
-  it is off, and reports the LLDP neighbours it hears in the inform.
+  package's placeholder LLDP-MED location), stops lldpd when it is off,
+  and reports the LLDP neighbours it hears in the inform.
   `scripts/deploy-openwrt.sh` installs `lldpd` and leaves it stopped until
   LLDP is enabled. `OMADA_CAP_LLDP=false` turns it off.
 - Device Config → Services → SNMP and the site SNMP settings: the agent
@@ -87,8 +86,7 @@ All notable project changes will be documented in this file.
   read-only v1/v2c community, and a read-only SNMPv3 user (MD5/SHA auth,
   DES/AES privacy; the agent also lists component `service` 1.1 so the
   controller sends the v3 security level and modes). snmpd runs only while
-  v1/v2c or v3 is on.
-  `OMADA_CAP_SNMP=false` turns it off.
+  v1/v2c or v3 is on. `OMADA_CAP_SNMP=false` turns it off.
 - `scripts/deploy-openwrt.sh` installs the OpenWrt packages the agent uses
   (`snmpd`, `opennds`, `dnsmasq-full`, `conntrack`) with `apk` or `opkg`,
   swapping `dnsmasq` for `dnsmasq-full` safely and leaving snmpd stopped until
@@ -145,7 +143,7 @@ All notable project changes will be documented in this file.
   and Wi-Fi control LED keys.
 - OpenWrt UCI reconciliation for supported radio/SSID/PSK and opt-in SSID VLAN
   configuration.
-- Platform capability detection to prevent unsupported AP features from being
+- Platform capability detection, so unsupported AP features are not
   acknowledged as applied.
 - DHCP lease backed client inform reporting.
 - Captive portal session lifecycle, nftables policy rendering, and minimal
@@ -172,16 +170,15 @@ All notable project changes will be documented in this file.
   `OMADA_DEVICE_MAC=02:00:00:00:00:01` to keep the old identity.
 - `OMADA_DEVICE_IP` defaults to `local`: the agent advertises the address it
   uses to reach the controller (a UDP route lookup that sends no packet,
-  IPv4 or IPv6), re-checked every 60 s. Previously `0.0.0.0` was shown unless the address
-  was set by hand. Fixed addresses and `auto` (public lookup) still work.
+  IPv4 or IPv6), re-checked every 60 s. Previously `0.0.0.0` was shown
+  unless the address was set by hand. Fixed addresses and `auto` (public lookup) still work.
 - Unsupported AP `SET_REQUEST` keys now return a local config error instead of
   being silently acknowledged.
 
 ### Fixed
 
 - A Wi-Fi key OpenWrt would reject (not 8 to 63 bytes, a 64-character key
-  that is not hex, or one with a line break or NUL character)
-  was written anyway, so the SSID failed to start. The SET is now refused
+  that is not hex, or one with a line break or NUL character) was written, so the SSID failed to start. The SET is now refused
   with an error that names the problem but not the key.
 - An SSID switched off for one AP (Devices > AP > Config > Wireless >
   WLANs > Enable) stayed on: the controller marks it with `operation` 2,
@@ -365,8 +362,9 @@ All notable project changes will be documented in this file.
   says, instead of continuing discovery forever.
 - `wSettings_*.txPower` is reported as `"<n>dBm"`; a bare number made
   Controller 6.2/6.3 drop every inform and show the AP as "Heartbeat Missed".
-- Omada `chanWidth` enum codes (2=20, 3=40, 5=80, 7=160 MHz; Auto 4=20/40 and 6=20/40/80) are mapped to
-  OpenWrt `htmode`, keeping the radio's HE/VHT/HT family instead of forcing HT20.
+- Omada `chanWidth` enum codes (2=20, 3=40, 5=80, 7=160 MHz; Auto 4=20/40
+  and 6=20/40/80) are mapped to OpenWrt `htmode`, keeping the radio's
+  HE/VHT/HT family instead of forcing HT20.
 - `lanInfo.rate` is reported as an integer string (`"100"`, not `"100.0"`);
   the controller topology service crashed parsing it, showing
   "Something went wrong" when saving device settings.
@@ -419,7 +417,9 @@ All notable project changes will be documented in this file.
   coding agents.
 - First adoption verifies against factory `admin` / `admin`; the site Device
   Account applies after adoption. `OMADA_DEVICE_IP` is displayed as-is.
-- Reworked ECSP protocol and lifecycle documentation around Mermaid sequence diagrams for clearer transport, ordering, authentication, configuration, reconnect, and managed-rediscovery flows.
+- ECSP protocol and lifecycle docs reworked around Mermaid sequence
+  diagrams for transport, ordering, authentication, configuration,
+  reconnect and managed-rediscovery flows.
 
 ## 0.1.0-alpha.1 - 2026-08-22
 

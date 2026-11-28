@@ -1,13 +1,12 @@
 # Device Lifecycle
 
-This document describes the lifecycle implemented by the reference AP agent.
-Protocol exchanges are shown primarily as Mermaid sequence diagrams so that
-message direction, transport, ordering, and controller state transitions remain
-visible at a glance.
+This page covers the lifecycle the reference AP agent implements. Protocol
+exchanges are mostly drawn as Mermaid sequence diagrams, so message direction,
+transport, ordering, and controller state transitions are visible at a glance.
 
 ## Diagram conventions
 
-The documentation uses a small set of diagram types consistently:
+The docs use three diagram types:
 
 - `sequenceDiagram` for ECSP exchanges and device lifecycle flows;
 - `stateDiagram-v2` for local state transitions;
@@ -72,8 +71,7 @@ retains the logical Controller ID.
 ### Pre-adoption
 
 The controller returns `PRE_ADOPT_REQUEST` with the TCP management/adoption
-port. The agent uses the supplied port when present rather than assuming a
-hard-coded value.
+port. The agent uses that port when present instead of a hard-coded value.
 
 ### Pre-connect
 
@@ -101,8 +99,8 @@ initial synchronization with `INIT_SYNC_RESULT`.
 ## Managed operation
 
 After `INIT_SYNC_RESULT_ACK`, the device enters its long-lived managed session.
-The current implementation sends periodic informs and acknowledges the subset
-of configuration requests it understands.
+It sends periodic informs and acknowledges the configuration requests it
+understands.
 
 ```mermaid
 sequenceDiagram
@@ -130,8 +128,8 @@ sequenceDiagram
     end
 ```
 
-The managed loop also persists non-secret reconnect and configuration metadata
-so that restarts do not require a fresh manual adoption.
+The managed loop also persists non-secret reconnect and configuration metadata,
+so a restart does not need a fresh manual adoption.
 
 ## Configuration versions
 
@@ -177,8 +175,8 @@ The Device Account password is not stored.
 
 ### Direct managed reconnect
 
-When persisted state is available, the agent first attempts to resume the
-management session directly without emitting a factory-style discovery.
+When persisted state is available, the agent first tries to resume the
+management session directly, without sending a factory-style discovery.
 
 ```mermaid
 sequenceDiagram
@@ -255,8 +253,8 @@ sequenceDiagram
     MGR-->>D: Managed session restored
 ```
 
-This recovery path preserves the already-managed identity and avoids requiring
-a user to click **Adopt** again after a normal process restart.
+This recovery path keeps the already-managed identity, so nobody has to click
+**Adopt** again after a normal process restart.
 
 ## Lifecycle summary
 

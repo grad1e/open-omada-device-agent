@@ -1,6 +1,6 @@
 # Captive portal on OpenWrt
 
-On OpenWrt, captive portal enforcement should use `openNDS` instead of the
+On OpenWrt, use `openNDS` for captive portal enforcement instead of the
 agent's older nftables-only fallback. OpenWrt 25 snapshots use `apk`:
 
 ```bash
@@ -8,30 +8,31 @@ apk update
 apk add opennds dnsmasq-full conntrack
 ```
 
-Older OpenWrt releases may still use `opkg`:
+Older OpenWrt releases use `opkg`:
 
 ```bash
 opkg update
 opkg install opennds dnsmasq-full conntrack
 ```
 
-`scripts/deploy-openwrt.sh` installs these for you, plus `snmpd`
+`scripts/deploy-openwrt.sh` installs these, plus `snmpd`
 (`snmpd-ssl` with apk) for Services → SNMP. snmpd stays stopped until SNMP is
 turned on in the controller.
 
 The agent auto-detects portal capability when `opennds` and `ndsctl` are
-available. If `OMADA_CAP_PORTAL=false` is set in `.env`, that explicit override
-disables portal acceptance.
+available. Setting `OMADA_CAP_PORTAL=false` in `.env` disables portal
+acceptance.
 
-At startup on OpenWrt, the agent also applies an idempotent platform bootstrap:
-it sets `bridge_empty=1` on the configured LAN bridge so Wi-Fi-only devices can
-create `br-lan`, reloads network/Wi-Fi when that prerequisite changed, enables
-openNDS on `OMADA_OPENNDS_INTERFACE` (default: the LAN bridge) when installed, and disables openNDS preemptive
-authentication so clients follow the Omada ThemeSpec redirect. It also sets
-`gatewayfqdn=disable` so the first openNDS preauth redirect uses the gateway IP
-instead of the default `status.client` name; this keeps macOS/iOS captive checks
-working when a client has custom DNS such as `8.8.8.8`. Lab WAN access for
-SSH/LuCI is available only through `OMADA_OPENWRT_ENABLE_WAN_MANAGEMENT=true`.
+At startup on OpenWrt, the agent also runs an idempotent platform bootstrap.
+It sets `bridge_empty=1` on the configured LAN bridge so Wi-Fi-only devices can
+create `br-lan`, and reloads network/Wi-Fi when that setting changed. When
+openNDS is installed, it enables it on `OMADA_OPENNDS_INTERFACE` (default: the
+LAN bridge) and disables openNDS preemptive authentication so clients follow
+the Omada ThemeSpec redirect. It also sets `gatewayfqdn=disable` so the first
+openNDS preauth redirect uses the gateway IP instead of the default
+`status.client` name. This keeps macOS/iOS captive checks working when a client
+has custom DNS such as `8.8.8.8`. Lab WAN access for SSH/LuCI is available only
+through `OMADA_OPENWRT_ENABLE_WAN_MANAGEMENT=true`.
 
 ## Portal on an AP that is not the router
 
@@ -69,7 +70,7 @@ Validated behavior today:
 - End to end with Controller 6.3.0.111's built-in portal: a phone on the
   portal SSID gets the login page, taps Log In, and openNDS authenticates it.
 - The openNDS adapter disables `allow_preemptive_authentication` and relies on
-  the classic HTTP redirect path; this avoids Android CPD/RFC8910 opening a
+  the classic HTTP redirect path, so Android CPD/RFC8910 does not open a
   generic status page instead of the Omada-configured portal URL.
 - The openNDS adapter disables `gatewayfqdn`, so captive clients are redirected
   to the gateway IP and do not need to resolve the local-only `status.client`
