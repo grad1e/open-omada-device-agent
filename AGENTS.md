@@ -62,6 +62,12 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
 5. **Risky changes are opt-in.** Anything that can cut the AP off its network
    (IP, VLAN, firewall, portal on the uplink) needs a guard, a rollback or an
    explicit `OMADA_CAP_*` switch that defaults to off.
+6. **Write docs in plain, simple English.** This covers README, `docs/`,
+   CHANGELOG, PR descriptions and code comments. Use short sentences and
+   common words, and say what to do first. No filler intros or summaries,
+   no marketing words (seamless, robust, powerful, leverage), no em-dash or
+   semicolon chains, no bold on every other phrase. Keep the facts, hedges
+   ("may", "only") and evidence labels exact.
 
 ## Commits
 
