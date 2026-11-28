@@ -16,7 +16,7 @@ This project is developed and tested on one device:
 | --- | --- |
 | Hardware | JioRouter AX6000 (JIDU6101), dual-band Wi-Fi 6 |
 | Firmware | OpenWrt 25.12.6 |
-| Controller | Omada Network Application 6.3.0.112 |
+| Controller | Omada Network Application 6.3.0.111 and 6.3.0.112 |
 | Shows up as | EAP683 UR |
 
 The agent only uses standard OpenWrt tools (`uci`, `hostapd`, `iw`, `ubus`),
@@ -35,7 +35,8 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Setup | ✅ | Setup wizard (`scripts/setup-openwrt.sh`) or step-by-step guide |
 | Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection |
 | Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
-| SSIDs | ✅ | WPA2/WPA3, PMF, MAC filtering, WLAN schedules, 802.11 rate control, per-AP SSID on/off |
+| SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected) |
+| MAC filtering, rate control | 🧪 | Set on the AP; not checked with a real client or on the air yet |
 | Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
@@ -46,7 +47,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | VLANs | 🧪 | Optional SSID and management VLANs; management VLAN not tested on a real network yet |
 | Captive portal | ✅ | On a separate guest network, with openNDS |
 | Portal guest logout | ⏳ | |
-| Band steering | ⏳ | Load balance only advertises 802.11k; nothing moves clients yet |
+| Band steering | ⏳ | Load Balance only advertises 802.11k (and 802.11v with the full `wpad` package); nothing moves clients yet |
 | Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
 | Mesh | ⏳ | |
 | Switch or gateway devices | ⏳ | This agent is for access points |
