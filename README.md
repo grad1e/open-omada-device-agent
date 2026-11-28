@@ -16,7 +16,7 @@ This project is developed and tested on one device:
 | --- | --- |
 | Hardware | JioRouter AX6000 (JIDU6101), dual-band Wi-Fi 6 |
 | Firmware | OpenWrt 25.12.6 |
-| Controller | Omada Network Application 6.3.0.111 |
+| Controller | Omada Network Application 6.3.0.112 |
 | Shows up as | EAP683 UR |
 
 The agent only uses standard OpenWrt tools (`uci`, `hostapd`, `iw`, `ubus`),
@@ -28,22 +28,31 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## What works
 
-- **Adoption:** the AP appears as Pending, adopts with one click, and
-  reconnects by itself after a restart or a lost connection.
-- **Wi-Fi:** SSIDs, channel (including Auto), width up to 160 MHz, transmit
-  power, wireless mode, country, client limit and minimum RSSI.
-- **SSID options:** WPA2/WPA3 security, PMF, 802.11r, MAC filtering, WLAN
-  schedules and 802.11 rate control.
-- **Monitoring:** clients with IP and name, traffic, live channel and channel
-  use per radio.
-- **Tools:** Locate (blinks an LED), Network Check (ping, traceroute, DNS,
-  ARP) and the interference scan.
-- **Optional:** IP Settings, SNMP, LLDP, SSID and management VLANs, and a captive
-  portal on a separate guest network.
+✅ works · 🧪 built, waiting for a test on a real network · ⏳ not yet · ⛔ not planned
 
-Not yet: guest logout from the portal, band steering, Prohibit Wi-Fi
-Sharing, conditional SSID broadcast, firmware upgrade, mesh, and switch or
-gateway devices. The full list is in
+| Area | Status | Details |
+| --- | --- | --- |
+| Setup | ✅ | Setup wizard (`scripts/setup-openwrt.sh`) or step-by-step guide |
+| Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection |
+| Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
+| SSIDs | ✅ | WPA2/WPA3, PMF, MAC filtering, WLAN schedules, 802.11 rate control, per-AP SSID on/off |
+| Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
+| Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
+| Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
+| IP Settings | ✅ | Optional; rolls back if the controller can't be reached from the new address |
+| Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
+| SNMP | ✅ | Optional |
+| LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
+| VLANs | 🧪 | Optional SSID and management VLANs; management VLAN not tested on a real network yet |
+| Captive portal | ✅ | On a separate guest network, with openNDS |
+| Portal guest logout | ⏳ | |
+| Band steering | ⏳ | Load balance only advertises 802.11k; nothing moves clients yet |
+| Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
+| Mesh | ⏳ | |
+| Switch or gateway devices | ⏳ | This agent is for access points |
+| Firmware upgrade | ⛔ | The agent never downloads or applies TP-Link firmware |
+
+The full list, with the evidence for each item, is in
 [docs/protocol-status.md](docs/protocol-status.md).
 
 ## Install
