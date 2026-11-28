@@ -194,15 +194,6 @@ valid_country() {
     return 1
 }
 
-valid_name() {
-    case "$1" in
-        *[!A-Za-z0-9._-]*) warn "Use letters, numbers, dot, dash or underscore, no spaces."; return 1 ;;
-    esac
-    if [ "${#1}" -gt 32 ]; then
-        warn "Keep the name to 32 characters or fewer."
-        return 1
-    fi
-}
 
 valid_username() {
     case "$1" in
@@ -263,7 +254,6 @@ OMADA_PLATFORM=openwrt
 OMADA_DEVICE_USERNAME=$DEV_USER
 OMADA_DEVICE_PASSWORD=$DEV_PASS
 
-OMADA_DEVICE_NAME=$DEV_NAME
 EOF
     if is_jidu6101 "$BOARD"; then
         cat <<'EOF'
@@ -563,10 +553,7 @@ controller() {
 }
 
 details() {
-    step "Name and Wi-Fi country"
-    local default_name="${HOSTNAME_AP:-OpenWrt-AP}"
-    [ "$default_name" = "OpenWrt" ] && default_name="OpenWrt-AP"
-    ask DEV_NAME "Name shown in the controller" "$default_name" valid_name
+    step "Wi-Fi country"
     local default_country="$AP_COUNTRY"
     [ "$default_country" = "00" ] && default_country=""
     if [ -z "$default_country" ] && is_jidu6101 "$BOARD"; then
@@ -586,7 +573,6 @@ review_and_write() {
     is_jidu6101 "$BOARD" && model_line="EAP683 UR"
     echo "  AP address        $AP"
     echo "  Controller        $CONTROLLER"
-    echo "  Name              $DEV_NAME"
     echo "  Shown as model    $model_line"
     echo "  Radios            $BANDS"
     echo "  Wi-Fi country     $COUNTRY"
@@ -614,8 +600,10 @@ install() {
 adopt() {
     step "Adopt it in the controller"
     echo "  1. Open your Omada controller and go to Devices."
-    echo "  2. $DEV_NAME shows as Pending within a few seconds. Click Adopt."
+    echo "  2. The AP shows as Pending within a few seconds, named by its MAC address."
+    echo "     Click Adopt."
     echo "  3. If it asks for a username and password, enter admin / admin."
+    echo "  4. To give it a name, click the AP and edit its name in the controller."
     echo
     if ! confirm "Wait here until it shows Connected?" Y; then
         finish_later

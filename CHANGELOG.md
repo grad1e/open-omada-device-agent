@@ -16,6 +16,9 @@ All notable changes to this project are documented in this file.
 - `scripts/deploy-openwrt.sh` no longer prints procd's harmless
   "Command failed: ubus call service delete ... (Not found)" on a first
   install.
+- The setup wizard no longer asks for a device name: Controller 6.3 lists
+  the AP by its MAC address whatever `OMADA_DEVICE_NAME` says. It tells you
+  to rename the AP in the controller instead.
 - The agent reports the `scheduler` component when it manages Wi-Fi, so
   the controller no longer lists WLAN Schedule as not supported on
   Configuration Result. PMF is still listed, most likely because the

@@ -80,9 +80,8 @@ OMADA_PLATFORM=openwrt
 OMADA_DEVICE_USERNAME=admin
 OMADA_DEVICE_PASSWORD=admin
 
-# What the controller shows. Use a dual-band model for a dual-band AP, or
+# The model the controller shows. Use a dual-band model for a dual-band AP, or
 # OMADA_DEVICE_MODEL=auto to pick the closest model from the radios.
-OMADA_DEVICE_NAME=OpenWrt-AP
 OMADA_DEVICE_MODEL=EAP683 UR
 OMADA_DEVICE_MODEL_VERSION=1.0
 OMADA_DEVICE_HARDWARE_VERSION=1.0
@@ -124,8 +123,9 @@ controller configures a portal.
 ## 4. Adopt it in the controller
 
 The AP appears in the controller under **Devices** as **Pending** within a
-few seconds. Click **Adopt**. If the controller asks for a username and
-password, enter `admin` / `admin`.
+few seconds, listed by its MAC address. Click **Adopt**. If the controller
+asks for a username and password, enter `admin` / `admin`. To give the AP a
+name, click it and rename it in the controller.
 
 After it shows **Connected**, the controller has given the AP your site's
 Device Account (Site Settings → Device Account). Put that password in `.env.ap`

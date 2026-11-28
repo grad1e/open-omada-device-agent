@@ -40,7 +40,7 @@ characters and Site IDs 24 characters.
 | --- | --- |
 | `OMADA_DEVICE_MAC` | MAC of `OMADA_OPENWRT_LAN_BRIDGE` (`br-lan`) at first start, then the value saved in `OMADA_DEVICE_MAC_FILE`; `02:00:00:00:00:01` when that interface is missing. A set value may use `:`, `-` or no separator; an invalid one stops the agent |
 | `OMADA_DEVICE_MAC_FILE` | `.omada-device-mac` (in the agent directory). Delete it to pick up a new bridge MAC |
-| `OMADA_DEVICE_NAME` | `OpenOmada-AP` |
+| `OMADA_DEVICE_NAME` | `OpenOmada-AP`. Sent to the controller, but Controller 6.3.0.111 and 6.3.0.112 list the AP by its MAC address until you rename it there (Observed). Also used as the openNDS gateway name unless `OMADA_OPENNDS_GATEWAY_NAME` is set |
 | `OMADA_DEVICE_MODEL` | `EAP110`. `auto` picks the closest Omada AP model from the radios (see below) |
 | `OMADA_DEVICE_MODEL_VERSION` | `4.0` |
 | `OMADA_DEVICE_HARDWARE_VERSION` | `4.0` |
