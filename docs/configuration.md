@@ -221,7 +221,7 @@ opkg install opennds dnsmasq-full conntrack
 ```
 
 `scripts/deploy-openwrt.sh` runs these installs (and adds Python,
-`snmpd` and `lldpd`) unless given `--no-packages`. It leaves openNDS switched off
+`snmpd-ssl` (`snmpd` with opkg) and `lldpd`) unless given `--no-packages`. It leaves openNDS switched off
 (`enabled '0'`); the agent turns it on when the controller configures a
 portal.
 

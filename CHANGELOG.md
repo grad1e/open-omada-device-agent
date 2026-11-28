@@ -397,6 +397,10 @@ All notable project changes will be documented in this file.
 
 ### Documentation
 
+- `docs/install-openwrt.md`: name `snmpd-ssl` (apk) and `snmpd` (opkg), and
+  correct the JIDU6101 random-MAC note: `OMADA_DEVICE_MAC` keeps the AP's
+  identity, the `br-lan` pin is for DHCP reservations, and neither fixes the
+  Wi-Fi MACs.
 - Shorter README aimed at new users: what the project does, that it is built
   and tested on the JioRouter AX6000 (JIDU6101) with OpenWrt 25.12.6 and
   welcomes pull requests for other devices, what works, a four-step
