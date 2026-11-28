@@ -4,12 +4,15 @@ With the OWE capability on, the SSID is written as OpenWrt ``encryption owe``
 with ``owe_transition``: an open SSID plus a hidden OWE twin. Without it the
 SSID is refused, as before.
 """
+from types import SimpleNamespace
+
 import pytest
 
 from open_omada_device_agent.adapters.outbound.openwrt.capabilities import (
     OPENWRT_AP_UC,
     detect_platform_capabilities,
 )
+from open_omada_device_agent.adapters.outbound.openwrt.device_profile import GenericOpenWrtAccessPointProfile
 from open_omada_device_agent.ap_config import parse_config_body
 from open_omada_device_agent.domain import RadioBand
 from open_omada_device_agent.openwrt import CommandResult, OpenWrtUciAdapter, build_uci_batch, validate_update
@@ -194,3 +197,13 @@ def test_owe_capability_needs_hostapd_and_openwrt_support(succeeding, expected):
 def test_owe_capability_can_be_switched_off_and_on():
     assert _detect({HOSTAPD_OWE, OPENWRT_TRANSITION}, env={"OMADA_CAP_OWE": "false"}).supports_owe is False
     assert _detect(set(), env={"OMADA_CAP_OWE": "true"}).supports_owe is True
+
+
+@pytest.mark.parametrize("supported", [True, False])
+def test_dev_cap_reports_owe_support(supported):
+    # Without devCap.supportOwe the controller sends the SSID as plain None.
+    profile = GenericOpenWrtAccessPointProfile.__new__(GenericOpenWrtAccessPointProfile)
+    profile._capabilities = _caps(supports_owe=supported, radio_bands=())
+    profile._settings = SimpleNamespace()
+
+    assert profile.dev_cap().get("supportOwe") is (True if supported else None)
