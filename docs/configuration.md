@@ -294,8 +294,8 @@ With openNDS installed, the agent:
 - sets `allow_preemptive_authentication=0` so clients use the classic HTTP
   redirect path instead of stopping at the openNDS RFC8910 status page;
 - sets `gatewayfqdn=disable` so the openNDS preauth redirect uses the gateway
-  IP instead of the local-only `status.client` hostname, so the portal still
-  works on clients that ignore DHCP DNS and use a custom resolver;
+  IP instead of the local-only `status.client` hostname. This keeps the portal
+  working on clients that ignore DHCP DNS and use a custom resolver;
 - applies `clientConfig.unauth=false` and controller portal logins
   (`EVENT_PORTAL_AUTH`) with `ndsctl auth`. The session length is the
   login's `end - start`, so it follows the portal's Authentication Timeout;

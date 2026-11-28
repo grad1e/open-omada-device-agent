@@ -109,7 +109,7 @@ identifiers are known.
 
 ## Parked work
 
-Known gaps deliberately left for later, and why.
+Known gaps deliberately not being worked on now, and why.
 
 | Item | Why it is parked | What would unblock it |
 | --- | --- | --- |

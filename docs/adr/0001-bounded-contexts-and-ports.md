@@ -23,7 +23,7 @@ constructs configuration adapters. Some flat façades and collectors remain
 until callers migrate; architecture tests prevent dependencies from turning
 outward again.
 
-The aggregate configuration workflow lives in the top-level application
+The aggregate configuration workflow deliberately lives in the top-level application
 orchestration package, not the Device context, because it coordinates
 Wireless, Networking, Clients, Portal, and device-command intents.
 Lifecycle receives configuration, Inform, and persistence dependencies through

@@ -3,7 +3,7 @@
 ## Project status
 
 Open Omada Device Agent is experimental interoperability software. It opens
-network connections to an Omada controller and implements only a subset of a
+network connections to an Omada controller and intentionally implements a subset of a
 device-management protocol. Treat it as lab software unless you
 have reviewed the code and deployment model for your environment.
 

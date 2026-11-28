@@ -22,8 +22,8 @@ ECSP V2 family observed with Omada Network Application 6.2.x. It is not a claim
 of complete compatibility with every Omada controller release or device family.
 
 The project is conservative: a message family is advertised as supported only
-when the device-side behavior is understood well enough that the agent never
-acknowledges configuration it cannot model.
+when the device-side behavior is understood well enough to avoid
+acknowledging configuration the agent cannot model.
 
 ## Diagram language
 
