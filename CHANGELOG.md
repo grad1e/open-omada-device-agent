@@ -11,8 +11,10 @@ All notable changes to this project are documented in this file.
   written as an open SSID plus a hidden OWE SSID named `<name>OWE`. Phones
   that support OWE join the encrypted one, others the open one. It uses two
   SSID slots, the name must be 29 bytes or less, and Hide SSID is refused.
-  On 6 GHz it is OWE only. `OMADA_CAP_OWE=false` turns it off, and OWE SSIDs
-  are then refused as before.
+  On 6 GHz it is OWE only. The agent reports `supportOwe` at adoption, since
+  the controller sends OWE only to APs that do (as `securityMode` 9).
+  `OMADA_CAP_OWE=false` turns it off, and OWE SSIDs are then refused as
+  before.
 - `scripts/setup-openwrt.sh`: a setup wizard. It asks a few questions,
   detects the access point (and the JIDU6101 settings), sets a root password
   if there is none, sets the AP's address, writes `.env.ap`, runs the deploy
@@ -196,6 +198,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `OMADA_MAX_SSIDS` now counts SSIDs per radio, as it is reported to the
+  controller (`supportSsidNum`) and as `iw` limits them. It used to count
+  all bands together, so 2 SSIDs on each of two bands already filled the
+  default of 4.
 - A Wi-Fi key OpenWrt would reject (not 8 to 63 bytes, a 64-character key
   that is not hex, or one with a line break or NUL character) was written
   anyway, so the SSID failed to start. The SET is now refused with an error
