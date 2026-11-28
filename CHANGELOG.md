@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `scripts/setup-openwrt.sh`: a setup wizard. It asks a few questions,
+  detects the access point (and the JIDU6101 settings), sets a root password
+  if there is none, sets the AP's address, writes `.env.ap`, runs the deploy
+  script, then walks through adoption and the Device Account password. It
+  checks the agent log until the controller accepts the account, and asks
+  again if it is rejected. `--device-account` runs only that last part. The
+  README's AI prompt now has the agent help you run it.
+- `scripts/deploy-openwrt.sh` no longer prints procd's harmless
+  "Command failed: ubus call service delete ... (Not found)" on a first
+  install.
 - The agent reports the `scheduler` component when it manages Wi-Fi, so
   the controller no longer lists WLAN Schedule as not supported on
   Configuration Result. PMF is still listed, most likely because the

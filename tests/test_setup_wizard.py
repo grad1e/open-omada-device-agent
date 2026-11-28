@@ -1,0 +1,321 @@
+"""Tests for scripts/setup-openwrt.sh, run with fake ssh, nc and deploy."""
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+WIZARD = ROOT / "scripts" / "setup-openwrt.sh"
+BASH = shutil.which("bash") or "/bin/bash"
+
+JIO_DETECT = """RELEASE=25.12.6
+BOARD=jiorouter,ax6000-jidu6101
+MODEL=JioRouter AX6000 JIDU6101
+HOSTNAME=OpenWrt
+LAN_PROTO=static
+LAN_IP=192.168.1.1
+BANDS=2g 5g
+COUNTRY=
+FREE_KB=106000
+NO_ROOT_PASSWORD=1
+FLASH_MAC=
+LED=red:status
+"""
+
+GENERIC_DETECT = """RELEASE=24.10.4
+BOARD=vendor,some-ap
+MODEL=Some AP
+HOSTNAME=hall-ap
+LAN_PROTO=static
+LAN_IP=192.0.2.5/24
+BANDS=2g 5g 5g
+COUNTRY=DE
+FREE_KB=90000
+"""
+
+FAKE_SSH = """#!/bin/sh
+# Records each call; answers the detection script with $FAKE_DETECT.
+log="$FAKE_DIR/ssh.log"
+last=""
+for a in "$@"; do last="$a"; done
+echo "ARGS $*" >> "$log"
+case "$last" in
+  "sh -s"*)
+    body=$(cat)
+    case "$body" in
+      *openwrt_release*) cat "$FAKE_DIR/detect" ;;
+      *"Managed state found"*)
+        # One answer per call from $FAKE_DIR/check; the last one repeats.
+        head -n 1 "$FAKE_DIR/check"
+        [ "$(wc -l < "$FAKE_DIR/check")" -gt 1 ] && sed -i.bak 1d "$FAKE_DIR/check"
+        ;;
+      *) printf '%s\\n' "$body" >> "$FAKE_DIR/remote-commands" ;;
+    esac ;;
+esac
+exit 0
+"""
+
+FAKE_DEPLOY = """#!/bin/sh
+echo "$*" >> "$FAKE_DIR/deploy.log"
+cp "$4" "$FAKE_DIR/env-at-deploy-$(wc -l < "$FAKE_DIR/deploy.log" | tr -d ' ')"
+exit 0
+"""
+
+
+def _exe(path: Path, text: str) -> None:
+    path.write_text(text)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+
+
+@pytest.fixture
+def fake(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    _exe(bin_dir / "ssh", FAKE_SSH)
+    _exe(bin_dir / "nc", "#!/bin/sh\nexit 0\n")
+    _exe(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
+    _exe(tmp_path / "deploy.sh", FAKE_DEPLOY)
+    return tmp_path
+
+
+def run_wizard(fake: Path, detect: str, answers: list[str], check: str = "ok\n"):
+    (fake / "detect").write_text(detect)
+    (fake / "check").write_text(check)
+    env = dict(os.environ)
+    env.update(
+        PATH=f"{fake / 'bin'}:{env['PATH']}",
+        FAKE_DIR=str(fake),
+        DEPLOY_SCRIPT=str(fake / "deploy.sh"),
+    )
+    return subprocess.run(
+        [BASH, str(WIZARD), "--env", str(fake / ".env.ap")],
+        input="\n".join(answers) + "\n",
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=fake,
+        timeout=30,
+    )
+
+
+def bash_fn(snippet: str) -> str:
+    result = subprocess.run(
+        [BASH, "-c", f'source "{WIZARD}"; {snippet}'],
+        capture_output=True, text=True, check=True,
+    )
+    return result.stdout.strip()
+
+
+def env_of(path: Path) -> dict[str, str]:
+    out = {}
+    for line in path.read_text().splitlines():
+        if line and not line.startswith("#"):
+            key, _, value = line.partition("=")
+            out[key] = value
+    return out
+
+
+def test_wizard_parses_with_bash_and_the_macos_bash():
+    subprocess.run([BASH, "-n", str(WIZARD)], check=True)
+    if Path("/bin/bash").exists():
+        subprocess.run(["/bin/bash", "-n", str(WIZARD)], check=True)
+
+
+def test_wizard_is_executable_and_has_help():
+    assert os.access(WIZARD, os.X_OK)
+    out = subprocess.run([str(WIZARD), "--help"], capture_output=True, text=True, check=True)
+    assert "Usage: scripts/setup-openwrt.sh" in out.stdout
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("02:AA:BB:CC:DD:01", "02:aa:bb:cc:dd:01"),
+        ("02-aa-bb-cc-dd-01", "02:aa:bb:cc:dd:01"),
+        ("02aabbccdd01", "02:aa:bb:cc:dd:01"),
+        ("02:aa:bb:cc:dd", ""),
+        ("zz:aa:bb:cc:dd:01", ""),
+    ],
+)
+def test_normalize_mac(raw, expected):
+    assert bash_fn(f"normalize_mac '{raw}'") == expected
+
+
+@pytest.mark.parametrize(
+    ("bands", "expected"),
+    [("2g 5g ", "2g,5g"), ("2g 5g 5g", "2g,5g,5g2"), ("2g 5g 6g", "2g,5g,6g"), ("", "2g")],
+)
+def test_radio_bands(bands, expected):
+    assert bash_fn(f"radio_bands '{bands}'") == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "valid"),
+    [("192.0.2.2", True), ("300.1.1.1", False), ("192.0.2", False), ("192.0.2.2.", False), ("abc", False)],
+)
+def test_valid_ipv4(value, valid):
+    assert bash_fn(f"valid_ipv4 '{value}' >/dev/null && echo yes || echo no") == ("yes" if valid else "no")
+
+
+def test_jio_fresh_install_end_to_end(fake):
+    result = run_wizard(fake, JIO_DETECT, [
+        "",               # AP address: 192.168.1.1
+        "zz",             # bad label MAC, asked again
+        "02-AA-BB-CC-DD-01",
+        "",               # also pin br-lan: yes
+        "",               # fixed address (default 1)
+        "300.1.1.1",      # bad IP, asked again
+        "192.0.2.2",
+        "",               # prefix 24
+        "",               # gateway 192.0.2.1
+        "",               # DNS = gateway
+        "",               # run the commands: yes
+        "",               # Enter after re-cabling
+        "192.0.2.10",     # controller
+        "",               # name: OpenWrt-AP
+        "",               # country: IN
+        "",               # save and install: yes
+        "",               # wait for Connected: yes
+        "",               # Enter once Connected
+        "",               # Device Account username: admin
+        "",               # username is right
+        "s3cret",
+        "s3cret",
+    ])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "That's not a MAC address" in result.stdout
+    assert "Each part of an IPv4 address is 0 to 255" in result.stdout
+
+    commands = (fake / "remote-commands").read_text()
+    assert "uci set network.lan.ipaddr='192.0.2.2/24'" in commands
+    assert "uci set network.lan.gateway='192.0.2.1'" in commands
+    assert "uci set dhcp.lan.ignore='1'" in commands
+    assert "uci set network.@device[0].macaddr='02:aa:bb:cc:dd:01'" in commands
+    assert commands.rstrip().endswith("reboot")
+    assert " passwd" in (fake / "ssh.log").read_text()
+
+    deploys = (fake / "deploy.log").read_text().splitlines()
+    assert deploys[0].startswith("--host root@192.0.2.2 --env ")
+    assert deploys[1].endswith("--no-packages")
+
+    first = env_of(fake / "env-at-deploy-1")
+    assert first["OMADA_CONTROLLER_HOST"] == "192.0.2.10"
+    assert first["OMADA_DEVICE_PASSWORD"] == "admin"
+    assert first["OMADA_DEVICE_MODEL"] == "EAP683 UR"
+    assert first["OMADA_DEVICE_MAC"] == "02:aa:bb:cc:dd:01"
+    assert first["OMADA_RADIO_BANDS"] == "2g,5g"
+    assert first["OMADA_WIFI_COUNTRY"] == "IN"
+    assert first["OMADA_DEVICE_NAME"] == "OpenWrt-AP"
+    assert first["OMADA_LED_BRIGHTNESS_PATH"] == "/sys/class/leds/red:status/brightness"
+
+    final = env_of(fake / ".env.ap")
+    assert final["OMADA_DEVICE_PASSWORD"] == "s3cret"
+    assert final["OMADA_DEVICE_USERNAME"] == "admin"
+    assert "s3cret" not in result.stdout
+    assert "The controller accepted the Device Account" in result.stdout
+    assert "Command failed" not in result.stdout
+    assert stat.S_IMODE((fake / ".env.ap").stat().st_mode) == 0o600
+
+
+def test_generic_ap_kept_address_and_adopt_later(fake):
+    result = run_wizard(fake, GENERIC_DETECT, [
+        "192.0.2.5",      # AP address
+        "",               # keep the address (default 3 when not 192.168.1.1)
+        "192.0.2.10",     # controller
+        "",               # name: hall-ap
+        "",               # country: DE
+        "",               # save and install
+        "n",              # don't wait for Connected
+    ])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (fake / "remote-commands").exists()
+    assert "passwd" not in (fake / "ssh.log").read_text()
+    deploys = (fake / "deploy.log").read_text().splitlines()
+    assert deploys == [f"--host root@192.0.2.5 --env {fake / '.env.ap'}"]
+    env = env_of(fake / ".env.ap")
+    assert env["OMADA_DEVICE_MODEL"] == "auto"
+    assert env["OMADA_RADIO_BANDS"] == "2g,5g,5g2"
+    assert env["OMADA_WIFI_COUNTRY"] == "DE"
+    assert env["OMADA_DEVICE_NAME"] == "hall-ap"
+    assert "OMADA_DEVICE_MAC" not in env
+    assert "OMADA_LED_BRIGHTNESS_PATH" not in env
+    assert "as OMADA_DEVICE_PASSWORD" in result.stdout  # tells how to finish later
+
+
+def test_declining_the_network_change_runs_nothing(fake):
+    result = run_wizard(fake, JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:01\n"), [
+        "", "", "192.0.2.2", "", "", "", "n",   # fixed address, then decline
+        "192.0.2.10", "", "", "", "n",
+    ])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (fake / "remote-commands").exists()
+    assert (fake / "deploy.log").read_text().startswith("--host root@192.168.1.1 ")
+    assert "OMADA_DEVICE_MAC" not in env_of(fake / ".env.ap")
+
+
+def test_not_openwrt_stops(fake):
+    result = run_wizard(fake, "NOT_OPENWRT=1\n", [""])
+    assert result.returncode == 1
+    assert "not running OpenWrt" in result.stderr
+    assert not (fake / "deploy.log").exists()
+
+
+def test_wrong_username_is_fixed_and_rejection_asks_again(fake):
+    answers = [
+        "192.0.2.5", "", "192.0.2.10", "", "", "",   # up to the install
+        "",                  # wait for Connected
+        "",                  # Enter once Connected
+        "typo-user", "n",    # wrong username, not confirmed
+        "siteadmin", "",     # right username
+        "wrong", "wrong",    # password the controller rejects
+        "",                  # type them again: yes
+        "siteadmin", "",
+        "right", "right",
+    ]
+    result = run_wizard(fake, GENERIC_DETECT, answers, check="unknown\nrejected\nok\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "The controller rejected this username or password." in result.stderr
+    assert "The controller accepted the Device Account" in result.stdout
+    deploys = (fake / "deploy.log").read_text().splitlines()
+    assert len(deploys) == 3
+    assert all(d.endswith("--no-packages") for d in deploys[1:])
+    env = env_of(fake / ".env.ap")
+    assert env["OMADA_DEVICE_USERNAME"] == "siteadmin"
+    assert env["OMADA_DEVICE_PASSWORD"] == "right"
+    assert "logger -t open_omada_setup setup-" in (fake / "ssh.log").read_text()
+
+
+def test_deploy_hides_the_first_start_ubus_error():
+    text = (ROOT / "scripts" / "deploy-openwrt.sh").read_text()
+    assert 'grep -v "ubus call service delete"' in text
+
+
+def test_device_account_mode_only_changes_the_account_lines(fake):
+    (fake / ".env.ap").write_text(
+        "OMADA_CONTROLLER_HOST=192.0.2.10\n"
+        "OMADA_DEVICE_USERNAME=typo-user\n"
+        "OMADA_DEVICE_PASSWORD=admin\n"
+        "OMADA_WIFI_COUNTRY=IN\n"
+    )
+    (fake / "check").write_text("ok\n")
+    env = dict(os.environ)
+    env.update(PATH=f"{fake / 'bin'}:{env['PATH']}", FAKE_DIR=str(fake),
+               DEPLOY_SCRIPT=str(fake / "deploy.sh"))
+    result = subprocess.run(
+        [BASH, str(WIZARD), "--env", str(fake / ".env.ap"), "--device-account"],
+        input="192.0.2.5\nsiteadmin\n\npw1\npw1\n",
+        capture_output=True, text=True, env=env, cwd=fake, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "The controller accepted the Device Account" in result.stdout
+    assert (fake / ".env.ap").read_text() == (
+        "OMADA_CONTROLLER_HOST=192.0.2.10\n"
+        "OMADA_DEVICE_USERNAME=siteadmin\n"
+        "OMADA_DEVICE_PASSWORD=pw1\n"
+        "OMADA_WIFI_COUNTRY=IN\n"
+    )
+    assert (fake / "deploy.log").read_text().strip().endswith("--no-packages")

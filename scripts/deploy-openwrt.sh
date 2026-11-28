@@ -322,7 +322,11 @@ if [ -x "$SERVICE" ] && "$SERVICE" enabled; then
     # REMOTE_AGENT, AGENT_ARGS or LOG_FILE.
     SERVICE_AGENT=$(sed -n "s/^AGENT=//p" "$SERVICE" | tr -d "'\"")
     echo "Restarting the $SERVICE service (its own AGENT_ARGS apply; output in logread)"
-    "$SERVICE" restart
+    # Before the first start procd has no service to delete and says so
+    # ("Command failed: ubus call service delete ... Not found"); hide that.
+    "$SERVICE" restart 2>/tmp/open-omada-restart.err || true
+    grep -v "ubus call service delete" /tmp/open-omada-restart.err >&2 || true
+    rm -f /tmp/open-omada-restart.err
     sleep 5
     if ! ps w | grep -v grep | grep -q "${SERVICE_AGENT:-open-omada-agent}"; then
         echo "open-omada-agent did not stay running. Last log lines:" >&2
