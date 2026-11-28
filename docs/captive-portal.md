@@ -8,7 +8,7 @@ apk update
 apk add opennds dnsmasq-full conntrack
 ```
 
-Older OpenWrt releases use `opkg`:
+Older OpenWrt releases may still use `opkg`:
 
 ```bash
 opkg update
