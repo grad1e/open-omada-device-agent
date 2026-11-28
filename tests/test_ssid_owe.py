@@ -1,4 +1,8 @@
-"""OWE (Enhanced Open): Security None with ``oweEnable``.
+"""OWE (Enhanced Open): Security None with OWE ticked in the controller.
+
+On 2.4 and 5 GHz the controller sends securityMode 9 and ``oweSsidName``
+(Observed, lab). The SSID config also has ``oweEnable``, sent with
+securityMode 0 (Inferred: 6 GHz).
 
 With the OWE capability on, the SSID is written as OpenWrt ``encryption owe``
 with ``owe_transition``: an open SSID plus a hidden OWE twin. Without it the
@@ -19,6 +23,10 @@ from open_omada_device_agent.openwrt import CommandResult, OpenWrtUciAdapter, bu
 from open_omada_device_agent.platform_capabilities import PlatformCapabilities
 
 
+# The shape a lab controller sent for an OWE SSID on 2.4 and 5 GHz (made-up name).
+OWE_FIELDS = {"securityMode": 9, "oweSsidName": "_owe2_lab-open"}
+
+
 def _caps(**overrides):
     values = {
         "platform": "openwrt",
@@ -33,7 +41,7 @@ def _caps(**overrides):
 
 
 def _update(*items, key="ssid_2G", radio_id=0):
-    ssids = [{"index": 1, "ssidName": "lab-open", "securityMode": 0, "oweEnable": True, **item} for item in items]
+    ssids = [{"index": 1, "ssidName": "lab-open", **OWE_FIELDS, **item} for item in items]
     return parse_config_body({key: {"radioId": radio_id, "ssid": ssids}})
 
 
@@ -53,8 +61,16 @@ def test_owe_is_written_in_transition_mode():
     assert "key" not in options
 
 
+@pytest.mark.parametrize("fields", [{"securityMode": 0, "oweEnable": True}, {"securityMode": 0, "oweEnable": "true"}])
+def test_none_with_owe_enable_is_owe_too(fields):
+    update = _update(fields)
+
+    assert validate_update(update, _caps()) == ()
+    assert _options(build_uci_batch(update, _caps()))["encryption"] == "'owe'"
+
+
 def test_owe_on_6ghz_has_no_open_twin():
-    update = _update({}, key="ssid_6G", radio_id=2)
+    update = _update({"securityMode": 0, "oweEnable": True}, key="ssid_6G", radio_id=2)
 
     assert validate_update(update, _caps()) == ()
     options = _options(build_uci_batch(update, _caps()), "openomada_6g_1")
@@ -63,7 +79,7 @@ def test_owe_on_6ghz_has_no_open_twin():
 
 
 def test_owe_off_in_the_controller_stays_open():
-    options = _options(build_uci_batch(_update({"oweEnable": False}), _caps()))
+    options = _options(build_uci_batch(_update({"securityMode": 0, "oweEnable": False}), _caps()))
 
     assert options["encryption"] == "'none'"
     assert "owe_transition" not in options
@@ -103,7 +119,7 @@ def test_hidden_owe_ssid_on_6ghz_is_allowed():
 
 
 def test_owe_ssid_takes_two_slots():
-    update = _update({"index": 1, "ssidName": "first"}, {"index": 2, "ssidName": "second", "oweEnable": False})
+    update = _update({"index": 1, "ssidName": "first"}, {"index": 2, "ssidName": "second", "securityMode": 0})
 
     # 2 + 1 slots fit in 3, not in 2.
     batch = build_uci_batch(update, _caps(max_ssids=3))
@@ -116,7 +132,7 @@ def test_owe_ssid_takes_two_slots():
 
 
 def test_owe_ssid_that_does_not_fit_is_dropped_not_half_written():
-    update = _update({"index": 1, "ssidName": "plain", "oweEnable": False}, {"index": 2, "ssidName": "enhanced"})
+    update = _update({"index": 1, "ssidName": "plain", "securityMode": 0}, {"index": 2, "ssidName": "enhanced"})
 
     batch = build_uci_batch(update, _caps(max_ssids=2))
 
@@ -138,7 +154,25 @@ def test_capacity_warning_counts_owe_twins(caplog):
 
     OpenWrtUciAdapter(_Runner()).reconcile(update, _caps(max_ssids=3))
 
-    assert "controller requested 2 SSIDs (4 with OWE twins) but platform max is 3; applied first 1" in caplog.text
+    assert "controller requested 2 SSIDs (4 with OWE twins) but platform max is 3 per radio; applied 1" in caplog.text
+
+
+def test_ssid_limit_is_per_radio():
+    # The lab SET: a WPA2 SSID and an OWE SSID on each band, 3 slots per radio.
+    items = [{"index": 1, "ssidName": "corp", "securityMode": 0}, {"index": 2, "ssidName": "enhanced"}]
+    body = {
+        "ssid_2G": {"radioId": 0, "ssid": [{**OWE_FIELDS, **item} for item in items]},
+        "ssid_5G": {"radioId": 1, "ssid": [{**OWE_FIELDS, **item} for item in items]},
+    }
+    update = parse_config_body(body)
+
+    batch = build_uci_batch(update, _caps(max_ssids=4))
+
+    for section in ("openomada_2g_1", "openomada_2g_2", "openomada_5g_1", "openomada_5g_2"):
+        assert _options(batch, section), section
+    batch = build_uci_batch(update, _caps(max_ssids=2))
+    assert _options(batch, "openomada_5g_1")
+    assert "delete wireless.openomada_5g_2" in batch
 
 
 class _Runner:

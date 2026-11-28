@@ -136,11 +136,11 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | --- | --- | --- |
 | `OMADA_PLATFORM` | `auto` | `auto`, `openwrt`, or `generic` capability detection |
 | `OMADA_RADIO_BANDS` | `2g` | Comma-separated supported AP bands: `2g,5g,5g2,6g` |
-| `OMADA_MAX_SSIDS` | `4` | Manual upper bound for SSIDs the platform adapter will accept. On OpenWrt, `iw list` can reduce this automatically when the radio does not support multiple AP interfaces. |
+| `OMADA_MAX_SSIDS` | `4` | Manual upper bound for SSIDs the platform adapter will accept on each radio. On OpenWrt, `iw list` can reduce this automatically when the radio does not support multiple AP interfaces. |
 | `OMADA_CAP_WLAN` | auto on OpenWrt with `uci` | Enable WLAN/radio UCI reconciliation |
 | `OMADA_CAP_WPA2_PSK` | auto on OpenWrt with `uci` | Accept WPA-Personal WLANs: WPA-PSK, WPA2-PSK and WPA/WPA2-PSK, with Auto (TKIP+AES) or AES |
 | `OMADA_CAP_WPA3_PSK` | auto when `hostapd -vsae` succeeds | Accept WPA2-PSK/WPA3-SAE WLANs (`sae-mixed`) |
-| `OMADA_CAP_OWE` | auto when `hostapd -vowe` succeeds and `/usr/share/ucode/wifi/ap.uc` has `owe-transition` (OpenWrt 25.12) | Accept OWE (Enhanced Open) SSIDs. They are written as `encryption owe` with `owe_transition 1`: an open SSID plus a hidden OWE SSID named `<name>OWE`, so each one uses two of `OMADA_MAX_SSIDS` (one on 6 GHz, which gets OWE only). When off, OWE SSIDs are refused |
+| `OMADA_CAP_OWE` | auto when `hostapd -vowe` succeeds and `/usr/share/ucode/wifi/ap.uc` has `owe-transition` (OpenWrt 25.12) | Report OWE support to the controller (`devCap.supportOwe`) and accept OWE (Enhanced Open) SSIDs. They are written as `encryption owe` with `owe_transition 1`: an open SSID plus a hidden OWE SSID named `<name>OWE`, so each one uses two of `OMADA_MAX_SSIDS` (one on 6 GHz, which gets OWE only). When off, OWE SSIDs are refused |
 | `OMADA_CAP_80211R` | auto when `hostapd -v11r` succeeds | Accept 802.11r fast roaming (FT-PSK and FT-SAE) |
 | `OMADA_CAP_80211K` | auto on OpenWrt with `uci` and hostapd installed | Accept the SSID's Load Balance setting and write `ieee80211k` |
 | `OMADA_CAP_80211V` | auto on OpenWrt with `uci` when the hostapd binary has WNM (`wnm_sleep_mode`; full `wpad` builds, not `wpad-basic`) | Also write `bss_transition` for Load Balance. Forcing it on with `wpad-basic` leaves the radio down |

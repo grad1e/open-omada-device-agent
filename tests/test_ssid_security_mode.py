@@ -66,7 +66,8 @@ def test_none_is_open_even_with_a_leftover_key():
         ({"securityMode": 4}, "PPSK is not supported"),
         ({"securityMode": 5}, "PPSK is not supported"),
         ({"securityMode": 0, "oweEnable": True}, "OWE (Enhanced Open) is not supported"),
-        ({"securityMode": 9}, "unsupported security mode code 9"),
+        ({"securityMode": 9}, "OWE (Enhanced Open) is not supported"),
+        ({"securityMode": 8}, "unsupported security mode code 8"),
     ],
 )
 def test_other_security_modes_are_refused_not_opened(ssid, message):

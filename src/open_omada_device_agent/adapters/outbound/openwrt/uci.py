@@ -457,7 +457,7 @@ def build_uci_batch(
     radios = radio_sections_by_band(wireless_state)
     network_lines: list[str] = []
     active_wlans = _active_wlans(update, capabilities)
-    omitted_wlans = tuple(update.wlans[len(active_wlans):])
+    omitted_wlans = tuple(wlan for wlan in update.wlans if not any(wlan is kept for kept in active_wlans))
     vlan_ids = sorted(
         {
             wlan.vlan.vlan_id
@@ -757,7 +757,7 @@ def _capacity_warning(
     twins = f" ({slots} with OWE twins)" if slots != len(update.wlans) else ""
     return (
         f"controller requested {len(update.wlans)} SSIDs{twins} but platform max is "
-        f"{capabilities.max_ssids}; applied first {len(active)}"
+        f"{capabilities.max_ssids} per radio; applied {len(active)}"
     )
 
 
@@ -765,17 +765,26 @@ def active_wlans(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
 ) -> tuple[WirelessNetwork, ...]:
-    """The SSIDs that fit in ``max_ssids``, in the controller's order.
+    """The SSIDs that fit in ``max_ssids`` on their radio, in the controller's order.
 
-    An OWE transition SSID takes two slots: it runs an open SSID and a hidden
-    OWE one (the controller's own help says it counts as two SSID entries).
+    The limit is per radio: the agent reports it per radio (``supportSsidNum``)
+    and ``iw`` limits AP interfaces per radio. An OWE transition SSID takes
+    two slots: it runs an open SSID and a hidden OWE one (the controller's own
+    help says it counts as two SSID entries). On each radio, the first SSID
+    that does not fit and all after it are left out.
     """
+    limit = max(0, capabilities.max_ssids)
     active: list[WirelessNetwork] = []
-    used = 0
+    used: dict[RadioBand, int] = {}
+    full: set[RadioBand] = set()
     for wlan in update.wlans:
-        used += _ssid_slots((wlan,), capabilities)
-        if used > max(0, capabilities.max_ssids):
-            break
+        if wlan.band in full:
+            continue
+        slots = used.get(wlan.band, 0) + _ssid_slots((wlan,), capabilities)
+        if slots > limit:
+            full.add(wlan.band)
+            continue
+        used[wlan.band] = slots
         active.append(wlan)
     return tuple(active)
 
@@ -937,14 +946,18 @@ def _wlan_lines(
 # offers no TKIP-only choice, so code 2 is refused rather than guessed.
 # SSID item ``securityMode`` (Observed: 3 = WPA-Personal in lab SETs; 0 =
 # None, 2 = WPA-Enterprise, 4 = PPSK without RADIUS and 5 = PPSK with RADIUS
-# are Inferred from the controller's Security list). OWE is None plus
-# ``oweEnable`` (Observed: controller SSID DTO). Only None, OWE (when the OWE
-# capability is on) and WPA-Personal are applied: anything else would
-# otherwise come up as an open network, since OpenWrt gets no key for it.
+# are Inferred from the controller's Security list). OWE (Security None with
+# OWE ticked) arrives as securityMode 9 with ``oweSsidName`` on 2.4 and 5 GHz
+# (Observed: lab, Controller 6.3.0.112, only after the AP reports
+# devCap.supportOwe). The controller's SSID config also has ``oweEnable``,
+# which it may send with securityMode 0 on 6 GHz (Inferred). Only None, OWE
+# (when the OWE capability is on) and WPA-Personal are applied: anything else
+# would otherwise come up as an open network, since OpenWrt gets no key for it.
 SECURITY_NONE = 0
 SECURITY_WPA_ENTERPRISE = 2
 SECURITY_WPA_PERSONAL = 3
 SECURITY_PPSK = (4, 5)
+SECURITY_OWE = 9
 
 
 def _wlan_psk_key(wlan: WirelessNetwork) -> SecretValue | None:
@@ -963,9 +976,9 @@ def _wlan_psk_key(wlan: WirelessNetwork) -> SecretValue | None:
 def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
     security = wlan.security
     mode = security.security_mode
+    if _owe_requested(wlan):
+        return _owe_errors(wlan, capabilities)
     if mode == SECURITY_NONE:
-        if _owe_requested(wlan):
-            return _owe_errors(wlan, capabilities)
         return []
     if mode == SECURITY_WPA_PERSONAL:
         if _wlan_psk_key(wlan) is None:
@@ -981,13 +994,16 @@ def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilit
 
 
 # An SSID name is at most 32 bytes. In transition mode OpenWrt names the
-# hidden OWE SSID "<name>OWE", so the name may use only 29 of them.
+# hidden OWE SSID "<name>OWE", so the name may use only 29 of them. The
+# controller's ``oweSsidName`` ("_owe2_<name>", Observed) is not used: OpenWrt
+# picks the name itself, and clients find the OWE SSID through the open one.
 OWE_SUFFIX = "OWE"
 SSID_MAX_BYTES = 32
 
 
 def _owe_requested(wlan: WirelessNetwork) -> bool:
-    return wlan.security.security_mode == SECURITY_NONE and _truthy(wlan.security.raw.get("oweEnable"))
+    mode = wlan.security.security_mode
+    return mode == SECURITY_OWE or (mode == SECURITY_NONE and _truthy(wlan.security.raw.get("oweEnable")))
 
 
 def _owe_transition(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> bool:
