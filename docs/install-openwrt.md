@@ -12,6 +12,17 @@ You need:
 - A computer with `git`, `bash` and `ssh` on the same network.
 - An Omada controller the access point can reach (UDP 29810 and TCP 29814).
 
+The quickest way is the setup wizard. It asks a few questions and runs the
+steps below for you:
+
+```bash
+git clone https://github.com/grad1e/open-omada-device-agent.git
+cd open-omada-device-agent
+scripts/setup-openwrt.sh
+```
+
+The rest of this guide does the same steps by hand.
+
 ## 1. Make OpenWrt an access point on your network
 
 Skip this step if the device already works as an access point on your LAN.
@@ -122,6 +133,13 @@ as `OMADA_DEVICE_PASSWORD` and push it, so reconnects keep working:
 
 ```bash
 scripts/deploy-openwrt.sh --host root@192.168.10.2 --env .env.ap --no-packages
+```
+
+Or let the wizard do it. It asks for the account, pushes it and checks that
+the controller accepts it:
+
+```bash
+scripts/setup-openwrt.sh --device-account
 ```
 
 If you adopt the AP again later (after forgetting it, or after its MAC
