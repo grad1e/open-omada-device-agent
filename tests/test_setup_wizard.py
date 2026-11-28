@@ -177,7 +177,6 @@ def test_jio_fresh_install_end_to_end(fake):
         "",               # run the commands: yes
         "",               # Enter after re-cabling
         "192.0.2.10",     # controller
-        "",               # name: OpenWrt-AP
         "",               # country: IN
         "",               # save and install: yes
         "",               # wait for Connected: yes
@@ -211,7 +210,8 @@ def test_jio_fresh_install_end_to_end(fake):
     assert first["OMADA_DEVICE_MAC"] == "02:aa:bb:cc:dd:01"
     assert first["OMADA_RADIO_BANDS"] == "2g,5g"
     assert first["OMADA_WIFI_COUNTRY"] == "IN"
-    assert first["OMADA_DEVICE_NAME"] == "OpenWrt-AP"
+    assert "OMADA_DEVICE_NAME" not in first
+    assert "named by its MAC address" in result.stdout
     assert first["OMADA_LED_BRIGHTNESS_PATH"] == "/sys/class/leds/red:status/brightness"
 
     final = env_of(fake / ".env.ap")
@@ -228,7 +228,6 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
         "192.0.2.5",      # AP address
         "",               # keep the address (default 3 when not 192.168.1.1)
         "192.0.2.10",     # controller
-        "",               # name: hall-ap
         "",               # country: DE
         "",               # save and install
         "n",              # don't wait for Connected
@@ -242,7 +241,6 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
     assert env["OMADA_DEVICE_MODEL"] == "auto"
     assert env["OMADA_RADIO_BANDS"] == "2g,5g,5g2"
     assert env["OMADA_WIFI_COUNTRY"] == "DE"
-    assert env["OMADA_DEVICE_NAME"] == "hall-ap"
     assert "OMADA_DEVICE_MAC" not in env
     assert "OMADA_LED_BRIGHTNESS_PATH" not in env
     assert "as OMADA_DEVICE_PASSWORD" in result.stdout  # tells how to finish later
@@ -251,7 +249,7 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
 def test_declining_the_network_change_runs_nothing(fake):
     result = run_wizard(fake, JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:01\n"), [
         "", "", "192.0.2.2", "", "", "", "n",   # fixed address, then decline
-        "192.0.2.10", "", "", "", "n",
+        "192.0.2.10", "", "", "n",
     ])
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (fake / "remote-commands").exists()
@@ -268,7 +266,7 @@ def test_not_openwrt_stops(fake):
 
 def test_wrong_username_is_fixed_and_rejection_asks_again(fake):
     answers = [
-        "192.0.2.5", "", "192.0.2.10", "", "", "",   # up to the install
+        "192.0.2.5", "", "192.0.2.10", "", "",   # up to the install
         "",                  # wait for Connected
         "",                  # Enter once Connected
         "typo-user", "n",    # wrong username, not confirmed
@@ -370,7 +368,7 @@ def test_pinned_mac_on_dhcp_asks_for_the_new_address(fake):
         "",                   # keep the address (default 3)
         "",                   # run the commands: yes
         "192.0.2.8",          # new address after the new DHCP lease
-        "192.0.2.10", "", "", "", "n",
+        "192.0.2.10", "", "", "n",
     ])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "The AP's new address" in result.stdout
