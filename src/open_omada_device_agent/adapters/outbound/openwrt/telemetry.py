@@ -156,7 +156,7 @@ class OpenWrtHostapdClientTelemetry:
             return ()
 
         clients: list[WirelessClientState] = []
-        for interface in openwrt_wireless_interfaces_from_status(status):
+        for interface in hostapd_interfaces(status, self._runner):
             hostapd = self._runner.run(
                 ["ubus", "call", f"hostapd.{interface.ifname}", "get_clients"]
             )
@@ -259,6 +259,76 @@ def openwrt_wireless_interfaces_from_status(
     return tuple(interfaces)
 
 
+def hostapd_interfaces(
+    status: Mapping[str, Any],
+    runner: CommandRunner,
+) -> tuple[OpenWrtWirelessInterface, ...]:
+    """netifd's wireless interfaces plus the open twin of each OWE SSID.
+
+    With ``owe_transition`` OpenWrt runs a second, open interface for the
+    SSID that netifd does not list (Observed: OpenWrt 25.12.6, ``phy0-ap2``
+    next to ``phy0-ap1``). hostapd has a ubus object for it, so it is found by
+    listing those and matching the SSID name.
+    """
+    interfaces = openwrt_wireless_interfaces_from_status(status)
+    owe = _owe_transition_interfaces(status)
+    if not owe:
+        return interfaces
+    listed = runner.run(["ubus", "list", "hostapd.*"])
+    if listed.returncode != 0:
+        return interfaces
+    known = {interface.ifname for interface in interfaces}
+    extra = [
+        name.strip().removeprefix("hostapd.")
+        for name in listed.stdout.splitlines()
+        if name.strip().startswith("hostapd.") and name.strip().removeprefix("hostapd.") not in known
+    ]
+    twins: list[OpenWrtWirelessInterface] = []
+    for ifname in extra:
+        if not _UBUS_OBJECT_SUFFIX.match(ifname):
+            continue
+        result = runner.run(["ubus", "call", f"hostapd.{ifname}", "get_status"])
+        if result.returncode != 0:
+            continue
+        try:
+            twin_status = json.loads(result.stdout)
+        except json.JSONDecodeError:
+            continue
+        ssid = twin_status.get("ssid") if isinstance(twin_status, Mapping) else None
+        matches = [interface for interface in owe if interface.ssid == ssid]
+        if len(matches) > 1:
+            # The same SSID on several radios: the twin is on the OWE one's phy.
+            matches = [interface for interface in matches if _phy_prefix(interface.ifname) == _phy_prefix(ifname)]
+        if len(matches) == 1:
+            twins.append(OpenWrtWirelessInterface(ifname=ifname, ssid=matches[0].ssid, band=matches[0].band))
+    return (*interfaces, *twins)
+
+
+_UBUS_OBJECT_SUFFIX = re.compile(r"^[A-Za-z0-9_.-]+$")
+
+
+def _phy_prefix(ifname: str) -> str:
+    return ifname.rsplit("-", 1)[0]
+
+
+def _owe_transition_interfaces(status: Mapping[str, Any]) -> tuple[OpenWrtWirelessInterface, ...]:
+    owe_ifnames = set()
+    for raw_radio in status.values():
+        if not isinstance(raw_radio, Mapping):
+            continue
+        for interface in _interfaces(raw_radio.get("interfaces")):
+            config = _mapping(interface.get("config"))
+            if config.get("encryption") == "owe" and config.get("owe_transition") in (True, 1, "1", "true"):
+                ifname = _interface_ifname(interface)
+                if ifname:
+                    owe_ifnames.add(str(ifname))
+    return tuple(
+        interface
+        for interface in openwrt_wireless_interfaces_from_status(status)
+        if interface.ifname in owe_ifnames and interface.ssid
+    )
+
+
 def hostapd_client_states(
     interface: OpenWrtWirelessInterface,
     hostapd_status: Mapping[str, Any],
@@ -307,7 +377,9 @@ def _augment_with_hostapd_ssid_stats(
     status: Mapping[str, Any],
     runner: CommandRunner,
 ) -> dict[str, object]:
-    for interface in openwrt_wireless_interfaces_from_status(status):
+    # An OWE SSID runs on two interfaces (OWE and its open twin): add them up.
+    totals: dict[tuple[RadioBand, str], dict[str, object]] = {}
+    for interface in hostapd_interfaces(status, runner):
         if interface.band is None or not interface.ssid:
             continue
         hostapd = runner.run(
@@ -324,7 +396,12 @@ def _augment_with_hostapd_ssid_stats(
         stats = _hostapd_ssid_stats(interface.ssid, hostapd_status)
         if stats is None:
             continue
-        suffix = INFORM_SUFFIX_BY_BAND[interface.band]
+        total = totals.setdefault((interface.band, interface.ssid), {"ssid": interface.ssid, "clntNum": 0})
+        for key, value in stats.items():
+            if key != "ssid":
+                total[key] = int(total.get(key, 0)) + int(value)
+    for (band, _ssid), stats in totals.items():
+        suffix = INFORM_SUFFIX_BY_BAND[band]
         _upsert_ssid_stats(payload, suffix, stats)
         _merge_radio_traffic(payload, suffix, stats)
         _merge_radio_station_count(payload, suffix, int(stats["clntNum"]))
