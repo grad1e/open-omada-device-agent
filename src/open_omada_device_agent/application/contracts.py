@@ -17,6 +17,9 @@ class PlatformCapabilities:
     supports_wlan_config: bool = False
     supports_wpa2_psk: bool = False
     supports_wpa3_psk: bool = False
+    # OWE (Enhanced Open): a None SSID with ``oweEnable`` is written as OWE in
+    # transition mode (an open SSID plus a hidden OWE twin).
+    supports_owe: bool = False
     supports_80211r: bool = False
     supports_80211k: bool = False
     supports_80211v: bool = False

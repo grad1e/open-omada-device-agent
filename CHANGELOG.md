@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- OWE (Enhanced Open) SSIDs. When the AP's hostapd has OWE and OpenWrt has
+  the `owe_transition` option (OpenWrt 25.12), a None SSID with OWE on is
+  written as an open SSID plus a hidden OWE SSID named `<name>OWE`. Phones
+  that support OWE join the encrypted one, others the open one. It uses two
+  SSID slots, the name must be 29 bytes or less, and Hide SSID is refused.
+  On 6 GHz it is OWE only. `OMADA_CAP_OWE=false` turns it off, and OWE SSIDs
+  are then refused as before.
 - `scripts/setup-openwrt.sh`: a setup wizard. It asks a few questions,
   detects the access point (and the JIDU6101 settings), sets a root password
   if there is none, sets the AP's address, writes `.env.ap`, runs the deploy
