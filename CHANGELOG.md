@@ -11,14 +11,13 @@ All notable changes to this project are documented in this file.
   if there is none, sets the AP's address, writes `.env.ap`, runs the deploy
   script, then walks through adoption and the Device Account password. It
   checks the agent log until the controller accepts the account, and asks
-  again if it is rejected. `--device-account` runs only that last part. The
-  README's AI prompt now has the agent help you run it.
+  again if it is rejected. `--device-account` runs only that last part. It
+  doesn't ask for a device name, since Controller 6.3.0.111 and 6.3.0.112
+  list the AP by its MAC address (Observed); rename it in the controller.
+  The README's AI prompt now has the agent help you run it.
 - `scripts/deploy-openwrt.sh` no longer prints procd's harmless
   "Command failed: ubus call service delete ... (Not found)" on a first
   install.
-- The setup wizard no longer asks for a device name: Controller 6.3 lists
-  the AP by its MAC address whatever `OMADA_DEVICE_NAME` says. It tells you
-  to rename the AP in the controller instead.
 - The agent reports the `scheduler` component when it manages Wi-Fi, so
   the controller no longer lists WLAN Schedule as not supported on
   Configuration Result. PMF is still listed, most likely because the

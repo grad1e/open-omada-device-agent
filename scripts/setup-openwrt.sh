@@ -194,7 +194,6 @@ valid_country() {
     return 1
 }
 
-
 valid_username() {
     case "$1" in
         *[[:space:]\"\'\\\$\`]*) warn "The username can't contain spaces, quotes, backslashes, \$ or backticks."; return 1 ;;
@@ -342,7 +341,6 @@ DETECT_SCRIPT='
 echo "RELEASE=$DISTRIB_RELEASE"
 echo "BOARD=$(cat /tmp/sysinfo/board_name 2>/dev/null)"
 echo "MODEL=$(cat /tmp/sysinfo/model 2>/dev/null)"
-echo "HOSTNAME=$(uci -q get system.@system[0].hostname)"
 echo "LAN_PROTO=$(uci -q get network.lan.proto)"
 echo "LAN_IP=$(uci -q get network.lan.ipaddr)"
 echo "BANDS=$(uci -q show wireless | sed -n "s/^wireless\.[^.]*\.band=.\(.*\).$/\1/p" | tr "\n" " ")"
@@ -380,7 +378,7 @@ connect() {
     if printf '%s\n' "$out" | grep -q '^NOT_OPENWRT=1'; then
         die "$AP is not running OpenWrt. Install OpenWrt first."
     fi
-    RELEASE=""; BOARD=""; MODEL=""; HOSTNAME_AP=""; LAN_PROTO=""; LAN_IP=""; AP_BANDS=""
+    RELEASE=""; BOARD=""; MODEL=""; LAN_PROTO=""; LAN_IP=""; AP_BANDS=""
     AP_COUNTRY=""; FREE_KB=""; NO_ROOT_PASSWORD=""; FLASH_MAC="unknown"; LED=""
     local line key value
     while IFS= read -r line; do
@@ -389,7 +387,6 @@ connect() {
             RELEASE) RELEASE="$value" ;;
             BOARD) BOARD="$value" ;;
             MODEL) MODEL="$value" ;;
-            HOSTNAME) HOSTNAME_AP="$value" ;;
             LAN_PROTO) LAN_PROTO="$value" ;;
             LAN_IP) LAN_IP="$value" ;;
             BANDS) AP_BANDS="$value" ;;
