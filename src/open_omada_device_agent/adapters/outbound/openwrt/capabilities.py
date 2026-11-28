@@ -21,6 +21,9 @@ CommandExists = Callable[[str], str | None]
 CommandOutput = Callable[[tuple[str, ...]], str | None]
 CommandSucceeds = Callable[[tuple[str, ...]], bool]
 
+# OpenWrt's ucode script that writes hostapd's per-SSID config.
+OPENWRT_AP_UC = "/usr/share/ucode/wifi/ap.uc"
+
 
 def detect_platform_capabilities(
     *,
@@ -49,6 +52,17 @@ def detect_platform_capabilities(
     # SAE and 802.11r; Validated on wpad-basic-mbedtls 2025.08.26).
     hostapd_sae = wlan_possible and has_hostapd and succeeds(("hostapd", "-vsae"))
     hostapd_11r = wlan_possible and has_hostapd and succeeds(("hostapd", "-v11r"))
+    # OWE needs hostapd built with it (``-vowe``; Observed: exit 0 on
+    # wpad-basic-mbedtls 2025.08.26) and OpenWrt's ``owe_transition`` option,
+    # which builds the open twin of an OWE SSID. OpenWrt 25.12 does that in
+    # ap.uc (Observed); older releases are not checked, so they count as
+    # without it.
+    hostapd_owe = (
+        wlan_possible
+        and has_hostapd
+        and succeeds(("hostapd", "-vowe"))
+        and succeeds(("grep", "-q", "owe-transition", OPENWRT_AP_UC))
+    )
     # hostapd has no -v feature name for 802.11k/v. RRM (802.11k) is always
     # built in (Validated: wpad-basic-mbedtls accepts ieee80211k). 802.11v
     # needs CONFIG_WNM_AP, which wpad-basic lacks: hostapd then refuses
@@ -90,6 +104,7 @@ def detect_platform_capabilities(
         supports_wlan_config=_feature(values, "OMADA_CAP_WLAN", wlan_possible),
         supports_wpa2_psk=_feature(values, "OMADA_CAP_WPA2_PSK", wlan_possible),
         supports_wpa3_psk=_feature(values, "OMADA_CAP_WPA3_PSK", hostapd_sae),
+        supports_owe=_feature(values, "OMADA_CAP_OWE", hostapd_owe),
         supports_80211r=_feature(values, "OMADA_CAP_80211R", hostapd_11r),
         supports_80211k=_feature(values, "OMADA_CAP_80211K", hostapd_11k),
         supports_80211v=_feature(values, "OMADA_CAP_80211V", hostapd_11v),
@@ -152,6 +167,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_wlan_config",
         "supports_wpa2_psk",
         "supports_wpa3_psk",
+        "supports_owe",
         "supports_80211r",
         "supports_80211k",
         "supports_80211v",

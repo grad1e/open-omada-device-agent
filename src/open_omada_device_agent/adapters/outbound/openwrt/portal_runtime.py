@@ -10,7 +10,7 @@ from typing import Any
 from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.portal.domain import PortalFreePolicy
-from .uci import CommandRunner
+from .uci import CommandRunner, active_wlans
 from ....application.contracts import PlatformCapabilities
 from .opennds import OpenNdsPortalAdapter, opennds_portal_policy_from_omada_config
 from .portal_enforcement import NftablesPortalAdapter, PortalPolicy
@@ -116,7 +116,7 @@ def _needs_portal_runtime(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
 ) -> bool:
-    wlans = update.wlans[: max(0, capabilities.max_ssids)]
+    wlans = active_wlans(update, capabilities)
     return any(wlan.portal.enabled for wlan in wlans)
 
 

@@ -124,7 +124,7 @@ class OpenWrtUciAdapter:
         for wlan in update.wlans:
             log.info(
                 "SSID %s %s security: pskVer=%s pskCipher=%s pmfMode=%s 802.11r=%s mobilityDomain=%s"
-                " loadBalance=%s",
+                " loadBalance=%s owe=%s oweSsidName=%r",
                 wlan.band.value,
                 wlan.index if wlan.index is not None else wlan.ssid_id,
                 wlan.security.psk_version,
@@ -133,6 +133,8 @@ class OpenWrtUciAdapter:
                 wlan.security.fast_roaming,
                 wlan.security.ft_mobility_domain,
                 wlan.load_balance,
+                wlan.security.raw.get("oweEnable"),
+                wlan.security.raw.get("oweSsidName"),
             )
         mac_filter = self._mac_filter
         if update.mac_filter is not None:
@@ -241,7 +243,7 @@ class OpenWrtUciAdapter:
         refused = {
             _wlan_section(wlan)
             for wlan in _active_wlans(update, capabilities)
-            if _security_mode_errors(wlan)
+            if _security_mode_errors(wlan, capabilities)
         }
         if not refused:
             return ReconciliationResult(applied=False, changed=False, error=error)
@@ -386,7 +388,7 @@ def validate_update(
             errors.append("DHCP Option 82 requested but platform capability is disabled")
         if wlan.portal.enabled and not capabilities.supports_portal:
             errors.append("portal WLAN requested but platform capability is disabled")
-        errors.extend(_security_mode_errors(wlan))
+        errors.extend(_security_mode_errors(wlan, capabilities))
         if _wlan_psk_key(wlan) is not None:
             errors.extend(_psk_errors(wlan, capabilities))
         if wlan.load_balance and not capabilities.supports_80211k:
@@ -748,19 +750,41 @@ def _capacity_warning(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
 ) -> str:
-    if len(update.wlans) <= capabilities.max_ssids:
+    active = active_wlans(update, capabilities)
+    if len(active) == len(update.wlans):
         return ""
+    slots = _ssid_slots(update.wlans, capabilities)
+    twins = f" ({slots} with OWE twins)" if slots != len(update.wlans) else ""
     return (
-        f"controller requested {len(update.wlans)} SSIDs but platform max is "
-        f"{capabilities.max_ssids}; applied first {capabilities.max_ssids}"
+        f"controller requested {len(update.wlans)} SSIDs{twins} but platform max is "
+        f"{capabilities.max_ssids}; applied first {len(active)}"
     )
 
 
-def _active_wlans(
+def active_wlans(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
 ) -> tuple[WirelessNetwork, ...]:
-    return tuple(update.wlans[: max(0, capabilities.max_ssids)])
+    """The SSIDs that fit in ``max_ssids``, in the controller's order.
+
+    An OWE transition SSID takes two slots: it runs an open SSID and a hidden
+    OWE one (the controller's own help says it counts as two SSID entries).
+    """
+    active: list[WirelessNetwork] = []
+    used = 0
+    for wlan in update.wlans:
+        used += _ssid_slots((wlan,), capabilities)
+        if used > max(0, capabilities.max_ssids):
+            break
+        active.append(wlan)
+    return tuple(active)
+
+
+_active_wlans = active_wlans
+
+
+def _ssid_slots(wlans: Sequence[WirelessNetwork], capabilities: PlatformCapabilities) -> int:
+    return sum(2 if _owe_transition(wlan, capabilities) else 1 for wlan in wlans)
 
 
 def _default_sections(
@@ -887,6 +911,13 @@ def _wlan_lines(
         lines.append(_set("wireless", section, "key", psk_key.reveal()))
         lines.extend(_pmf_lines(section, wlan.security))
         lines.extend(_fast_transition_lines(section, wlan.security))
+    elif _owe_requested(wlan) and capabilities.supports_owe:
+        # OpenWrt forces PMF (ieee80211w 2) for owe. With owe_transition it
+        # also runs an open SSID with this name and a hidden OWE SSID named
+        # "<name>OWE" that OWE clients move to (Observed: OpenWrt 25.12 ap.uc).
+        lines.append(_set("wireless", section, "encryption", "owe"))
+        if _owe_transition(wlan, capabilities):
+            lines.append(_set("wireless", section, "owe_transition", "1"))
     else:
         lines.append(_set("wireless", section, "encryption", "none"))
     if wlan.load_balance:
@@ -907,7 +938,8 @@ def _wlan_lines(
 # SSID item ``securityMode`` (Observed: 3 = WPA-Personal in lab SETs; 0 =
 # None, 2 = WPA-Enterprise, 4 = PPSK without RADIUS and 5 = PPSK with RADIUS
 # are Inferred from the controller's Security list). OWE is None plus
-# ``oweEnable``. Only None and WPA-Personal are applied: anything else would
+# ``oweEnable`` (Observed: controller SSID DTO). Only None, OWE (when the OWE
+# capability is on) and WPA-Personal are applied: anything else would
 # otherwise come up as an open network, since OpenWrt gets no key for it.
 SECURITY_NONE = 0
 SECURITY_WPA_ENTERPRISE = 2
@@ -928,12 +960,12 @@ def _wlan_psk_key(wlan: WirelessNetwork) -> SecretValue | None:
     return key if key is not None and key.reveal() else None
 
 
-def _security_mode_errors(wlan: WirelessNetwork) -> list[str]:
+def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
     security = wlan.security
     mode = security.security_mode
     if mode == SECURITY_NONE:
-        if _truthy(security.raw.get("oweEnable")):
-            return [f"SSID {wlan.name!r}: OWE (Enhanced Open) is not supported"]
+        if _owe_requested(wlan):
+            return _owe_errors(wlan, capabilities)
         return []
     if mode == SECURITY_WPA_PERSONAL:
         if _wlan_psk_key(wlan) is None:
@@ -946,6 +978,38 @@ def _security_mode_errors(wlan: WirelessNetwork) -> list[str]:
     if mode in SECURITY_PPSK:
         return [f"SSID {wlan.name!r}: PPSK is not supported"]
     return [f"SSID {wlan.name!r}: unsupported security mode code {mode}"]
+
+
+# An SSID name is at most 32 bytes. In transition mode OpenWrt names the
+# hidden OWE SSID "<name>OWE", so the name may use only 29 of them.
+OWE_SUFFIX = "OWE"
+SSID_MAX_BYTES = 32
+
+
+def _owe_requested(wlan: WirelessNetwork) -> bool:
+    return wlan.security.security_mode == SECURITY_NONE and _truthy(wlan.security.raw.get("oweEnable"))
+
+
+def _owe_transition(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> bool:
+    """OWE with an open twin. 6 GHz allows no open SSID, so it gets OWE only (Inferred)."""
+    return _owe_requested(wlan) and capabilities.supports_owe and wlan.band is not RadioBand.SIX_G
+
+
+def _owe_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+    if not capabilities.supports_owe:
+        return [f"SSID {wlan.name!r}: OWE (Enhanced Open) is not supported (OWE capability is off)"]
+    if not _owe_transition(wlan, capabilities):
+        return []
+    errors = []
+    if len(wlan.name.encode()) + len(OWE_SUFFIX) > SSID_MAX_BYTES:
+        errors.append(
+            f"SSID {wlan.name!r}: OWE needs a name of {SSID_MAX_BYTES - len(OWE_SUFFIX)} bytes or less"
+            f" (the hidden OWE SSID is the name plus {OWE_SUFFIX!r})"
+        )
+    if wlan.broadcast is False:
+        # OpenWrt always broadcasts the open twin of an OWE SSID.
+        errors.append(f"SSID {wlan.name!r}: Hide SSID with OWE is not supported")
+    return errors
 
 
 def _open_agent_ssid(options: Mapping[str, str]) -> bool:
