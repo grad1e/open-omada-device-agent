@@ -206,13 +206,18 @@ class GenericOpenWrtAccessPointProfile:
         """Device capabilities in the shape real EAPs send at adoption.
 
         Only what the hardware has: antenna count, supported wireless modes and
-        OFDMA per band, plus the features the agent implements (LLDP). Features
+        OFDMA per band, plus the features the agent implements (LLDP, OWE). Features
         it does not implement (PPSK, 802.11r, mesh, ...) are left out, so the
         controller does not offer them.
         """
         cap: dict[str, Any] = {"meshChainNum": 0}
         if self._capabilities.supports_lldp:
             cap["supportLldp"] = 1
+        if self._capabilities.supports_owe:
+            # The controller sends oweEnable only to an AP whose devCap has
+            # supportOwe (Observed: Controller 6.3.0.112 ApDevCapV2 field; an
+            # AP without it gets the OWE SSID as plain None).
+            cap["supportOwe"] = True
         ofdma = 0
         for band in self._capabilities.radio_bands:
             suffix = DEV_CAP_SUFFIX_BY_BAND.get(band)
