@@ -48,7 +48,7 @@ case "$last" in
     body=$(cat)
     case "$body" in
       *openwrt_release*) cat "$FAKE_DIR/detect" ;;
-      *"Managed state found"*)
+      *jsonfilter*)
         # One answer per call from $FAKE_DIR/check; the last one repeats.
         head -n 1 "$FAKE_DIR/check"
         [ "$(wc -l < "$FAKE_DIR/check")" -gt 1 ] && sed -i.bak 1d "$FAKE_DIR/check"
@@ -155,7 +155,8 @@ def test_radio_bands(bands, expected):
 
 @pytest.mark.parametrize(
     ("value", "valid"),
-    [("192.0.2.2", True), ("300.1.1.1", False), ("192.0.2", False), ("192.0.2.2.", False), ("abc", False)],
+    [("192.0.2.2", True), ("192.0.2.0", True), ("300.1.1.1", False), ("192.0.2", False),
+     ("192.0.2.2.", False), ("abc", False), ("192.0.2.02", False)],
 )
 def test_valid_ipv4(value, valid):
     assert bash_fn(f"valid_ipv4 '{value}' >/dev/null && echo yes || echo no") == ("yes" if valid else "no")
@@ -192,6 +193,7 @@ def test_jio_fresh_install_end_to_end(fake):
 
     commands = (fake / "remote-commands").read_text()
     assert "uci set network.lan.ipaddr='192.0.2.2/24'" in commands
+    assert "uci -q delete network.lan.netmask" in commands
     assert "uci set network.lan.gateway='192.0.2.1'" in commands
     assert "uci set dhcp.lan.ignore='1'" in commands
     assert "uci set network.@device[0].macaddr='02:aa:bb:cc:dd:01'" in commands
@@ -319,3 +321,57 @@ def test_device_account_mode_only_changes_the_account_lines(fake):
         "OMADA_WIFI_COUNTRY=IN\n"
     )
     assert (fake / "deploy.log").read_text().strip().endswith("--no-packages")
+
+
+CHECK_LOG = """\
+Nov 28 22:02:31 daemon.err open-omada-agent[5314]: open_omada.adoption INFO RX/TCP INFORM_RESPONSE
+Nov 28 22:02:32 user.notice open_omada_setup: setup-1-2-1
+Nov 28 22:02:33 daemon.err open-omada-agent[5314]: open_omada.discovery WARNING Managed state found
+Nov 28 22:02:33 daemon.err open-omada-agent[5314]: open_omada.discovery ERROR Device Account authentication rejected
+{new}
+"""
+
+
+@pytest.mark.parametrize(
+    ("new_lines", "pid", "expected"),
+    [
+        # The stopped agent (5314) was rejected; the new one (7153) is accepted.
+        ("Nov 28 22:02:40 daemon.err open-omada-agent[7153]: x INFO RX/TCP INFORM_RESPONSE", "7153", "ok"),
+        ("Nov 28 22:02:40 daemon.err open-omada-agent[7153]: x ERROR Device Account authentication rejected",
+         "7153", "rejected"),
+        # The new agent hasn't said anything yet: old lines must not answer.
+        ("", "7153", "unknown"),
+        # An INFORM_RESPONSE from before the mark doesn't count.
+        ("", "5314", "rejected"),
+        ("Nov 28 22:02:40 daemon.err open-omada-agent[7153]: x INFO RX/TCP INFORM_RESPONSE", "", "unknown"),
+    ],
+)
+def test_check_script_reads_only_the_new_agent_after_the_mark(tmp_path, new_lines, pid, expected):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (tmp_path / "log").write_text(CHECK_LOG.format(new=new_lines))
+    _exe(bin_dir / "logread", f"#!/bin/sh\ncat '{tmp_path / 'log'}'\n")
+    _exe(bin_dir / "ubus", "#!/bin/sh\necho '{}'\n")
+    _exe(bin_dir / "jsonfilter", f"#!/bin/sh\n[ -n '{pid}' ] && echo '{pid}'\nexit 0\n")
+    script = bash_fn('printf "%s" "$CHECK_SCRIPT"')
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}")
+    out = subprocess.run(["sh", "-c", script, "sh", "setup-1-2-1"],
+                         capture_output=True, text=True, env=env, check=True)
+    assert out.stdout.strip() == expected
+
+
+def test_pinned_mac_on_dhcp_asks_for_the_new_address(fake):
+    detect = JIO_DETECT.replace("LAN_PROTO=static", "LAN_PROTO=dhcp").replace(
+        "LAN_IP=192.168.1.1", "LAN_IP=")
+    result = run_wizard(fake, detect, [
+        "192.0.2.7",          # AP address now (DHCP)
+        "02:aa:bb:cc:dd:01",  # label MAC
+        "",                   # pin br-lan: yes
+        "",                   # keep the address (default 3)
+        "",                   # run the commands: yes
+        "192.0.2.8",          # new address after the new DHCP lease
+        "192.0.2.10", "", "", "", "n",
+    ])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "The AP's new address" in result.stdout
+    assert (fake / "deploy.log").read_text().startswith("--host root@192.0.2.8 ")
