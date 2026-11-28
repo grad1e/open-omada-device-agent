@@ -1,6 +1,6 @@
 # Open Omada Device Agent
 
-Run your own OpenWrt access point under a TP-Link **Omada controller**, as if
+Run your own OpenWrt access point under a TP-Link Omada controller, as if
 it were an Omada EAP. Adopt it, set its Wi-Fi and see its clients from the
 controller, next to your real Omada gear.
 
@@ -21,8 +21,8 @@ This project is developed and tested on one device:
 
 The agent only uses standard OpenWrt tools (`uci`, `hostapd`, `iw`, `ubus`),
 so other OpenWrt access points will probably work too, but nobody has
-checked them yet. **If you run it on another device, please open a pull
-request** with what you changed and what you tested: model, OpenWrt version
+checked them yet. If you run it on another device, please open a pull
+request with what you changed and what you tested: model, OpenWrt version
 and controller version. Fixes and device notes for other hardware are very
 welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

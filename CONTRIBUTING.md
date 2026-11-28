@@ -1,7 +1,5 @@
 # Contributing to Open Omada Device Agent
 
-Thank you for helping improve open Omada interoperability.
-
 This repository is a fork of
 [adryanalencar/open-omada-device-agent](https://github.com/adryanalencar/open-omada-device-agent),
 developed independently under the same Apache-2.0 license. `develop` is the
@@ -19,10 +17,10 @@ AGENTS.md rule 1 and NOTICE).
 When documenting a protocol field or state transition, label the evidence as
 one of:
 
-- **Observed** — directly seen on the wire or in controller/device output.
-- **Validated** — reproduced in a controlled interoperability test.
-- **Inferred** — strongly suggested by behavior but not yet independently proven.
-- **Unknown** — field or behavior exists, but semantics are not established.
+- **Observed**: directly seen on the wire or in controller/device output.
+- **Validated**: reproduced in a controlled interoperability test.
+- **Inferred**: strongly suggested by behavior but not yet independently proven.
+- **Unknown**: field or behavior exists, but semantics are not established.
 
 ## AI-assisted changes
 
@@ -78,7 +76,7 @@ request whose CI checks pass. Nobody pushes to it directly.
    automatically.
 
 If `develop` moved on while your PR was open, rebase the branch on it
-(`git rebase develop`) and force-push the branch; CI must pass on the
+(`git rebase develop`) and force-push the branch. CI must pass on the
 rebased commits.
 
 `main` mirrors upstream. To bring in upstream changes, update `main` from

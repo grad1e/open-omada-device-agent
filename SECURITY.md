@@ -3,8 +3,8 @@
 ## Project status
 
 Open Omada Device Agent is experimental interoperability software. It opens
-network connections to an Omada controller and intentionally implements a
-subset of a device-management protocol. Treat it as lab software unless you
+network connections to an Omada controller and implements only a subset of a
+device-management protocol. Treat it as lab software unless you
 have reviewed the code and deployment model for your environment.
 
 ## Sensitive material
@@ -20,16 +20,16 @@ Do not commit or publish:
   containing sensitive deployment metadata;
 - logs made with `--dump-tx` or `--debug` (see below).
 
-The agent's managed-state file is designed not to persist the Device Account
-password, but it still contains controller identifiers and routing metadata and
-should be treated as operational data.
+The agent's managed-state file is designed not to store the Device Account
+password, but it still contains controller identifiers and routing metadata.
+Treat it as operational data.
 
 ## Logs
 
 `--dump-tx` prints every ECSP message in full. Config messages from the
 controller include Wi-Fi passwords and SNMP communities (and RADIUS secrets
 when a portal or SSID uses RADIUS), so these logs must not be shared without
-removing them. `--debug` can also include parts of these messages.
+removing them. `--debug` output can also include parts of these messages.
 
 ## Features that change the network
 
@@ -42,7 +42,7 @@ cut the AP off from the controller if they are wrong:
   `/etc/config/network` file, so other network changes made on the AP in
   those 3 minutes are undone too.
 - **Captive portal** (openNDS) intercepts traffic on its bridge. The agent
-  refuses to run it on the bridge that carries the uplink; use a routed guest
+  refuses to run it on the bridge that carries the uplink. Use a routed guest
   network (see [docs/captive-portal.md](docs/captive-portal.md)).
 - **SNMP** writes communities and SNMPv3 credentials from the controller to
   `/etc/config/snmpd` on the AP.
@@ -54,8 +54,8 @@ can reconfigure the device.
 ## TLS
 
 Certificate verification is disabled by default because Omada management
-endpoints commonly use private or self-signed certificates. This protects
-interoperability but does not authenticate the controller certificate.
+endpoints commonly use private or self-signed certificates. This keeps those
+controllers working, but the controller certificate is not authenticated.
 
 For environments with a trusted certificate chain, set:
 

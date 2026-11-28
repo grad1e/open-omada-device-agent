@@ -1,7 +1,7 @@
 # Architecture
 
-The agent uses bounded contexts with ports and adapters. This is an incremental
-migration: stable top-level modules remain compatibility façades, while new
+The agent uses bounded contexts with ports and adapters. The migration is
+incremental: stable top-level modules remain as compatibility façades, and new
 code imports context APIs or adapter packages directly.
 
 ## Bounded contexts
@@ -72,13 +72,13 @@ flowchart LR
   WP --> SYS[sysfs / ubus commands]
 ```
 
-`OpenWrtPortalRuntime` prefers openNDS when it is installed, translates Omada
-free-policy rules into openNDS policy, and writes a small ThemeSpec redirect
-when the Controller supplies a portal URL. That ThemeSpec maps openNDS FAS
-variables into the TP-Link EAP External Portal query parameters that the
-external portal server must preserve before authorizing the client through the
-Controller. The older nftables-only fallback is skipped to avoid overlapping
-captive enforcement engines.
+`OpenWrtPortalRuntime` prefers openNDS when it is installed. It translates
+Omada free-policy rules into openNDS policy and, when the Controller supplies a
+portal URL, writes a small ThemeSpec redirect. The ThemeSpec maps openNDS FAS
+variables to the TP-Link EAP External Portal query parameters. The external
+portal server must preserve those parameters before it authorizes the client
+through the Controller. The older nftables-only fallback is skipped so that two
+captive enforcement engines don't overlap.
 
 `adapters.inbound.ecsp` is an anti-corruption layer. Raw mappings are accepted
 only at framing and mapper boundaries. The mapper emits typed radio, WLAN,
@@ -108,8 +108,8 @@ sequenceDiagram
 
 The protocol session no longer constructs concrete UCI, portal, LED or client
 control adapters. `ApplyDeviceConfiguration` selects the required ports and
-stops on the first failed reconciliation, preserving the existing ECSP error
-mapping at the boundary.
+stops on the first failed reconciliation. The existing ECSP error mapping at
+the boundary is unchanged.
 
 ## Telemetry and inform flow
 
@@ -133,19 +133,20 @@ changing the inform assembler or managed-session protocol.
 
 ## Ports and adapters
 
-Current application ports are `ConfigurationPort`, `CapabilityDetector`,
-`InformProvider`, and `SessionStateRepository`. Configuration ports are consumed
-by the cross-context `ApplyDeviceConfiguration` orchestrator; implementations are
+The application ports are `ConfigurationPort`, `CapabilityDetector`,
+`InformProvider`, and `SessionStateRepository`. The cross-context
+`ApplyDeviceConfiguration` orchestrator consumes the configuration ports, which
 `OpenWrtUciAdapter`, `OpenWrtPortalRuntime`, `SysfsLedAdapter`, and
-`OpenWrtClientControlAdapter`. `InformAssembler` receives callable observation
-ports. Managed state is represented in lifecycle domain and persisted by the injected
-`JsonSessionStateRepository` adapter under `contexts.lifecycle.infrastructure`.
+`OpenWrtClientControlAdapter` implement. `InformAssembler` receives callable
+observation ports. Managed state lives in the lifecycle domain; the injected
+`JsonSessionStateRepository` adapter under `contexts.lifecycle.infrastructure`
+persists it.
 
 ## Extension points
 
 ### Add a platform
 
-Implement the application ports using platform-native APIs, add observation
+Implement the application ports with platform-native APIs, add observation
 collectors, then select them in `bootstrap.runtime`. Do not change ECSP framing,
 configuration mapping, or domain models for platform command syntax.
 
@@ -166,11 +167,11 @@ component only after its behavior is implemented.
 ## Compatibility façades
 
 `domain.py`, `ecsp.py`, `crypto.py`, `ap_config.py`, `openwrt.py`, and
-`session_state.py` re-export relocated APIs. They preserve external imports and
-existing characterization tests during migration. New internal code must not
-use these façades. Concrete OpenWrt UCI, capability detection, telemetry, client
+`session_state.py` re-export relocated APIs. They keep external imports and
+existing characterization tests working during the migration. New internal code
+must not use them. Concrete OpenWrt UCI, capability detection, telemetry, client
 observations, device commands, and portal enforcement live under
-`adapters.outbound.openwrt`; the façades contain no duplicate implementation.
+`adapters.outbound.openwrt`. The façades contain no duplicate implementation.
 
 ## Incremental projection debt
 

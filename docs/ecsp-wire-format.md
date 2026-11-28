@@ -2,8 +2,8 @@
 
 ## Frame layout
 
-The ECSP framing implemented by this project is a 4-byte unsigned big-endian
-payload length followed by UTF-8 JSON.
+An ECSP frame, as implemented here, is a 4-byte unsigned big-endian payload
+length followed by UTF-8 JSON.
 
 ```mermaid
 packet-beta
@@ -18,14 +18,14 @@ payload = utf8(json(message))
 frame   = uint32_be(len(payload)) || payload
 ```
 
-The four-byte length field is **not included** in the declared JSON payload
+The four-byte length field is not included in the declared JSON payload
 length.
 
 ## UDP discovery
 
-Discovery datagrams contain one complete ECSP frame. The current implementation
-limits the discovery JSON payload to 2000 bytes because that matches the
-validated controller-side boundary for this protocol path.
+Each discovery datagram holds one complete ECSP frame. The implementation
+limits the discovery JSON payload to 2000 bytes, the validated controller-side
+boundary for this path.
 
 ```text
 UDP datagram
@@ -46,8 +46,8 @@ flowchart LR
     T --> N[TCP management connection]
 ```
 
-TLS termination happens before the ECSP frame decoder. The ECSP codec therefore
-operates on the plaintext length prefix and JSON payload.
+TLS is terminated before the ECSP frame decoder, so the codec works on the
+plaintext length prefix and JSON payload.
 
 ## Decoder rules
 
@@ -61,9 +61,9 @@ The current codec rejects:
 
 ## Correlation
 
-Some response families mirror the request `header.seq`, while configuration
-messages also carry a body-level `sequenceId`. These fields are distinct and
-should not be conflated.
+Some response families mirror the request `header.seq`. Configuration
+messages also carry a body-level `sequenceId`. These are separate fields; don't
+conflate them.
 
 For example, a `SET_RESPONSE` currently uses:
 
@@ -81,5 +81,5 @@ For example, a `SET_RESPONSE` currently uses:
 }
 ```
 
-The header sequence correlates the transport-level exchange; the body sequence
-participates in the controller's configuration synchronization model.
+The header sequence correlates the transport-level exchange. The body sequence
+belongs to the controller's configuration synchronization model.

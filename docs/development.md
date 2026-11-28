@@ -40,9 +40,9 @@ open-omada-agent
 ```
 
 In `.env`, set at least `OMADA_CONTROLLER_HOST` and `OMADA_DEVICE_PASSWORD`,
-and delete the example `OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` lines; the
+and delete the example `OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` lines. The
 controller fills these in at adoption. A new device is adopted with `admin` /
-`admin`; switch to the site Device Account password once it is Connected (see
+`admin`. Switch to the site Device Account password once it is Connected (see
 [Device Account authentication](configuration.md#device-account-authentication)).
 The password is never written to the managed-state file.
 
@@ -77,7 +77,7 @@ troubleshooting. Restart with `/etc/init.d/open-omada-agent restart`.
 
 ## Adding a message family
 
-A suggested implementation sequence is:
+Suggested order:
 
 1. add or verify the numeric message type in `ecsp.py`;
 2. capture a minimal request/response pair;

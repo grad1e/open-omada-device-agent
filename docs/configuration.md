@@ -95,7 +95,7 @@ AP). A 2.4 GHz radio always counts as at most 40 MHz wide.
 If the username is omitted, the agent requests it from the controller during
 pre-connect.
 
-**First adoption uses the factory credentials.** While the agent reports
+First adoption uses the factory credentials. While the agent reports
 `isFactory=true` (no managed state yet), the controller verifies it against the
 factory default Device Account `admin` / `admin`, not the site Device Account.
 After adoption the controller provisions the site Device Account, and later
@@ -220,10 +220,10 @@ opkg update
 opkg install opennds dnsmasq-full conntrack
 ```
 
-`scripts/deploy-openwrt.sh` runs these installs (and adds Python,
-`snmpd-ssl` (`snmpd` with opkg) and `lldpd`) unless given `--no-packages`. It leaves openNDS switched off
-(`enabled '0'`); the agent turns it on when the controller configures a
-portal.
+`scripts/deploy-openwrt.sh` runs these installs unless given `--no-packages`,
+and also installs Python, `snmpd-ssl` (`snmpd` with opkg) and `lldpd`. It
+leaves openNDS switched off (`enabled '0'`). The agent turns it on when the
+controller configures a portal.
 
 openNDS treats every device on the bridge it guards as a portal client,
 including the upstream router. On an AP that is not the router (a "dumb AP",
@@ -294,8 +294,8 @@ With openNDS installed, the agent:
 - sets `allow_preemptive_authentication=0` so clients use the classic HTTP
   redirect path instead of stopping at the openNDS RFC8910 status page;
 - sets `gatewayfqdn=disable` so the openNDS preauth redirect uses the gateway
-  IP instead of the local-only `status.client` hostname. This avoids breaking
-  captive portal flow on clients that ignore DHCP DNS and use a custom resolver;
+  IP instead of the local-only `status.client` hostname, so the portal still
+  works on clients that ignore DHCP DNS and use a custom resolver;
 - applies `clientConfig.unauth=false` and controller portal logins
   (`EVENT_PORTAL_AUTH`) with `ndsctl auth`. The session length is the
   login's `end - start`, so it follows the portal's Authentication Timeout;
@@ -366,10 +366,9 @@ The default state file is derived from the device MAC:
 .omada-agent-state-<mac without colons>.json   # e.g. ...-020000000001.json
 ```
 
-Override with `OMADA_STATE_FILE` when needed. The file is Git-ignored by
-default.
+Override it with `OMADA_STATE_FILE`. The file is Git-ignored by default.
 
 On OpenWrt the agent also keeps `.omada-wireless-state-<mac>.json`: the MAC
 filter groups, WLAN schedules and their SSID links as last applied. The
-controller sends these changes one rule at a time, so the agent needs them after a restart. Override
-with `OMADA_WIRELESS_STATE_FILE`.
+controller sends these changes one rule at a time, so the agent needs them
+after a restart. Override it with `OMADA_WIRELESS_STATE_FILE`.
