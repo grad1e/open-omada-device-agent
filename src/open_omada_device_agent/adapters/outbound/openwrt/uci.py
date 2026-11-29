@@ -145,6 +145,9 @@ class OpenWrtUciAdapter:
                 "/v" if capabilities.supports_80211v else "",
             )
         wireless_state = self._wireless_state(update)
+        limit_errors = _ssid_limit_errors(update, capabilities, wireless_state)
+        if limit_errors:
+            return ReconciliationResult(applied=False, changed=False, error="; ".join(limit_errors))
         radios = radio_sections_by_band(wireless_state)
         missing = _missing_radio_errors(update, capabilities, radios)
         if missing:
@@ -642,6 +645,21 @@ def active_wlans(
 _active_wlans = active_wlans
 
 
+def _agent_ssid_sections(wireless_state: WirelessState) -> dict[str, RadioBand]:
+    """Every agent SSID section on the AP, with its band."""
+    bands = {f"openomada_{band.value}_": band for band in RadioBand}
+    result: dict[str, RadioBand] = {}
+    for name, options in wireless_state.items():
+        if options.get(".type") != "wifi-iface" or options.get("openomada_managed") != "1":
+            continue
+        # Longest prefix first, so 5g2 is not read as 5g.
+        for prefix in sorted(bands, key=len, reverse=True):
+            if name.startswith(prefix):
+                result[name] = bands[prefix]
+                break
+    return result
+
+
 def _untouched_ssid_sections(
     update: ApplyDeviceConfigurationCommand,
     wireless_state: WirelessState,
@@ -654,21 +672,44 @@ def _untouched_ssid_sections(
     if update.wlan_lists_complete:
         return {}
     carried = {_wlan_section(wlan) for wlan in (*update.wlans, *update.wlans_off)}
-    bands = {f"openomada_{band.value}_": band for band in RadioBand}
-    result: dict[str, RadioBand] = {}
-    for name, options in wireless_state.items():
-        if (
-            name in carried
-            or options.get(".type") != "wifi-iface"
-            or options.get("openomada_managed") != "1"
-        ):
+    return {name: band for name, band in _agent_ssid_sections(wireless_state).items() if name not in carried}
+
+
+def _ssid_limit_errors(
+    update: ApplyDeviceConfigurationCommand,
+    capabilities: PlatformCapabilities,
+    wireless_state: WirelessState,
+) -> tuple[str, ...]:
+    """Refuse a SET with an SSID that does not fit the per-radio SSID limit.
+
+    Observed (lab, 6.3.0.112): the controller lets you add an SSID beyond the
+    AP's ``supportSsidNum``. Leaving it out and answering success would show
+    the controller an SSID that is not on the AP, so the SET is refused and
+    nothing is written. The count includes the agent SSIDs the SET does not
+    carry and the second slot of an OWE transition SSID.
+
+    One exception: a full sync that lists more SSIDs than fit, on a band where
+    the AP has no agent SSID yet, is applied up to the limit with a warning.
+    Refusing it would leave that band without any working SSID.
+    """
+    limit = max(0, capabilities.max_ssids)
+    used = _existing_slots(_untouched_ssid_sections(update, wireless_state), wireless_state)
+    has_ssid = set(_agent_ssid_sections(wireless_state).values())
+    errors: list[str] = []
+    for wlan in update.wlans:
+        needed = _ssid_slots((wlan,), capabilities)
+        taken = used.get(wlan.band, 0)
+        if taken + needed <= limit:
+            used[wlan.band] = taken + needed
             continue
-        # Longest prefix first, so 5g2 is not read as 5g.
-        for prefix in sorted(bands, key=len, reverse=True):
-            if name.startswith(prefix):
-                result[name] = bands[prefix]
-                break
-    return result
+        if update.wlan_lists_complete and wlan.band not in has_ssid:
+            continue
+        errors.append(
+            f"SSID {wlan.name!r} does not fit: {wlan.band.value} allows {limit} SSIDs per radio, "
+            f"{taken} slots are used and it needs {needed}"
+            + (" (an OWE SSID takes two slots)" if needed == 2 else "")
+        )
+    return tuple(errors)
 
 
 def _existing_slots(sections: Mapping[str, RadioBand], wireless_state: WirelessState) -> dict[RadioBand, int]:

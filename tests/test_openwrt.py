@@ -237,9 +237,10 @@ def test_reconcile_runs_uci_batch_and_wifi_reload_without_shell():
     assert calls[1] == (("wifi", "reload"), None)
 
 
-def test_reconcile_applies_first_ssid_and_logs_capacity_warning(caplog):
+def test_full_sync_over_the_limit_on_an_empty_band_applies_what_fits(caplog):
     update = parse_config_body(
         {
+            "configVersion": 1,
             "ssid_2G": {
                 "radioId": 0,
                 "ssid": [
