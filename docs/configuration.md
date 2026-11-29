@@ -332,12 +332,15 @@ Minimal UCI example:
 
 ```bash
 uci set opennds.@opennds[0].enabled='1'
-uci set opennds.@opennds[0].gatewayinterface='br-lan'
+uci set opennds.@opennds[0].gatewayinterface='br-guest'
 uci set opennds.@opennds[0].gatewayport='2050'
 uci set opennds.@opennds[0].gatewayfqdn='disable'
 uci commit opennds
 /etc/init.d/opennds restart
 ```
+
+Use the guest bridge (`br-guest`) here. Never use the uplink bridge
+(`br-lan`) on a dumb AP, because that cuts the AP off from its gateway.
 
 With openNDS installed, the agent:
 
