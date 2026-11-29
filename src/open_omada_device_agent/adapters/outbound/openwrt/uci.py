@@ -1394,8 +1394,13 @@ def _rate_control_lines(
         lines.extend(f"add_list wireless.{section}.supported_rates='{rate}'" for rate in supported)
         lines.extend(f"add_list wireless.{section}.basic_rate='{rate}'" for rate in basic)
         if control.beacon_1mbps and band == RadioBand.TWO_G:
-            # 1 Mbps exists on 2.4 GHz only. hostapd beacon_rate is in 100 kb/s units (Validated: Jio, mt76).
+            # hostapd beacon_rate is in 100 kb/s units (Validated: Jio, mt76).
             lines.append(_set("wireless", section, "beacon_rate", "10"))
+        elif control.beacon_1mbps and band in (RadioBand.FIVE_G, RadioBand.FIVE_G2):
+            # The same bit reads "Send Beacons at 6 Mbps" on 5 GHz (Observed:
+            # lab). Without beacon_rate, hostapd sends beacons at the lowest
+            # basic rate, which is higher when a minimum rate is set.
+            lines.append(_set("wireless", section, "beacon_rate", "60"))
         lines.append(_set("wireless", section, RATE_CONTROL_OPTION, "1"))
     return tuple(lines)
 
