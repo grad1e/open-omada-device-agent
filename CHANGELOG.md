@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Beacon Interval. A Custom value set under Management Frame Control in the
+  site settings now reaches the radio as `beacon_int`. Auto removes it. The
+  radio restarts briefly when the value changes. RTS Threshold and
+  fragmentation are still not applied: the lab AP's driver refuses RTS.
 - DTIM Period. The value set under Management Frame Control in the site
   settings now reaches the AP as `dtim_period` on the managed SSIDs of each
   radio. Before, it was accepted and ignored. OpenWrt's own default is 2, and
