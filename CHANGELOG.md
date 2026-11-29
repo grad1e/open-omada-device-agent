@@ -548,6 +548,10 @@ All notable changes to this project are documented in this file.
   controller sends an SSID for that radio. Before, a repeater or mesh node
   with its uplink in that section lost its network on the first SSID. The
   stock OpenWrt AP SSID in that section is still turned off.
+- openNDS is no longer started on the interface the controller is reached
+  through when the default route is on another interface (internet on `wan`,
+  controller on `br-lan`). The guard only looked at the route to the
+  controller when there was no default route. It now refuses both.
 
 ### Documentation
 

@@ -71,8 +71,15 @@ def uplink_device(runner: CommandRunner, controller_host: str | None = None) -> 
     (an AP on a network with no internet), the device of the route to the
     controller. None if neither is known."""
     device = default_route_device(runner)
-    if device is not None or not controller_host:
+    if device is not None:
         return device
+    return controller_route_device(runner, controller_host)
+
+
+def controller_route_device(runner: CommandRunner, controller_host: str | None) -> str | None:
+    """Device of the route to the controller, when its address is known."""
+    if not controller_host:
+        return None
     try:
         address = str(ipaddress.ip_address(controller_host))
     except ValueError:
@@ -87,6 +94,15 @@ def uplink_device(runner: CommandRunner, controller_host: str | None = None) -> 
     return match.group(1) if match else None
 
 
+def protected_devices(runner: CommandRunner, controller_host: str | None = None) -> tuple[str, ...]:
+    """Devices openNDS must never capture: the default route's device and
+    the device of the route to the controller. They differ when the
+    controller is on the LAN and the internet is behind another port. Empty
+    when neither is known."""
+    devices = (default_route_device(runner), controller_route_device(runner, controller_host))
+    return tuple(dict.fromkeys(device for device in devices if device))
+
+
 def uplink_capture_message(interface: str, uplink: str | None = None) -> str:
     if uplink is None:
         return (
@@ -99,7 +115,7 @@ def uplink_capture_message(interface: str, uplink: str | None = None) -> str:
         )
     return (
         f"openNDS gateway interface {interface} is the AP's uplink (it carries the "
-        "default route, or the route to the controller when there is none): the "
+        "default route or the route to the controller): the "
         "uplink router would be treated as an unauthenticated portal client and "
         "the AP would lose its controller connection. Put portal SSIDs on a "
         "routed guest network (OMADA_PORTAL_NETWORK, OMADA_OPENNDS_INTERFACE)."
@@ -127,9 +143,11 @@ class OpenNdsPortalAdapter:
         # Unset means openNDS falls back to its built-in default, br-lan
         # (Inferred from the openNDS defaults), which is the uplink on a dumb AP.
         interface = self._gateway_interface() or OPENNDS_DEFAULT_GATEWAY
-        uplink = self._uplink()
-        if uplink is None or interface == uplink:
-            return uplink_capture_message(interface, uplink)
+        protected = protected_devices(self._runner, self._controller_host())
+        if not protected:
+            return uplink_capture_message(interface, None)
+        if interface in protected:
+            return uplink_capture_message(interface, interface)
         return None
 
     def apply(self, policy: OpenNdsPortalPolicy) -> OpenNdsPortalResult:
