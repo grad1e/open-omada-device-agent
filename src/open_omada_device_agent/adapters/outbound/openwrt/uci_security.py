@@ -146,10 +146,10 @@ def _psk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> li
         if not capabilities.supports_80211r:
             errors.append("802.11r requested but the 802.11r capability is disabled (hostapd without 11r)")
         domain = security.ft_mobility_domain or ""
-        if len(domain) != 4 or not _HEX.match(domain):
+        if len(domain) != 4 or not _HEX.fullmatch(domain):
             errors.append("802.11r needs a 4-digit hex mobility domain")
         key = security.ft_key.reveal() if security.ft_key is not None else ""
-        if key and (len(key) not in (32, 64) or not _HEX.match(key)):
+        if key and (len(key) not in (32, 64) or not _HEX.fullmatch(key)):
             errors.append("802.11r key from the controller is not 32 or 64 hex digits")
     return errors
 
@@ -169,7 +169,7 @@ def _psk_key_error(key: str) -> str | None:
         return "Wi-Fi key contains a line break or NUL character"
     size = len(key.encode("utf-8"))
     if size == 64:
-        return None if _HEX.match(key) else "a 64-character Wi-Fi key must be hex digits"
+        return None if _HEX.fullmatch(key) else "a 64-character Wi-Fi key must be hex digits"
     if not 8 <= size <= 63:
         return "Wi-Fi key must be 8 to 63 bytes, or 64 hex digits"
     return None
