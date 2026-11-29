@@ -486,6 +486,8 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
+- README status table: the agent-built portal guest network, Unauthorize,
+  client actions (Reconnect, Block, Unblock) and single-SSID edits.
 - `docs/configuration.md`: `OMADA_DEVICE_NAME` is optional. Controller 6.3 lists
   the AP by its MAC, and portal clients see the controller's login page, not
   the openNDS gateway name (Observed: lab portal test, 6.3.0.112).
