@@ -7,7 +7,12 @@ import threading
 from ..application.configuration import ApplyDeviceConfiguration
 from ..application.contracts import PlatformCapabilities
 from ..adapters.outbound.openwrt.model_select import resolve_model
-from ..adapters.outbound.openwrt.bootstrap import OpenWrtBootstrapConfig, OpenWrtStartupBootstrap
+from ..adapters.outbound.openwrt.bootstrap import (
+    GUEST_BRIDGE,
+    GUEST_NETWORK,
+    OpenWrtBootstrapConfig,
+    OpenWrtStartupBootstrap,
+)
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
@@ -85,8 +90,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             wifi_country=settings.wifi_country,
             opennds_interface=settings.opennds_interface,
             ensure_guest=settings.openwrt_bootstrap_guest,
-            guest_interface=settings.portal_network or "guest",
-            guest_bridge=settings.opennds_interface or "br-guest",
+            guest_interface=settings.portal_network or GUEST_NETWORK,
+            guest_bridge=settings.opennds_interface or GUEST_BRIDGE,
             guest_ipaddr=settings.openwrt_guest_ipaddr,
         )
     )
@@ -160,7 +165,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtUciAdapter(
                     management_vlan_interface=settings.management_vlan_interface,
                     management_vlan_device=settings.management_vlan_device,
-                    portal_network=settings.portal_network,
+                    # Portal SSIDs go to the guest network only once the
+                    # bootstrap built or found it.
+                    portal_network=settings.portal_network
+                    or startup_bootstrap.portal_network(),
                     state_file=settings.wireless_state_file,
                 ),
                 OpenWrtPortalRuntime(

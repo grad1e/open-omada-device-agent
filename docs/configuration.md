@@ -177,8 +177,8 @@ where lab-only manual setup belongs.
 | `OMADA_OPENNDS_GATEWAY_NAME` | device name | openNDS gateway name. Empty uses `OMADA_DEVICE_NAME`. It shows in `ndsctl status`, not to portal clients (Observed: lab, 6.3.0.112) |
 | `OMADA_OPENNDS_INTERFACE` | `OMADA_OPENWRT_LAN_BRIDGE` | Bridge openNDS guards. The agent refuses to start openNDS on the bridge that carries the default route (or, without one, the route to the controller) |
 | `OMADA_PORTAL_NETWORK` | empty | UCI network that portal SSIDs join, for example `guest`; empty keeps them on `lan` |
-| `OMADA_OPENWRT_BOOTSTRAP_GUEST` | `false` | Build a routed guest network for portal SSIDs at start (see "Captive portal on OpenWrt"). It changes the firewall, so it is off unless you or the setup wizard turn it on. When on, `OMADA_PORTAL_NETWORK` and `OMADA_OPENNDS_INTERFACE` default to `guest` and `br-guest` |
-| `OMADA_OPENWRT_GUEST_IPADDR` | `10.77.0.1/24` | AP address and subnet of that guest network |
+| `OMADA_OPENWRT_BOOTSTRAP_GUEST` | `false` | Build a routed guest network for portal SSIDs at start (see "Captive portal on OpenWrt"). It changes the firewall, so it is off unless you or the setup wizard turn it on. Once the network exists, portal SSIDs and openNDS use `guest` and `br-guest` unless `OMADA_PORTAL_NETWORK` and `OMADA_OPENNDS_INTERFACE` say otherwise |
+| `OMADA_OPENWRT_GUEST_IPADDR` | `10.77.0.1/24` | AP address and subnet of that guest network, /24 or shorter. Used only when the agent creates the network |
 | `OMADA_SITE_NAME` | empty | Human-readable fallback for External Portal redirects when no site ID is available |
 | `OMADA_OPENWRT_ENABLE_WAN_MANAGEMENT` | `false` | Lab-only opt-in to open SSH, LuCI HTTP, and LuCI HTTPS from the WAN zone |
 | `OMADA_OPENWRT_WAN_ZONE` | `wan` | Firewall zone used by the WAN management opt-in rules |
@@ -241,7 +241,7 @@ Set `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` (the setup wizard does this). At
 start, the agent then:
 
 1. Creates bridge `br-guest` and network `guest` at `10.77.0.1/24`
-   (`OMADA_OPENWRT_GUEST_IPADDR` changes it).
+   (`OMADA_OPENWRT_GUEST_IPADDR` changes it; use /24 or shorter).
 2. Adds DHCP for `guest` (addresses .100 to .199).
 3. Adds a firewall zone `guest`. It lets clients reach only DHCP, DNS and the
    openNDS port on the AP. It forwards to the zone that holds the `lan`
@@ -251,15 +251,29 @@ start, the agent then:
    `OMADA_PORTAL_NETWORK=guest` and `OMADA_OPENNDS_INTERFACE=br-guest` were
    set. Values you set yourself win.
 
+If a network `guest` on `br-guest`, its DHCP section or a zone holding it
+already exist, the agent uses them as they are and only adds what is missing.
+It does not change their address, network list or policies.
+
 It creates nothing, and logs why, when:
 
 - the uplink is not known yet (no default route and no route to the
   controller). It tries again at the next start.
-- the subnet overlaps an address already on the AP.
-- a network called `guest` already exists on another device.
+- `OMADA_OPENWRT_GUEST_IPADDR` is not an IPv4 address with a /24 or shorter
+  prefix.
+- the guest network would be the LAN or the uplink (for example
+  `OMADA_OPENNDS_INTERFACE=br-lan`).
+- the subnet overlaps an address already on the AP, or holds the
+  controller's address.
+- a network called `guest` already exists on another device, or a zone
+  called `guest` exists without the `guest` network.
 - no firewall zone holds the `lan` network.
 
-If the uplink is gone after the change, the agent removes what it created.
+Until the guest network exists, portal SSIDs stay where they would be
+without this setting, and openNDS stays off on the uplink.
+
+If a step fails, or the uplink or the route to the controller changes after
+the change, the agent removes what it created.
 The guest network stays in place when portal SSIDs are removed. An empty
 bridge does nothing. Clients that pass the portal can reach the LAN and the
 internet, the same as with the hand-made setup below.

@@ -281,12 +281,13 @@ def test_reconnect_does_not_log_the_client_out():
     assert ("ndsctl", "deauth", MAC) not in runner.calls
 
 
-def test_failed_opennds_logout_is_reported():
+def test_failed_opennds_logout_still_drops_the_client(caplog):
     runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]}, deauth_fails=True)
 
     result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
         _reconnect(operation=3), _caps(has_opennds=True)
     )
 
-    assert not result.applied
-    assert "busy" in result.error
+    assert result.applied
+    assert runner.deleted_from() == ["hostapd.phy0-ap1"]
+    assert "openNDS logout of" in caplog.text and "busy" in caplog.text
