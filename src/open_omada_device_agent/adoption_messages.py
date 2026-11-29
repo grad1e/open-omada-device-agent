@@ -1,0 +1,261 @@
+"""ECSP message bodies the agent builds during adoption and the managed session."""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from .adapters.inbound.ecsp.mappers.configuration import KNOWN_COMMON_KEYS
+from .application.commands import ApplyDeviceConfigurationCommand
+from .contexts.device.domain import DeviceProfile
+from .contexts.lifecycle.application import ManagedSessionServices
+from .identity import controller_setting
+
+
+CONFIG_OK = 0
+CONFIG_ERROR = 1
+
+
+def _preconnect_body(controller_id: str, *, profile: DeviceProfile, managed_reconnect: bool = False) -> dict[str, Any]:
+    # Controller 6.2's V2 PRE_CONNECT parser explicitly classifies rebuild=1
+    # as an already-managed reconnect. rebuild=0 + controllerSetting is the
+    # pre-link/adoption path; using that shape after a restart makes
+    # manager-core look for transient adopt state and the server closes the
+    # manage socket when none exists.
+    info = dict(profile.device_info())
+    if managed_reconnect:
+        info["isFactory"] = False
+
+    return {
+        "needUsername": True,
+        "rebuild": 1 if managed_reconnect else 0,
+        "secureCap": 0,
+        "deviceInfo": info,
+        "deviceMisc": profile.device_misc(),
+        # rebuild=1 wins the mode classification. Keeping controllerSetting on
+        # reconnect also lets manager-core reconstruct controller routing if a
+        # MAC -> Omadac mapping is temporarily absent.
+        "controllerSetting": controller_setting(controller_id),
+    }
+
+
+def _device_negotiation_body(
+    controller_id: str, *, profile: DeviceProfile, config_version: int = 0
+) -> dict[str, Any]:
+    """Build the minimal AP V2 adoption response accepted by manager-core.
+
+    ``devCap`` and ``components_v2`` must be objects, not null.  More
+    importantly, ``components_v2`` must contain at least one controller-known
+    component: an empty map is accepted on the wire but manager-core later
+    marks the rebuilt component image invalid/incompatible.
+
+    ``configVersion`` must also be present or the adoption handler stops before
+    SYSTEM_NEGOTIATION. Initial adoption reports 0 to request a full sync, while
+    managed reconnects report the last persisted version so Controller does not
+    unnecessarily provision the same full configuration again.
+    """
+    adopt_info = dict(profile.device_info())
+    # These are discovery-only fields.  ApAdoptDeviceInfoV2 stores unknown
+    # members, but omitting them makes the negotiation payload match its DTO.
+    adopt_info.pop("ip", None)
+    adopt_info.pop("isFactory", None)
+
+    body = {
+        "configVersion": int(config_version),
+        "devCap": dict(profile.dev_cap()),
+        "deviceInfo": adopt_info,
+        "controllerSetting": {"controllerId": controller_id},
+        "components": {},
+        "components_v2": dict(profile.components_v2()),
+        "channelInfo": list(profile.channel_info()),
+        "radioCap": list(profile.radio_cap()),
+        "deviceMisc": profile.device_misc(),
+    }
+    # ReportedLanSetting: lets the controller start from the AP's real address
+    # instead of its own default (DHCP).
+    lan_setting = getattr(profile, "lan_setting", None)
+    report = lan_setting() if callable(lan_setting) else None
+    if report:
+        body["lanSetting"] = report
+    return body
+
+
+def _project_inform_body(*, services: ManagedSessionServices, need_reply: bool, started_at: float) -> dict[str, Any]:
+    """Production inform path: lifecycle supplies time, projection owns shape."""
+    return services.inform.build(
+        need_reply=need_reply,
+        uptime=max(0, int(time.monotonic() - started_at)),
+    )
+
+
+def _set_response_body(
+    request: dict[str, Any],
+    *,
+    current_config_version: int | None = None,
+    errcode: int = CONFIG_OK,
+) -> dict[str, Any]:
+    """Build the ECSP V2 BaseConfigResponse for a SET_REQUEST.
+
+    Controller uses two valid versioning forms in ``BaseConfigBody``:
+
+    * ``configVersion`` for a full/absolute configuration;
+    * ``configVersionInc`` for an incremental setting change.
+
+    One-off commands (``rogueApScan``) carry neither and keep the current
+    version.
+
+    The latter is what Controller 6.2 sends for small live changes such as the
+    AP locate LED.  The request does not contain the resulting absolute version,
+    so the device derives it from the version it has already applied.
+    """
+    body = request.get("body") or {}
+    if not isinstance(body, dict):
+        raise RuntimeError("SET_REQUEST body is not an object")
+
+    sequence_id = body.get("sequenceId")
+    if sequence_id is None:
+        raise RuntimeError(
+            "SET_REQUEST is missing sequenceId; refusing to ACK an uncorrelated config"
+        )
+
+    absolute_version = body.get("configVersion")
+    version_inc = body.get("configVersionInc")
+
+    if absolute_version is not None:
+        applied_version = int(absolute_version)
+    elif version_inc is not None:
+        if current_config_version is None:
+            raise RuntimeError(
+                "SET_REQUEST uses configVersionInc but the local config version is unknown"
+            )
+        increment = int(version_inc)
+        if increment < 0:
+            raise RuntimeError(
+                f"SET_REQUEST has invalid negative configVersionInc={increment}"
+            )
+        applied_version = int(current_config_version) + increment
+    elif current_config_version is not None:
+        # One-off commands such as ``rogueApScan`` carry no version: they
+        # leave the configuration version unchanged.
+        applied_version = int(current_config_version)
+    else:
+        raise RuntimeError(
+            "SET_REQUEST has neither configVersion nor configVersionInc"
+        )
+
+    response_version = (
+        int(current_config_version)
+        if errcode != CONFIG_OK and current_config_version is not None
+        else applied_version
+    )
+
+    return {
+        "sequenceId": int(sequence_id),
+        "errcode": int(errcode),
+        "configVersion": response_version,
+    }
+
+
+def _get_response_body(request: dict[str, Any], *, errcode: int = CONFIG_ERROR) -> dict[str, Any]:
+    body = request.get("body") or {}
+    if not isinstance(body, dict):
+        raise RuntimeError("GET_REQUEST body is not an object")
+    sequence_id = body.get("sequenceId")
+    if sequence_id is None:
+        raise RuntimeError("GET_REQUEST is missing sequenceId")
+    request_keys = tuple(sorted(key for key in body if key != "sequenceId"))
+    response: dict[str, Any] = {
+        "sequenceId": int(sequence_id),
+        "errcode": int(errcode),
+    }
+    if request_keys:
+        response["unsupportedKeys"] = list(request_keys)
+    return response
+
+
+def _notify_reply_body(
+    request: dict[str, Any],
+    *,
+    errcode: int = CONFIG_ERROR,
+    result: object | None = None,
+) -> dict[str, Any]:
+    body = request.get("body") or {}
+    if not isinstance(body, dict):
+        raise RuntimeError("NOTIFY_REQUEST body is not an object")
+    reply: dict[str, Any] = {"err": int(errcode)}
+    if body.get("nid") is not None:
+        reply["nid"] = int(body["nid"])
+    if body.get("sub") is not None:
+        reply["sub"] = int(body["sub"])
+    if result is not None:
+        reply["rst"] = result
+    elif errcode != CONFIG_OK:
+        reply["rst"] = {"error": "unsupported notify request"}
+    return reply
+
+
+def _describe_config_update(update: ApplyDeviceConfigurationCommand) -> str:
+    parts = [
+        f"sequenceId={update.sequence_id}",
+        f"configVersion={update.config_version}",
+        f"configVersionInc={update.config_version_inc}",
+    ]
+    if update.radios:
+        bands = ",".join(sorted(radio.band.value for radio in update.radios))
+        parts.append(f"radios={len(update.radios)}[{bands}]")
+    if update.wlans:
+        bands = ",".join(sorted(wlan.band.value for wlan in update.wlans))
+        parts.append(f"wlans={len(update.wlans)}[{bands}]")
+    if update.management_vlan is not None:
+        parts.append(
+            "managementVlan="
+            f"{'on' if update.management_vlan.enabled else 'off'}:"
+            f"{update.management_vlan.vlan_id}"
+        )
+    if update.led is not None:
+        parts.append(
+            "led="
+            f"enable:{update.led.enabled if update.led.enabled is not None else 'unset'},"
+            f"locate:{update.led.locate if update.led.locate is not None else 'unset'}"
+        )
+    if update.wifi_control_led is not None:
+        parts.append("wifiControlLed=present")
+    if update.portal_free_policy is not None:
+        parts.append(
+            "portalFreePolicy="
+            f"l2:{len(update.portal_free_policy.layer2_rules)},"
+            f"url:{len(update.portal_free_policy.url_rules)}"
+        )
+    if update.portal_configs:
+        parts.append(f"portalConfigList={len(update.portal_configs)}")
+    if update.client_configs:
+        parts.append(f"clientConfig={len(update.client_configs)}")
+    if update.client_operations:
+        ops = ",".join(
+            "unknown" if operation.operation is None else str(operation.operation)
+            for operation in update.client_operations
+        )
+        parts.append(f"clientOperation={len(update.client_operations)}[{ops}]")
+    if update.client_rate_config is not None:
+        parts.append(
+            "clientRateConfig="
+            f"action:{update.client_rate_config.action},"
+            f"limits:{len(update.client_rate_config.limits)}"
+        )
+    if update.time_zone is not None:
+        parts.append(
+            f"timeZone=UTC{update.time_zone.utc_offset_minutes:+d}min dst={update.raw_body.get('dst')}"
+        )
+    config_keys = sorted(key for key in update.raw_body if key not in KNOWN_COMMON_KEYS)
+    if config_keys:
+        parts.append(f"keys={','.join(config_keys)}")
+    if update.passive_keys:
+        parts.append(f"passive={','.join(update.passive_keys)}")
+    if update.ack_only_keys:
+        parts.append(f"ackOnly={','.join(update.ack_only_keys)}")
+    if update.unhandled_keys:
+        parts.append(f"unhandled={','.join(update.unhandled_keys)}")
+    return " ".join(parts)
+
+
+def _portal_auth_response_body(*, errcode: int = CONFIG_OK) -> dict[str, Any]:
+    return {"err": int(errcode)}

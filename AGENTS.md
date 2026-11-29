@@ -38,7 +38,8 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
   `ip_settings.py`, `snmp.py`, `opennds.py`, ...).
 - `src/open_omada_device_agent/contexts/` — domain models per area.
 - `src/open_omada_device_agent/application/` — use cases and ports.
-- `src/open_omada_device_agent/adoption.py`, `discovery.py` — the ECSP session.
+- `src/open_omada_device_agent/adoption.py`, `discovery.py` — the ECSP session
+  (`adoption_handlers.py` sends replies, `adoption_messages.py` builds bodies).
 - `tests/` — one test file per feature; no network or device needed.
 - `docs/protocol-status.md` — what is implemented; update it with every
   feature.

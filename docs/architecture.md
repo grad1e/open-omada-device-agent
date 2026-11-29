@@ -84,6 +84,15 @@ only at framing and mapper boundaries. The mapper emits typed radio, WLAN,
 networking, portal and client intents. Unknown raw properties are retained only
 for compatibility/debugging and never drive shell interpolation.
 
+The ECSP session runs in three modules. All of them log as
+`open_omada.adoption`.
+
+| Module | Holds |
+| --- | --- |
+| `adoption.py` | `run_v2_adoption`: the adoption handshake and the managed message loop |
+| `adoption_handlers.py` | receiving and logging messages, applying a SET, and sending each reply |
+| `adoption_messages.py` | the message bodies: PRE_CONNECT, negotiation, inform, SET/GET/NOTIFY replies |
+
 ## Managed configuration flow
 
 ```mermaid

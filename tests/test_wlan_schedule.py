@@ -355,7 +355,7 @@ def test_failed_first_uci_show_is_retried():
 def test_session_tick_survives_an_exception(caplog):
     from types import SimpleNamespace
 
-    from open_omada_device_agent.adoption import _tick
+    from open_omada_device_agent.adoption_handlers import _tick
 
     def boom():
         raise RuntimeError("uci crashed")
