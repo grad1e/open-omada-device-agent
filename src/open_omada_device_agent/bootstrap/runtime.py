@@ -84,6 +84,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             wan_zone=settings.openwrt_wan_zone,
             wifi_country=settings.wifi_country,
             opennds_interface=settings.opennds_interface,
+            ensure_guest=settings.openwrt_bootstrap_guest,
+            guest_interface=settings.portal_network or "guest",
+            guest_bridge=settings.opennds_interface or "br-guest",
+            guest_ipaddr=settings.openwrt_guest_ipaddr,
         )
     )
     bootstrap_result = startup_bootstrap.apply(capabilities)

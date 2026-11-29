@@ -267,6 +267,9 @@ EOF
     cat <<EOF
 OMADA_RADIO_BANDS=$BANDS
 OMADA_WIFI_COUNTRY=$COUNTRY
+
+# Build a guest network for portal SSIDs (docs/configuration.md).
+OMADA_OPENWRT_BOOTSTRAP_GUEST=true
 EOF
     if [ -n "$LABEL_MAC" ]; then
         printf '\n# MAC from the label (this unit has none in flash).\nOMADA_DEVICE_MAC=%s\n' "$LABEL_MAC"

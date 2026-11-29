@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The agent can build the routed guest network that portal SSIDs need on an
+  AP that is not the router. Set `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` (the
+  setup wizard now does): at start it creates `br-guest`, network `guest`
+  (`OMADA_OPENWRT_GUEST_IPADDR`, default `10.77.0.1/24`), DHCP and a firewall
+  zone with NAT to the `lan` zone, and points portal SSIDs and openNDS at it.
+  No more SSH steps for the portal. Off by default because it changes the
+  firewall.
 - OWE (Enhanced Open) SSIDs. When the AP's hostapd has OWE and OpenWrt has
   the `owe_transition` option (OpenWrt 25.12), a None SSID with OWE on is
   written as an open SSID plus a hidden OWE SSID named `<name>OWE`. Phones
