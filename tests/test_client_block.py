@@ -335,3 +335,82 @@ def test_adapter_reads_no_block_file_until_used(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     OpenWrtClientControlAdapter(_Hostapd(), block_interface="")
     assert list(tmp_path.iterdir()) == []
+
+
+def _object_add(path):
+    # The line format `ubus listen` prints (ubus cli.c print_event).
+    return '{ "ubus.object.add": {"id":1234,"path":"%s"} }\n' % path
+
+
+def test_new_hostapd_interface_gets_bans_at_once(tmp_path):
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    blocklist.block(MAC)
+    blocklist.block(OTHER)
+    hostapd.wifi_reload()
+    hostapd.calls.clear()
+
+    blocklist.on_ubus_event(_object_add("hostapd.phy1-ap0"))
+
+    assert hostapd.bans["phy1-ap0"] == {MAC, OTHER}
+    assert hostapd.bans["phy0-ap0"] == set()  # the others come with their own events
+    assert ("ubus", "list", "hostapd.*") not in hostapd.calls
+
+
+def test_other_new_objects_are_ignored(tmp_path):
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    blocklist.block(MAC)
+    hostapd.calls.clear()
+
+    for line in (
+        _object_add("network.interface.lan"),
+        _object_add("wpa_supplicant.phy0-sta0"),
+        _object_add("hostapd"),
+        _object_add('hostapd.bad name'),
+        "not json at all\n",
+    ):
+        blocklist.on_ubus_event(line)
+
+    assert hostapd.del_clients() == []
+
+
+def test_new_interface_with_empty_list_does_nothing(tmp_path):
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+
+    blocklist.on_ubus_event(_object_add("hostapd.phy0-ap0"))
+
+    assert hostapd.calls == []
+
+
+def test_watch_restarts_listener_and_never_raises(tmp_path):
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    blocklist.block(MAC)
+    hostapd.wifi_reload()
+    runs = []
+    sleeps = []
+
+    def lines():
+        runs.append(1)
+        if len(runs) == 1:
+            raise OSError("ubus not found")
+        return iter([_object_add("hostapd.phy0-ap1")])
+
+    blocklist.watch(lines, retry_seconds=10, sleep=sleeps.append, rounds=2)
+
+    assert len(runs) == 2
+    assert sleeps == [10, 10]
+    assert hostapd.bans["phy0-ap1"] == {MAC}
+
+
+def test_object_path_regex_accepts_spaced_json(tmp_path):
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    blocklist.block(MAC)
+    hostapd.wifi_reload()
+
+    blocklist.on_ubus_event('{ "ubus.object.add": { "id": 5, "path": "hostapd.phy0-ap1" } }')
+
+    assert hostapd.bans["phy0-ap1"] == {MAC}
