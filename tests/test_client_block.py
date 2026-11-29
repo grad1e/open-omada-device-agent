@@ -469,3 +469,29 @@ def test_ubus_calls_have_a_short_timeout(tmp_path):
 
     calls = [args for args in seen if "call" in args]
     assert calls and all(args[:4] == ("ubus", "-t", "5", "call") for args in calls)
+
+
+def test_ubus_listen_is_killed_when_the_reader_stops_early(tmp_path, monkeypatch):
+    import subprocess
+
+    from open_omada_device_agent.adapters.outbound.openwrt import client_block
+
+    fake = tmp_path / "ubus"
+    fake.write_text("#!/bin/sh\necho first\nexec sleep 60\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    started = []
+    real_popen = subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(client_block.subprocess, "Popen", recording_popen)
+
+    lines = client_block._ubus_object_add_lines()
+    assert next(lines) == "first\n"
+    lines.close()
+
+    assert started[0].poll() is not None  # killed and reaped

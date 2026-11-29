@@ -118,9 +118,12 @@ class HostapdClientBlocklist:
     def on_ubus_event(self, line: str) -> None:
         """Ban the list on a hostapd interface that just started. Never raises.
 
-        A ``wifi reload`` removes and re-adds every hostapd ubus object, and
-        the new one has no bans. ``ubus listen ubus.object.add`` prints one
-        line per new object with its ``path``.
+        ``wifi down`` and ``wifi up`` remove and re-add every hostapd ubus
+        object, and the new one has no bans (Validated: lab). A ``wifi
+        reload`` that changes an SSID may do the same (Inferred), or may
+        change a running interface, which the 30 second check covers.
+        ``ubus listen ubus.object.add`` prints one line per new object with
+        its ``path``.
         """
         try:
             match = _OBJECT_PATH.search(line)
@@ -222,7 +225,9 @@ class HostapdClientBlocklist:
 
     def _bans(self, iface: str) -> set[str] | None:
         """The banned MACs on ``iface``, or None if they cannot be read."""
-        result = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "list_bans"])
+        result = self._runner.run(
+            ["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "list_bans"]
+        )
         if result.returncode != 0:
             return None
         try:
@@ -236,7 +241,9 @@ class HostapdClientBlocklist:
             {"addr": mac, "reason": _DEAUTH_REASON, "deauth": True, "ban_time": ban_time_ms},
             separators=(",", ":"),
         )
-        result = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "del_client", payload])
+        result = self._runner.run(
+            ["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "del_client", payload]
+        )
         if result.returncode != 0:
             # The next sync tries again; an interface may be going down.
             log.warning(

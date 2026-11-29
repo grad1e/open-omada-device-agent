@@ -177,8 +177,9 @@ All notable changes to this project are documented in this file.
   is unblocked. The agent bans the MAC in hostapd on every interface
   (`ubus` `del_client` with `ban_time`). It saves the list to
   `.omada-client-blocks-<mac>.json` and puts it back on each interface as
-  soon as hostapd starts it, with a check every 30 seconds as a fallback. So
-  it survives an agent restart and a `wifi reload`. Before, Block needed
+  soon as hostapd starts it (Validated: lab, `wifi down` and `wifi up`),
+  with a check every 30 seconds as a fallback. So it survives an agent
+  restart and a `wifi reload`. Before, Block needed
   `OMADA_CLIENT_BLOCK_INTERFACE`, and a blocked client could still join and
   only lost traffic. That setting still adds the nftables rule if you set it.
 
