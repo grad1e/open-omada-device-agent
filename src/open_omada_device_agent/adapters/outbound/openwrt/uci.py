@@ -146,8 +146,13 @@ class OpenWrtUciAdapter:
             )
         wireless_state = self._wireless_state(update)
         limit_errors = _ssid_limit_errors(update, capabilities, wireless_state)
-        if limit_errors:
+        if limit_errors and not update.wlan_lists_complete:
             return ReconciliationResult(applied=False, changed=False, error="; ".join(limit_errors))
+        # A full sync carries every setting. Refusing all of it for one SSID
+        # that does not fit would leave the radios and the other SSIDs out of
+        # date (Observed, lab 6.3.0.112: the controller then marks every
+        # feature failed). So apply what fits and still fail the SET.
+        limit_error = "; ".join(limit_errors)
         radios = radio_sections_by_band(wireless_state)
         missing = _missing_radio_errors(update, capabilities, radios)
         if missing:
@@ -168,17 +173,14 @@ class OpenWrtUciAdapter:
         )
         if not batch:
             self._commit_state(mac_filter, schedule)
-            return ReconciliationResult(
-                applied=True,
-                changed=False,
-            )
+            return ReconciliationResult(applied=True, changed=False, error=limit_error)
 
         result = self._runner.run(["uci", "-q", "batch"], input_text="\n".join(batch) + "\n")
         if result.returncode != 0:
             return ReconciliationResult(
                 applied=False,
                 changed=False,
-                error=(result.stderr or result.stdout or "uci batch failed").strip(),
+                error=_join_errors((result.stderr or result.stdout or "uci batch failed").strip(), limit_error),
                 command_count=len(batch),
             )
         # UCI now holds the new filter; a failed reload does not undo that.
@@ -189,13 +191,16 @@ class OpenWrtUciAdapter:
             return ReconciliationResult(
                 applied=False,
                 changed=True,
-                error=(reload_result.stderr or reload_result.stdout or "wifi reload failed").strip(),
+                error=_join_errors(
+                    (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip(), limit_error
+                ),
                 command_count=len(batch),
             )
 
         return ReconciliationResult(
             applied=True,
             changed=True,
+            error=limit_error,
             command_count=len(batch),
         )
 
@@ -680,36 +685,37 @@ def _ssid_limit_errors(
     capabilities: PlatformCapabilities,
     wireless_state: WirelessState,
 ) -> tuple[str, ...]:
-    """Refuse a SET with an SSID that does not fit the per-radio SSID limit.
+    """Why SSIDs in this SET do not fit the per-radio SSID limit, if any.
 
     Observed (lab, 6.3.0.112): the controller lets you add an SSID beyond the
     AP's ``supportSsidNum``. Leaving it out and answering success would show
-    the controller an SSID that is not on the AP, so the SET is refused and
-    nothing is written. The count includes the agent SSIDs the SET does not
-    carry and the second slot of an OWE transition SSID.
-
-    One exception: a full sync that lists more SSIDs than fit, on a band where
-    the AP has no agent SSID yet, is applied up to the limit with a warning.
-    Refusing it would leave that band without any working SSID.
+    the controller an SSID that is not on the AP, so the caller fails the SET:
+    an incremental SET writes nothing, and a full sync applies what fits. The
+    count includes the agent SSIDs the SET does not carry and the second slot
+    of an OWE transition SSID. Like ``active_wlans``, once an SSID does not
+    fit on a radio, every later SSID on that radio is left out too.
     """
     limit = max(0, capabilities.max_ssids)
     used = _existing_slots(_untouched_ssid_sections(update, wireless_state), wireless_state)
-    has_ssid = set(_agent_ssid_sections(wireless_state).values())
+    full: set[RadioBand] = set()
     errors: list[str] = []
     for wlan in update.wlans:
         needed = _ssid_slots((wlan,), capabilities)
         taken = used.get(wlan.band, 0)
-        if taken + needed <= limit:
+        if wlan.band not in full and taken + needed <= limit:
             used[wlan.band] = taken + needed
             continue
-        if update.wlan_lists_complete and wlan.band not in has_ssid:
-            continue
+        full.add(wlan.band)
         errors.append(
             f"SSID {wlan.name!r} does not fit: {wlan.band.value} allows {limit} SSIDs per radio, "
             f"{taken} slots are used and it needs {needed}"
             + (" (an OWE SSID takes two slots)" if needed == 2 else "")
         )
     return tuple(errors)
+
+
+def _join_errors(*errors: str) -> str:
+    return "; ".join(error for error in errors if error)
 
 
 def _existing_slots(sections: Mapping[str, RadioBand], wireless_state: WirelessState) -> dict[RadioBand, int]:

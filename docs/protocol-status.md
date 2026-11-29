@@ -480,6 +480,9 @@ Status: 🟡
 - On an incremental add, the per-radio SSID limit also counts the agent SSIDs the SET does not carry (an OWE SSID takes two slots).
 - Observed (lab, 6.3.0.112): the controller lets you add more SSIDs than the AP's `supportSsidNum`. It counted an OWE SSID, a plain SSID and a third plain SSID as 4 and allowed them, but the AP needs 5 slots.
 - An add or edit that does not fit is refused: the SET gets a failed response that names the SSID, band, limit and slots used, and nothing on the AP changes (Observed, lab 6.3.0.112: the agent logged `does not fit`, the AP kept its 4 slots, and the controller log showed a failed set request).
+- A full sync that lists more SSIDs than fit applies everything that fits and then fails the SET with the same message.
+  - Validated (lab, 6.3.0.112): with an OWE SSID and two plain SSIDs filling 4 slots and a fifth SSID in the controller, a Force Provision ran `wifi reload` (the batch was applied), kept the 4 SSIDs that fit, and answered errcode 1 naming the left-out SSID.
+  - Observed (lab, 6.3.0.112) before this change: refusing the whole full sync left the AP's settings out of date, and Configuration Result marked every feature failed with `ap_1`. There was no retry loop, and the AP stayed Connected. Deleting the extra SSID and a Force Provision cleared it.
   - The count includes the agent SSIDs the SET does not carry, and an OWE SSID takes two slots.
   - An edit to an existing SSID that now needs more slots (for example turning on OWE) is refused the same way.
 - A full sync that lists more SSIDs than fit is refused too, except on a band where the AP has no agent SSID yet. There the SSIDs that fit are applied and the rest are left out with a warning, because refusing would leave that band with no working SSID.
