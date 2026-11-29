@@ -136,6 +136,11 @@ that nothing is lost when that happens:
    `git status`, the current branch, `git log --oneline develop..HEAD`, the
    PR's state, and whether the test access point still reports to the
    controller. Say where things stand before you carry on.
+4. **One worktree per parallel session.** When more than one agent session
+   works on the repository at once, each one works in its own git worktree
+   (`git worktree add ../<name> -b <branch> develop`). Never switch the
+   branch of the main checkout or of another session's worktree, and do not
+   edit files in them.
 
 ### Delegating to sub-agents
 

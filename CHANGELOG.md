@@ -535,6 +535,8 @@ All notable changes to this project are documented in this file.
   errors, the commands that show the effect on the AP, Force Provision, and
   the ECSP codes the agent handles. AGENTS.md and `docs/development.md`
   link to it.
+- AGENTS.md: each parallel agent session works in its own git worktree and
+  never switches the branch of another checkout.
 
 ## 0.1.0-alpha.1 - 2026-08-22
 
