@@ -40,7 +40,7 @@ characters and Site IDs 24 characters.
 | --- | --- |
 | `OMADA_DEVICE_MAC` | MAC of `OMADA_OPENWRT_LAN_BRIDGE` (`br-lan`) at first start, then the value saved in `OMADA_DEVICE_MAC_FILE`; `02:00:00:00:00:01` when that interface is missing. A set value may use `:`, `-` or no separator; an invalid one stops the agent |
 | `OMADA_DEVICE_MAC_FILE` | `.omada-device-mac` (in the agent directory). Delete it to pick up a new bridge MAC |
-| `OMADA_DEVICE_NAME` | `OpenOmada-AP`. Sent to the controller, but Controller 6.3.0.111 and 6.3.0.112 list the AP by its MAC address until you rename it there (Observed). Also used as the openNDS gateway name unless `OMADA_OPENNDS_GATEWAY_NAME` is set |
+| `OMADA_DEVICE_NAME` | `OpenOmada-AP`. Optional. You don't need to change it: nobody sees it. It is sent to the controller, but Controller 6.3.0.111 and 6.3.0.112 list the AP by its MAC address until you rename it there (Observed). It is also the openNDS gateway name unless `OMADA_OPENNDS_GATEWAY_NAME` is set, but portal clients get the controller's login page, not an openNDS page, so they don't see it either (Observed: lab, 6.3.0.112, built-in portal with No Authentication) |
 | `OMADA_DEVICE_MODEL` | `EAP110`. `auto` picks the closest Omada AP model from the radios (see below) |
 | `OMADA_DEVICE_MODEL_VERSION` | `4.0` |
 | `OMADA_DEVICE_HARDWARE_VERSION` | `4.0` |
@@ -174,7 +174,7 @@ where lab-only manual setup belongs.
 | `OMADA_OPENWRT_LAN_IPADDR` | `192.168.1.1/24` | LAN address used only when the bootstrap must create a missing LAN interface |
 | `OMADA_OPENWRT_BOOTSTRAP_OPENNDS` | `true` | Enable and start openNDS when installed |
 | `OMADA_OPENNDS_GATEWAY_PORT` | `2050` | openNDS local gateway port |
-| `OMADA_OPENNDS_GATEWAY_NAME` | device name | openNDS gateway name; empty uses `OMADA_DEVICE_NAME` |
+| `OMADA_OPENNDS_GATEWAY_NAME` | device name | openNDS gateway name. Empty uses `OMADA_DEVICE_NAME`. It shows in `ndsctl status`, not to portal clients (Observed) |
 | `OMADA_OPENNDS_INTERFACE` | `OMADA_OPENWRT_LAN_BRIDGE` | Bridge openNDS guards. The agent refuses to start openNDS on the bridge that carries the default route (or, without one, the route to the controller) |
 | `OMADA_PORTAL_NETWORK` | empty | UCI network that portal SSIDs join, for example `guest`; empty keeps them on `lan` |
 | `OMADA_SITE_NAME` | empty | Human-readable fallback for External Portal redirects when no site ID is available |
