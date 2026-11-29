@@ -319,8 +319,10 @@ def test_filter_change_skips_ssids_deleted_in_the_same_batch():
     wireless_state = {
         "openomada_5g_1": {".type": "wifi-iface", "openomada_managed": "1", "openomada_ssid_id": str(SSID_ID)},
     }
-    # The 5 GHz band is listed with no SSIDs: its SSID is removed.
-    update = parse_config_body({"macFilterList": _group(MAC1), "ssid_5G": {"radioId": 1, "ssid": []}})
+    # A full sync lists the 5 GHz band with no SSIDs: its SSID is removed.
+    update = parse_config_body(
+        {"configVersion": 9, "macFilterList": _group(MAC1), "ssid_5G": {"radioId": 1, "ssid": []}}
+    )
 
     batch = build_uci_batch(
         update, _caps(), mac_filter=state, mac_filter_changed=True, wireless_state=wireless_state
