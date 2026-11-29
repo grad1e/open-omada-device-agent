@@ -222,6 +222,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- On a host without OpenWrt tools (`OMADA_PLATFORM=generic`, for example a
+  test agent on a laptop), the agent no longer drops its controller session
+  every few seconds. A missing tool such as `uci` or `ubus` raised an error
+  that the session took for a lost connection, so it reconnected after every
+  SET. Now the command just fails, and the SET reports why.
 - Unauthorize in the controller's portal client list now logs the client out
   of openNDS. Before, the agent only dropped it off Wi-Fi, and it came straight
   back still logged in.
