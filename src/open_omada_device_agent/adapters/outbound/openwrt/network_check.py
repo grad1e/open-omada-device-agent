@@ -21,7 +21,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....application.notifications import NOTIFY_SUBJECT_TROUBLESHOOTING
 from ....contexts.device.domain import NetworkCheckRequest
-from .uci import ReconciliationResult
+from .command_runner import ReconciliationResult
 
 log = logging.getLogger("open_omada.network_check")
 

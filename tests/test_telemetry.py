@@ -6,7 +6,7 @@ import pytest
 from open_omada_device_agent.contexts.clients.domain import WirelessClientState
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
 from open_omada_device_agent.contexts.clients.domain import ClientRadioBand
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
     OpenWrtWirelessInterface,

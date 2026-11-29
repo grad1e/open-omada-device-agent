@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .ip_settings import FALLBACK_GATEWAY_OPTION, FALLBACK_OPTION, parse_interface_show
-from .uci import CommandRunner, SubprocessRunner
+from .command_runner import CommandRunner, SubprocessRunner
 
 log = logging.getLogger("open_omada.ip_settings")
 

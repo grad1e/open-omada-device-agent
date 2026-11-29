@@ -14,7 +14,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.timezone import (
     OpenWrtTimeZoneAdapter,
     posix_time_zone,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.configuration import ApplyConfigurationResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 

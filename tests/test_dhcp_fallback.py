@@ -1,7 +1,7 @@
 import json
 
 from open_omada_device_agent.adapters.outbound.openwrt.dhcp_fallback import DhcpFallback
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 
 FALLBACK_SHOW = """\
 network.lan=interface

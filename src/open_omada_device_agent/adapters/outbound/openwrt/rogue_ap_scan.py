@@ -25,7 +25,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.wireless.domain import RadioBand
 from ....util.mac_format import to_omada
 from .device_profile import RADIO_ID_BY_BAND
-from .uci import CommandRunner, ReconciliationResult, SubprocessRunner
+from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 
 log = logging.getLogger("open_omada.rogue_ap")
 

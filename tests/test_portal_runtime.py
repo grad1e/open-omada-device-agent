@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
 

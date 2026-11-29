@@ -21,7 +21,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.rogue_ap_scan import (
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.capabilities import ap_components_v2
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 
 IW_DEV = """phy#1
 \tInterface phy1-ap0

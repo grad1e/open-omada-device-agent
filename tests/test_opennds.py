@@ -15,7 +15,7 @@ from open_omada_device_agent.contexts.portal.domain import (
     PortalConfiguration,
     PortalFreePolicy,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 

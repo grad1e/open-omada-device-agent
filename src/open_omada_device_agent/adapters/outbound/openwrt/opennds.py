@@ -15,7 +15,7 @@ from .... import config
 from ....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ....contexts.clients.domain import ClientPortalState, WirelessClientState
 from ....shared.domain import MacAddress
-from .uci import CommandRunner, SubprocessRunner
+from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
 

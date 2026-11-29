@@ -26,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.device.domain import DaylightSaving
-from .uci import CommandRunner, ReconciliationResult, SubprocessRunner
+from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 
 log = logging.getLogger("open_omada.time")
 

@@ -35,7 +35,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
-from .uci import CommandRunner, SubprocessRunner
+from .command_runner import CommandRunner, SubprocessRunner
 
 log = logging.getLogger("open_omada.openwrt.client_block")
 

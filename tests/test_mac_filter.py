@@ -5,7 +5,8 @@ from open_omada_device_agent.contexts.wireless.domain import (
     MacFilterAssocRule, MacFilterChange, MacFilterListRule, MacFilterState,
 )
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult, build_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 SSID_ID = 1001

@@ -17,7 +17,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.lldp import (
     parse_neighbours,
     wired_bridge_ports,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.capabilities import ap_components_v2
 from open_omada_device_agent.projections.inform import InformAssembler, LanObservation
