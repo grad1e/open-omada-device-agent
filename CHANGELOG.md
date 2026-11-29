@@ -198,6 +198,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Reconnect and portal logout for a wireless client now work on any SSID and
+  band. The agent finds the hostapd interface that has the client
+  (`ubus list hostapd.*`, then `get_clients`). Before, they needed
+  `OMADA_HOSTAPD_UBUS_IFACE` and then worked only for clients on that one
+  interface. A client that has already left is treated as done. The setting
+  still works as an override.
 - `OMADA_MAX_SSIDS` now counts SSIDs per radio, as it is reported to the
   controller (`supportSsidNum`) and as `iw` limits them. It used to count
   all bands together, so 2 SSIDs on each of two bands already filled the

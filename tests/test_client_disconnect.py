@@ -1,0 +1,155 @@
+"""Reconnect and portal logout find the client's hostapd interface.
+
+Each SSID on each band is its own hostapd ubus object (hostapd.phy1-ap0 and
+so on), and the open SSID of an OWE pair is one too, so the agent looks for
+the client on all of them unless OMADA_HOSTAPD_UBUS_IFACE names one.
+"""
+import json
+
+import pytest
+
+from open_omada_device_agent.ap_config import parse_config_body
+from open_omada_device_agent.device_commands import OpenWrtClientControlAdapter
+from open_omada_device_agent.openwrt import CommandResult
+from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+
+MAC = "02:aa:bb:cc:dd:01"
+OTHER = "02:aa:bb:cc:dd:02"
+DEL_PAYLOAD = json.dumps(
+    {"addr": MAC, "reason": 5, "deauth": True, "ban_time": 0}, separators=(",", ":")
+)
+
+
+def _caps(**overrides):
+    values = {
+        "platform": "openwrt",
+        "has_ubus": True,
+        "has_nft": True,
+        "supports_client_operations": True,
+    }
+    values.update(overrides)
+    return PlatformCapabilities(**values)
+
+
+def _reconnect(mac=MAC, operation=2):
+    return parse_config_body(
+        {"clientOperation_cmd": [{"clientMac": mac.upper().replace(":", "-"), "operation": operation}]}
+    )
+
+
+class _Hostapd:
+    """Fake ubus with hostapd objects and the clients on each."""
+
+    def __init__(self, clients, *, list_fails=False, list_error="Command failed: Permission denied", broken=()):
+        self.clients = clients
+        self.list_fails = list_fails
+        self.list_error = list_error
+        self.broken = set(broken)
+        self.calls = []
+
+    def run(self, args, *, input_text=None):
+        args = tuple(args)
+        self.calls.append(args)
+        if args == ("ubus", "list", "hostapd.*"):
+            if self.list_fails:
+                return CommandResult(4, "", self.list_error)
+            return CommandResult(0, "".join(f"hostapd.{name}\n" for name in self.clients), "")
+        if args[:2] == ("ubus", "call") and args[3] == "get_clients":
+            name = args[2].removeprefix("hostapd.")
+            if name in self.broken:
+                return CommandResult(4, "", "Command failed: Not found")
+            stations = {mac: {"authorized": True} for mac in self.clients[name]}
+            return CommandResult(0, json.dumps({"freq": 5745, "clients": stations}), "")
+        return CommandResult(0, "", "")
+
+    def deleted_from(self):
+        return [args[2] for args in self.calls if args[:2] == ("ubus", "call") and args[3] == "del_client"]
+
+
+def test_reconnect_finds_the_client_on_the_open_twin():
+    runner = _Hostapd({"phy0-ap0": [OTHER], "phy1-ap1": [], "phy1-ap2": [MAC]})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert result.applied and result.changed
+    assert runner.deleted_from() == ["hostapd.phy1-ap2"]
+    assert ("ubus", "call", "hostapd.phy1-ap2", "del_client", DEL_PAYLOAD) in runner.calls
+
+
+def test_portal_logout_finds_the_client_too():
+    runner = _Hostapd({"phy0-ap1": [MAC], "phy1-ap0": []})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
+        _reconnect(operation=3), _caps()
+    )
+
+    assert result.applied
+    assert runner.deleted_from() == ["hostapd.phy0-ap1"]
+
+
+def test_no_setting_is_needed_any_more():
+    adapter = OpenWrtClientControlAdapter(_Hostapd({}), hostapd_iface="")
+
+    assert adapter.validate_update(_reconnect(), _caps()) == ()
+
+
+def test_client_already_gone_is_done_without_a_change():
+    runner = _Hostapd({"phy0-ap0": [OTHER], "phy1-ap0": []})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert result.applied and not result.changed
+    assert runner.deleted_from() == []
+
+
+def test_interface_that_fails_to_answer_is_skipped():
+    runner = _Hostapd({"phy0-ap0": [], "phy1-ap0": [MAC]}, broken={"phy0-ap0"})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert result.applied
+    assert runner.deleted_from() == ["hostapd.phy1-ap0"]
+
+
+def test_ubus_list_failure_refuses_the_reconnect():
+    runner = _Hostapd({}, list_fails=True)
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert not result.applied
+    assert "Permission denied" in result.error
+
+
+def test_no_hostapd_running_means_the_client_is_gone():
+    # ubus list exits 4 with "Not found" when no object matches (Observed: OpenWrt 25.12).
+    runner = _Hostapd({}, list_fails=True, list_error="Command failed: Not found")
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert result.applied and not result.changed
+
+
+@pytest.mark.parametrize("name", ["phy0-ap0;reboot", "phy0 ap0", ""])
+def test_odd_object_names_are_not_called(name):
+    runner = _Hostapd({name: [MAC], "phy1-ap0": [MAC]})
+
+    OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert all(args[2] in {"hostapd.*", "hostapd.phy1-ap0"} for args in runner.calls)
+
+
+def test_setting_still_overrides_the_lookup():
+    runner = _Hostapd({"phy1-ap2": [MAC]})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="phy0-ap0").reconcile(
+        _reconnect(), _caps()
+    )
+
+    assert result.applied
+    assert runner.calls == [("ubus", "call", "hostapd.phy0-ap0", "del_client", DEL_PAYLOAD)]
+
+
+def test_without_ubus_it_is_still_refused():
+    adapter = OpenWrtClientControlAdapter(_Hostapd({}), hostapd_iface="")
+
+    assert "client reconnect requires ubus" in adapter.validate_update(_reconnect(), _caps(has_ubus=False))

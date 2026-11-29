@@ -239,8 +239,6 @@ class OpenWrtClientControlAdapter:
 
         if needs_hostapd and not capabilities.has_ubus:
             errors.append("client reconnect requires ubus")
-        if needs_hostapd and not self._hostapd_iface:
-            errors.append("OMADA_HOSTAPD_UBUS_IFACE is required for client reconnect")
         if needs_hostapd and self._hostapd_iface and not _valid_object_suffix(self._hostapd_iface):
             errors.append(f"invalid hostapd ubus interface: {self._hostapd_iface!r}")
         if needs_nft and not capabilities.has_nft:
@@ -321,19 +319,58 @@ class OpenWrtClientControlAdapter:
         return DeviceCommandResult(applied=True, changed=True)
 
     def _disconnect_client(self, mac: str) -> DeviceCommandResult:
+        if self._hostapd_iface:
+            interfaces: tuple[str, ...] = (self._hostapd_iface,)
+        else:
+            found = self._hostapd_interfaces_with_client(mac)
+            if isinstance(found, DeviceCommandResult):
+                return found
+            if not found:
+                # The client already left; there is nothing to disconnect.
+                log.info("client %s is not on any hostapd interface; nothing to disconnect", mac)
+                return DeviceCommandResult(applied=True, changed=False)
+            interfaces = found
         payload = json.dumps(
             {"addr": mac, "reason": 5, "deauth": True, "ban_time": 0},
             separators=(",", ":"),
         )
-        result = self._runner.run(
-            ["ubus", "call", f"hostapd.{self._hostapd_iface}", "del_client", payload]
-        )
-        if result.returncode != 0:
+        for iface in interfaces:
+            result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "del_client", payload])
+            if result.returncode != 0:
+                return DeviceCommandResult(
+                    applied=False,
+                    error=(result.stderr or result.stdout or "ubus hostapd del_client failed").strip(),
+                )
+        return DeviceCommandResult(applied=True, changed=True)
+
+    def _hostapd_interfaces_with_client(self, mac: str) -> tuple[str, ...] | DeviceCommandResult:
+        """The hostapd interfaces (every SSID and band) that have this client."""
+        listed = self._runner.run(["ubus", "list", "hostapd.*"])
+        if listed.returncode != 0 and "Not found" in (listed.stderr or listed.stdout or ""):
+            return ()  # no hostapd running, so no client to disconnect
+        if listed.returncode != 0:
             return DeviceCommandResult(
                 applied=False,
-                error=(result.stderr or result.stdout or "ubus hostapd del_client failed").strip(),
+                error=(listed.stderr or listed.stdout or "ubus list hostapd.* failed").strip(),
             )
-        return DeviceCommandResult(applied=True, changed=True)
+        found = []
+        for line in listed.stdout.splitlines():
+            name = line.strip()
+            if not name.startswith("hostapd."):
+                continue
+            iface = name.removeprefix("hostapd.")
+            if not _valid_object_suffix(iface):
+                continue
+            clients = self._runner.run(["ubus", "call", name, "get_clients"])
+            if clients.returncode != 0:
+                continue  # an interface going down while we look
+            try:
+                stations = json.loads(clients.stdout or "{}").get("clients") or {}
+            except (ValueError, AttributeError):
+                continue
+            if isinstance(stations, dict) and mac in {str(key).lower() for key in stations}:
+                found.append(iface)
+        return tuple(found)
 
     def _authenticate_portal_client(
         self,
