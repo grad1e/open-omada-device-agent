@@ -172,6 +172,14 @@ All notable changes to this project are documented in this file.
 - OpenWrt wireless telemetry for `wSettings_*` and `ssidStats_*` inform keys.
 - `FORGET_REQUEST` and `FORGET_REQUEST_NO_RESET` handling.
 - Optional sysfs LED brightness adapter for `led.enable`.
+- Block and Unblock from the controller now work like on an EAP, with no
+  setting needed. A blocked client cannot join any SSID on any band until it
+  is unblocked. The agent bans the MAC in hostapd on every interface
+  (`ubus` `del_client` with `ban_time`). It saves the list to
+  `.omada-client-blocks-<mac>.json` and puts it back every 30 seconds, so it
+  survives an agent restart and a `wifi reload`. Before, Block needed
+  `OMADA_CLIENT_BLOCK_INTERFACE`, and a blocked client could still join and
+  only lost traffic. That setting still adds the nftables rule if you set it.
 
 ### Changed
 
@@ -230,9 +238,10 @@ All notable changes to this project are documented in this file.
   still works as an override.
   The agent now also reports the `clientAct` component, without which the
   controller sent no client actions at all.
-  The controller then also sends Block, Unblock and Lock to AP. Block and
-  Unblock still need `OMADA_CLIENT_BLOCK_INTERFACE` and fail with an error
-  without it. Lock to AP fails as not implemented.
+  The controller then also sends Block, Unblock and Lock to AP. Lock to AP
+  fails as not implemented.
+- Reconnect no longer sends `ban_time` 0 to hostapd. hostapd treats it as
+  "lift the ban", so Reconnect could have unblocked a blocked client.
 - `OMADA_MAX_SSIDS` now counts SSIDs per radio, as it is reported to the
   controller (`supportSsidNum`) and as `iw` limits them. It used to count
   all bands together, so 2 SSIDs on each of two bands already filled the

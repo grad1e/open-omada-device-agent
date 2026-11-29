@@ -16,7 +16,7 @@ from open_omada_device_agent.platform_capabilities import PlatformCapabilities
 MAC = "02:aa:bb:cc:dd:01"
 OTHER = "02:aa:bb:cc:dd:02"
 DEL_PAYLOAD = json.dumps(
-    {"addr": MAC, "reason": 5, "deauth": True, "ban_time": 0}, separators=(",", ":")
+    {"addr": MAC, "reason": 5, "deauth": True}, separators=(",", ":")
 )
 
 

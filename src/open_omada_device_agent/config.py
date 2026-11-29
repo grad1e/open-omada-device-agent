@@ -274,6 +274,10 @@ STATE_FILE = os.getenv("OMADA_STATE_FILE", f".omada-agent-state-{_state_mac}.jso
 WIRELESS_STATE_FILE = os.getenv(
     "OMADA_WIRELESS_STATE_FILE", f".omada-wireless-state-{_state_mac}.json"
 )
+# MACs blocked from the controller, kept across agent restarts.
+CLIENT_BLOCK_STATE_FILE = os.getenv(
+    "OMADA_CLIENT_BLOCK_STATE_FILE", f".omada-client-blocks-{_state_mac}.json"
+)
 
 
 def validate_runtime_config() -> None:

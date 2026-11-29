@@ -1,0 +1,292 @@
+"""Block / Unblock from the controller ban the MAC on every hostapd interface.
+
+hostapd keeps its ban list in memory per interface and drops it on wifi
+reload, and each ban ends after ban_time. The agent keeps its own list in a
+state file and puts it back from a background sync.
+"""
+import json
+
+from open_omada_device_agent.adapters.outbound.openwrt.client_block import (
+    BAN_TIME_MS,
+    HostapdClientBlocklist,
+    is_unicast_mac,
+)
+from open_omada_device_agent.ap_config import parse_config_body
+from open_omada_device_agent.device_commands import OpenWrtClientControlAdapter
+from open_omada_device_agent.openwrt import CommandResult
+from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+
+MAC = "02:aa:bb:cc:dd:01"
+OTHER = "02:aa:bb:cc:dd:02"
+IFACES = ("phy0-ap0", "phy0-ap1", "phy1-ap0")
+
+
+class _Hostapd:
+    """Fake hostapd ubus objects with a ban list each, like OpenWrt's."""
+
+    def __init__(self, ifaces=IFACES, *, failing=()):
+        self.bans = {name: set() for name in ifaces}
+        self.failing = set(failing)
+        self.calls = []
+
+    def run(self, args, *, input_text=None):
+        args = tuple(args)
+        self.calls.append(args)
+        if args == ("ubus", "list", "hostapd.*"):
+            if not self.bans:
+                return CommandResult(4, "", "Command failed: Not found")
+            return CommandResult(0, "".join(f"hostapd.{n}\n" for n in self.bans), "")
+        if args[:2] == ("ubus", "call"):
+            name = args[2].removeprefix("hostapd.")
+            if name in self.failing or name not in self.bans:
+                return CommandResult(4, "", "Command failed: Not found")
+            if args[3] == "list_bans":
+                return CommandResult(0, json.dumps({"clients": sorted(self.bans[name])}), "")
+            if args[3] == "del_client":
+                payload = json.loads(args[4])
+                if payload.get("ban_time"):
+                    self.bans[name].add(payload["addr"])
+                elif "ban_time" in payload:
+                    self.bans[name].discard(payload["addr"])
+                return CommandResult(0, "", "")
+        return CommandResult(0, "", "")
+
+    def del_clients(self):
+        return [c for c in self.calls if c[:2] == ("ubus", "call") and c[3] == "del_client"]
+
+    def wifi_reload(self):
+        self.bans = {name: set() for name in self.bans}
+
+
+def _caps(**overrides):
+    values = {
+        "platform": "openwrt",
+        "has_ubus": True,
+        "has_nft": True,
+        "supports_client_operations": True,
+    }
+    values.update(overrides)
+    return PlatformCapabilities(**values)
+
+
+def _op(code, mac=MAC):
+    return parse_config_body(
+        {"clientOperation": [{"clientMac": mac.upper().replace(":", "-"), "operation": code}]}
+    )
+
+
+def _adapter(hostapd, tmp_path, **kwargs):
+    kwargs.setdefault("block_interface", "")
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    return OpenWrtClientControlAdapter(hostapd, blocklist=blocklist, **kwargs), blocklist
+
+
+def test_block_bans_mac_on_every_interface_without_any_setting(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_op(0), _caps())
+
+    assert result.applied is True
+    assert result.changed is True
+    assert all(MAC in bans for bans in hostapd.bans.values())
+    payload = json.loads(hostapd.del_clients()[0][4])
+    assert payload == {"addr": MAC, "reason": 5, "deauth": True, "ban_time": BAN_TIME_MS}
+
+
+def test_ban_time_stays_below_hostapd_overflow():
+    # hostapd computes ban_time * 1000 as an int.
+    assert BAN_TIME_MS * 1000 < 2**31 - 1_000_000
+
+
+def test_block_ignores_pinned_hostapd_iface(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path, hostapd_iface="phy0-ap0")
+
+    adapter.reconcile(_op(0), _caps())
+
+    assert all(MAC in bans for bans in hostapd.bans.values())
+
+
+def test_block_is_saved_and_loaded_after_restart(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(0), _caps())
+
+    saved = json.loads((tmp_path / "blocks.json").read_text())
+    assert saved == {"version": 1, "blocked": [MAC]}
+    restarted = HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd())
+    assert restarted.blocked == {MAC}
+
+
+def test_first_sync_re_arms_every_ban_even_if_hostapd_still_has_it(tmp_path):
+    (tmp_path / "blocks.json").write_text(json.dumps({"version": 1, "blocked": [MAC]}))
+    hostapd = _Hostapd()
+    for bans in hostapd.bans.values():
+        bans.add(MAC)  # left from before the restart, with unknown time left
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+
+    blocklist.sync()
+
+    assert len(hostapd.del_clients()) == len(IFACES)
+    assert not any(c[3] == "list_bans" for c in hostapd.calls if c[:2] == ("ubus", "call"))
+
+
+def test_sync_puts_bans_back_after_wifi_reload(tmp_path):
+    now = [0.0]
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd, clock=lambda: now[0])
+    blocklist.block(MAC)
+    blocklist.sync()  # first full refresh
+    hostapd.calls.clear()
+
+    now[0] = 30.0
+    blocklist.sync()
+    assert hostapd.del_clients() == []  # bans still there, nothing to do
+
+    hostapd.wifi_reload()
+    hostapd.bans["phy1-ap1"] = set()  # a new SSID came up too
+    now[0] = 60.0
+    blocklist.sync()
+    assert all(MAC in bans for bans in hostapd.bans.values())
+
+
+def test_sync_refreshes_all_bans_before_they_time_out(tmp_path):
+    now = [0.0]
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(
+        tmp_path / "blocks.json", hostapd, clock=lambda: now[0], refresh_seconds=600
+    )
+    blocklist.block(MAC)
+    blocklist.sync()
+    hostapd.calls.clear()
+
+    now[0] = 600.0
+    blocklist.sync()
+
+    assert len(hostapd.del_clients()) == len(IFACES)
+
+
+def test_sync_never_raises(tmp_path):
+    class Broken:
+        def run(self, args, *, input_text=None):
+            raise OSError("ubus missing")
+
+    (tmp_path / "blocks.json").write_text(json.dumps({"version": 1, "blocked": [MAC]}))
+    HostapdClientBlocklist(tmp_path / "blocks.json", Broken()).sync()
+
+
+def test_unblock_lifts_ban_only_where_it_is_set(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(0), _caps())
+    hostapd.bans["phy1-ap0"].discard(MAC)  # e.g. that SSID was reloaded
+    hostapd.calls.clear()
+
+    result = adapter.reconcile(_op(1), _caps())
+
+    assert result.applied is True
+    assert result.changed is True
+    assert not any(MAC in bans for bans in hostapd.bans.values())
+    lifted = {c[2] for c in hostapd.del_clients()}
+    assert lifted == {"hostapd.phy0-ap0", "hostapd.phy0-ap1"}
+    assert json.loads(hostapd.del_clients()[0][4])["ban_time"] == 0
+    assert blocklist.blocked == frozenset()
+
+
+def test_unblock_leaves_other_bans_alone(tmp_path):
+    hostapd = _Hostapd()
+    hostapd.bans["phy0-ap0"].add(OTHER)  # set by another tool
+    adapter, _ = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_op(1), _caps())
+
+    assert result.applied is True
+    assert result.changed is False
+    assert hostapd.del_clients() == []
+    assert OTHER in hostapd.bans["phy0-ap0"]
+
+
+def test_block_works_with_no_hostapd_running_and_applies_later(tmp_path):
+    hostapd = _Hostapd(ifaces=())
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_op(0), _caps())
+
+    assert result.applied is True
+    assert result.changed is True
+    hostapd.bans["phy0-ap0"] = set()
+    blocklist.sync()
+    assert MAC in hostapd.bans["phy0-ap0"]
+
+
+def test_failing_interface_is_a_warning_and_sync_repairs_it(tmp_path):
+    hostapd = _Hostapd(failing={"phy0-ap1"})
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_op(0), _caps())
+
+    assert result.applied is True
+    hostapd.failing.clear()
+    blocklist.sync()
+    assert MAC in hostapd.bans["phy0-ap1"]
+
+
+def test_block_fails_when_list_cannot_be_saved(tmp_path):
+    hostapd = _Hostapd()
+    (tmp_path / "dir").mkdir()
+    blocklist = HostapdClientBlocklist(tmp_path / "dir", hostapd)  # a directory
+    adapter = OpenWrtClientControlAdapter(hostapd, block_interface="", blocklist=blocklist)
+
+    result = adapter.reconcile(_op(0), _caps())
+
+    assert result.applied is False
+    assert "could not save client block list" in result.error
+    assert hostapd.del_clients() == []
+
+
+def test_block_refuses_broadcast_and_multicast(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path)
+
+    for mac in ("ff:ff:ff:ff:ff:ff", "01:00:5e:00:00:01"):
+        result = adapter.reconcile(_op(0, mac), _caps())
+        assert result.applied is False
+        assert "broadcast or multicast" in result.error
+    assert hostapd.del_clients() == []
+    assert is_unicast_mac(MAC)
+
+
+def test_block_needs_ubus_but_not_nft_or_interface(tmp_path):
+    adapter, _ = _adapter(_Hostapd(), tmp_path)
+
+    assert adapter.validate_update(_op(0), _caps(has_nft=False)) == ()
+    assert "client block/unblock requires ubus" in adapter.validate_update(
+        _op(0), _caps(has_ubus=False)
+    )
+
+
+def test_block_interface_still_adds_nftables_rule(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path, block_interface="br-lan")
+
+    result = adapter.reconcile(_op(0), _caps())
+
+    assert result.applied is True
+    assert all(MAC in bans for bans in hostapd.bans.values())
+    assert ("nft", "add", "element", "bridge", "openomada_clients", "blocked_macs", "{", MAC, "}") in hostapd.calls
+
+
+def test_unreadable_state_file_starts_empty(tmp_path):
+    (tmp_path / "blocks.json").write_text("not json")
+    assert HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd()).blocked == frozenset()
+
+
+def test_reconnect_does_not_lift_a_block(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path, hostapd_iface="phy0-ap0")
+    adapter.reconcile(_op(0), _caps())
+
+    adapter.reconcile(_op(2), _caps())
+
+    assert MAC in hostapd.bans["phy0-ap0"]
