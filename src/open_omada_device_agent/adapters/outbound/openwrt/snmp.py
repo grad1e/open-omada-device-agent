@@ -37,7 +37,40 @@ _SHOW_LINE = re.compile(r"^snmpd\.([^.=]+)(?:\.([^=]+))?=(.*)$")
 Sections = Mapping[str, Mapping[str, str]]
 
 
+def _has_control(value: str | None) -> bool:
+    return any(ord(char) < 0x20 or ord(char) == 0x7F for char in value or "")
+
+
+def _text_error(config: SnmpConfig) -> str | None:
+    """Why a string cannot go into snmpd's config, or None. Never echoes a secret.
+
+    The snmpd init script writes one directive per line, with the community
+    and the user name as bare words. A line break would start a new directive
+    and a space would add a word (Inferred from the snmpd.conf format).
+    """
+    secrets = {
+        "community": config.community,
+        "SNMPv3 password": config.v3_password,
+        "SNMPv3 privacy password": config.v3_privacy_password,
+    }
+    texts = {
+        "location": config.location,
+        "contact": config.contact,
+        "SNMPv3 username": config.v3_username,
+        **{name: secret.reveal() for name, secret in secrets.items() if secret is not None},
+    }
+    for name, value in texts.items():
+        if _has_control(value):
+            return f"SNMP {name} contains a line break or control character"
+    for name in ("community", "SNMPv3 username"):
+        if any(char.isspace() for char in texts.get(name) or ""):
+            return f"SNMP {name} contains a space"
+    return None
+
+
 def validate_snmp(config: SnmpConfig) -> str | None:
+    if error := _text_error(config):
+        return error
     if config.v1v2c_enabled and config.community is None:
         return "SNMP v1/v2c needs a community"
     if not config.v3_enabled:
