@@ -615,3 +615,13 @@ def test_lock_of_a_broadcast_mac_is_refused(tmp_path):
     errors = adapter.validate_update(_op(6, mac="ff:ff:ff:ff:ff:ff"), _caps())
 
     assert any("broadcast" in error for error in errors)
+
+
+def test_lock_works_without_nft_even_with_a_block_interface_set(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path, block_interface="br-guest")
+
+    result = adapter.reconcile(_op(6), _caps(has_nft=False))
+
+    assert result.applied
+    assert all(MAC in bans for bans in hostapd.bans.values())
