@@ -87,7 +87,7 @@ troubleshooting. Restart with `/etc/init.d/open-omada-agent restart`.
 
 Suggested order:
 
-1. add or verify the numeric message type in `ecsp.py`;
+1. add or verify the numeric message type in `adapters/inbound/ecsp/protocol.py`;
 2. capture a minimal request/response pair;
 3. create a body validator/model;
 4. implement a handler without over-acknowledging unsupported behavior;

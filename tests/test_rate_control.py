@@ -1,10 +1,10 @@
 """802.11 Rate Control (SSID editor) -> per-radio supported/basic rates."""
 from open_omada_device_agent.adapters.outbound.openwrt.uci import OpenWrtUciAdapter
-from open_omada_device_agent.ap_config import parse_config_body
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.contexts.wireless.domain import RateControl
-from open_omada_device_agent.domain import RadioBand
-from open_omada_device_agent.openwrt import CommandResult, build_uci_batch
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult, build_uci_batch
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 # Observed codes (lab, Controller 6.3.0.111).
 MIN_24_REQUIRE = 0x30F00  # 2.4 GHz: 24 Mbps minimum, CCK off, require clients

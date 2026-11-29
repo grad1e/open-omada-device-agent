@@ -98,7 +98,7 @@ Header fields:
 | `INIT_SYNC_RESULT_ACK` | 1048586 | `0x10000A` | Controller → Device |
 | `REPORT` | 1376256 | `0x150000` | Device → Controller |
 
-The enum in `ecsp.py` includes additional known identifiers, but implementation
+The enum in `adapters/inbound/ecsp/protocol.py` includes additional known identifiers, but implementation
 status is tracked separately in [protocol-status.md](protocol-status.md).
 
 ## Site-scoped discovery

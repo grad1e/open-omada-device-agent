@@ -1,9 +1,9 @@
 from dataclasses import dataclass, field
 
-from open_omada_device_agent.ap_config import parse_config_body
-from open_omada_device_agent.openwrt import CommandResult
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
-from open_omada_device_agent.portal_runtime import OpenWrtPortalRuntime
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
 
 
 # A safe AP: openNDS on a guest bridge, uplink on another device.

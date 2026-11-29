@@ -5,8 +5,8 @@ import time
 from dataclasses import dataclass, replace
 from typing import Callable
 
-from .domain import PortalClientState
-from .ecsp import normalize_mac
+from .contexts.portal.domain import PortalClientState
+from .adapters.inbound.ecsp.protocol import normalize_mac
 
 
 Now = Callable[[], float]

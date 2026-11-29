@@ -3,13 +3,13 @@ import json
 from datetime import datetime
 
 from open_omada_device_agent.adapters.outbound.openwrt.uci import OpenWrtUciAdapter
-from open_omada_device_agent.ap_config import parse_config_body
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.contexts.wireless.schedule import (
     ScheduleChange, ScheduleListRule, SchedulePeriod, ScheduleState,
 )
-from open_omada_device_agent.domain import RadioBand
-from open_omada_device_agent.openwrt import CommandResult, build_uci_batch
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult, build_uci_batch
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 SSID_ID = 1001
 PROFILE_ID = 3003

@@ -1,4 +1,4 @@
-"""Compatibility façade for lifecycle JSON persistence."""
+"""Lifecycle state file helpers that take their defaults from ``config``."""
 from __future__ import annotations
 
 import time

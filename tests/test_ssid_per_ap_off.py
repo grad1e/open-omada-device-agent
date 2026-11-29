@@ -4,12 +4,12 @@ Observed (lab, Controller 6.3.0.111): the SSID item comes with operation 2
 instead of 1, and a full sync leaves the band's ssid key out when no SSID is
 left on it for the AP.
 """
-from open_omada_device_agent.ap_config import parse_config_body
-from open_omada_device_agent.domain import RadioBand
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
 from open_omada_device_agent.adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
 from open_omada_device_agent.adapters.outbound.openwrt.uci import validate_update
-from open_omada_device_agent.openwrt import build_uci_batch, parse_uci_show
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, parse_uci_show
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 CAPS = PlatformCapabilities(
     platform="openwrt",

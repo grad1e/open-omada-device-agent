@@ -28,8 +28,8 @@ from open_omada_device_agent.adoption import (
 from open_omada_device_agent.discovery import build_discovery
 from open_omada_device_agent.capabilities import AP_COMPONENTS_V2, AP_WLAN_COMPONENTS_V2
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
-from open_omada_device_agent.ap_config import parse_config_body
-from open_omada_device_agent.ecsp import MessageType, decode_frame
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.inbound.ecsp.protocol import MessageType, decode_frame
 
 
 class RecordingSocket:

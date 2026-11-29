@@ -1,11 +1,12 @@
-from open_omada_device_agent.client_tracking import (
+from open_omada_device_agent.adapters.outbound.openwrt.client_observations import (
     client_stats_payload,
     clients_from_dhcp_leases,
     merge_associated_wireless_client_states,
     merge_wireless_client_states,
     parse_dnsmasq_leases,
 )
-from open_omada_device_agent.domain import RadioBand, WirelessClientState
+from open_omada_device_agent.contexts.clients.domain import WirelessClientState
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
 
 
 def test_parse_dnsmasq_leases_and_merge_latest_by_mac():

@@ -11,10 +11,12 @@ from open_omada_device_agent.adapters.outbound.openwrt.client_block import (
     HostapdClientBlocklist,
     is_unicast_mac,
 )
-from open_omada_device_agent.ap_config import parse_config_body
-from open_omada_device_agent.device_commands import OpenWrtClientControlAdapter
-from open_omada_device_agent.openwrt import CommandResult
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.device_commands import (
+    OpenWrtClientControlAdapter,
+)
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 MAC = "02:aa:bb:cc:dd:01"
 OTHER = "02:aa:bb:cc:dd:02"

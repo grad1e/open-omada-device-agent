@@ -1,7 +1,7 @@
 import json
 
 from open_omada_device_agent import config
-from open_omada_device_agent.ecsp import normalize_mac
+from open_omada_device_agent.adapters.inbound.ecsp.protocol import normalize_mac
 from open_omada_device_agent.session_state import clear_state, load_state, save_state
 from open_omada_device_agent.contexts.lifecycle.infrastructure.session_state import JsonSessionStateRepository
 from open_omada_device_agent.contexts.lifecycle.domain import ManagedState

@@ -10,7 +10,7 @@ import struct
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .domain import SecretValue
+from .shared.domain import SecretValue
 from .portal import PortalSession, PortalSessionManager
 from .util.mac_format import to_omada
 

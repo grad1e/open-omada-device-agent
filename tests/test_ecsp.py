@@ -2,8 +2,13 @@ import hashlib
 import struct
 import unittest
 
-from open_omada_device_agent.crypto import calculate_md5_mode_auth
-from open_omada_device_agent.ecsp import MessageType, build_message, decode_frame, encode_frame
+from open_omada_device_agent.adapters.inbound.ecsp.crypto import calculate_md5_mode_auth
+from open_omada_device_agent.adapters.inbound.ecsp.protocol import (
+    MessageType,
+    build_message,
+    decode_frame,
+    encode_frame,
+)
 
 
 class EcspCodecTests(unittest.TestCase):

@@ -5,7 +5,7 @@ from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import 
 from open_omada_device_agent.adapters.outbound.openwrt.snmp import build_snmp_batch, parse_snmpd_show
 from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, uci_quote
 from open_omada_device_agent.application.contracts import PlatformCapabilities
-from open_omada_device_agent.domain import RadioBand
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
 
 # Made-up values with a backslash and a single quote.
 TRICKY = "lab\\net's"

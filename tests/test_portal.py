@@ -1,4 +1,4 @@
-from open_omada_device_agent.domain import PortalClientState
+from open_omada_device_agent.contexts.portal.domain import PortalClientState
 from open_omada_device_agent.portal import PortalSessionManager
 
 
