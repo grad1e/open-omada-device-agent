@@ -198,6 +198,17 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Adding a WLAN to the AP's WLAN group removed every other SSID from the AP.
+  An incremental SET (`configVersionInc`) carries only the SSIDs that
+  changed, each with an `operation` (1 add, 2 delete, 3 edit), but the agent
+  read each `ssid_*` list as the band's full SSID set (Observed: lab,
+  Controller 6.3.0.112). The agent now removes SSIDs that a SET leaves out
+  only on a full sync (`configVersion`). On an incremental SET it removes
+  only SSIDs sent with `operation` 2. To get back SSIDs an older version
+  removed, use Force Provision on the AP in the controller: a reconnect does
+  not bring them back. The agent also logs each SSID item's index, name,
+  `operation` and field names (never the values).
+
 - Reconnect and portal logout for a wireless client now work on any SSID and
   band. The agent finds the hostapd interface that has the client
   (`ubus list hostapd.*`, then `get_clients`). Before, they needed

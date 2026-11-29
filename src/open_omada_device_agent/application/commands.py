@@ -20,8 +20,14 @@ class ApplyDeviceConfigurationCommand:
     config_version_inc: int | None
     radios: tuple[RadioConfig, ...] = ()
     wlans: tuple[WirelessNetwork, ...] = ()
-    # Bands whose ssid_* key was sent: that list is the band's complete SSID set.
+    # Bands whose ssid_* key was sent (on a full sync: every band).
     wlan_bands: tuple[RadioBand, ...] = ()
+    # True only on a full sync (configVersion): then each band's list is its
+    # complete SSID set. An incremental SET (configVersionInc) carries only
+    # the SSIDs that changed (Observed: lab, Controller 6.3.0.112).
+    wlan_lists_complete: bool = False
+    # SSIDs sent with operation 2 (switched off for this AP).
+    wlans_off: tuple[WirelessNetwork, ...] = ()
     management_vlan: ManagementVlan | None = None
     portal_free_policy: PortalFreePolicy | None = None
     portal_configs: tuple[PortalConfiguration, ...] = ()

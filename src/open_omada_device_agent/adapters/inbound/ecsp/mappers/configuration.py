@@ -56,10 +56,11 @@ SSID_KEYS: dict[str, RadioBand] = {
     "ssid_5G2": RadioBand.FIVE_G2,
     "ssid_6G": RadioBand.SIX_G,
 }
-# SSID item ``operation`` (Observed: lab, Controller 6.3.0.111): 1 when the
-# SSID is on for this AP, 2 when it is switched off for this AP only
-# (Devices > AP > Config > Wireless > WLANs > Enable). A switched-off SSID is
-# left out of ``wlans`` while its band stays listed, so its section is removed.
+# SSID item ``operation`` (Observed: lab, Controller 6.3.0.111 and 6.3.0.112):
+# 1 when the SSID is on for this AP or was just added, 3 when it was edited,
+# 2 when it was deleted or switched off for this AP only
+# (Devices > AP > Config > Wireless > WLANs > Enable). Such an SSID goes to
+# ``wlans_off`` instead of ``wlans``, so its section is removed.
 SSID_OPERATION_OFF = 2
 
 KNOWN_COMMON_KEYS = {"sequenceId", "configVersion", "configVersionInc"}
@@ -136,13 +137,14 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         if raw is not None:
             radios.append(_parse_radio_config(band, raw))
 
+    wlans_off = []
     full_sync = body.get("configVersion") is not None
     for key, band in SSID_KEYS.items():
         raw = body.get(key)
         if raw is not None:
-            wlans.extend(
-                wlan for wlan in _parse_ssid_config(band, raw) if wlan.operation != SSID_OPERATION_OFF
-            )
+            _log_ssid_items(key, raw, full_sync=full_sync)
+            for wlan in _parse_ssid_config(band, raw):
+                (wlans_off if wlan.operation == SSID_OPERATION_OFF else wlans).append(wlan)
             wlan_bands.append(band)
         elif full_sync:
             # A full sync leaves out a band's key when no SSID is on there for
@@ -208,6 +210,8 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         radios=tuple(radios),
         wlans=tuple(wlans),
         wlan_bands=tuple(wlan_bands),
+        wlan_lists_complete=full_sync,
+        wlans_off=tuple(wlans_off),
         management_vlan=management_vlan,
         portal_free_policy=portal_free_policy,
         portal_configs=portal_configs,
@@ -391,6 +395,30 @@ def _frequency_list(raw: Any) -> tuple[int, ...]:
         if value is not None and value > 0:
             values.append(value)
     return tuple(values)
+
+
+def _log_ssid_items(key: str, raw: Any, *, full_sync: bool) -> None:
+    """Log each SSID item's index, name, operation and field names.
+
+    Values other than these are never logged: the items carry the Wi-Fi key.
+    """
+    items = raw.get("ssid") if isinstance(raw, Mapping) else None
+    if not isinstance(items, list):
+        return
+    for item in items:
+        if isinstance(item, Mapping):
+            log.info(
+                "%s SET %s item: index=%s id=%s name=%r operation=%s fields=%s",
+                "Full" if full_sync else "Incremental",
+                key,
+                item.get("index"),
+                item.get("id"),
+                item.get("ssidName"),
+                item.get("operation"),
+                ",".join(sorted(str(name) for name in item)),
+            )
+    if not items:
+        log.info("%s SET %s has no SSID items", "Full" if full_sync else "Incremental", key)
 
 
 def _parse_ssid_config(band: RadioBand, raw: Any) -> tuple[WirelessNetwork, ...]:

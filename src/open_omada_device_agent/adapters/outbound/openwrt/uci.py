@@ -328,7 +328,7 @@ class OpenWrtUciAdapter:
 
     def _wireless_state(self, update: ApplyDeviceConfigurationCommand) -> WirelessState:
         """Read ``wireless`` sections when radios or SSIDs are involved."""
-        if not (update.radios or update.radio_advanced or update.wlans or update.wlan_bands or update.mac_filter or update.schedule):
+        if not (update.radios or update.radio_advanced or update.wlans or update.wlans_off or update.wlan_bands or update.mac_filter or update.schedule):
             return {}
         result = self._runner.run(["uci", "-q", "show", "wireless"])
         if result.returncode != 0:
@@ -503,7 +503,7 @@ def build_uci_batch(
     for wlan in omitted_wlans:
         lines.append(f"delete wireless.{_wlan_section(wlan)}")
     omitted = {_wlan_section(wlan) for wlan in omitted_wlans}
-    removed = _removed_ssid_sections(update.wlan_bands, rebuilt | omitted, wireless_state)
+    removed = _removed_ssid_sections(update, rebuilt | omitted, wireless_state)
     for section in removed:
         lines.append(f"delete wireless.{section}")
     if mac_filter_changed:
@@ -569,20 +569,28 @@ def _radio_advanced_lines(
 
 
 def _removed_ssid_sections(
-    bands: tuple[RadioBand, ...],
+    update: ApplyDeviceConfigurationCommand,
     keep: set[str],
     wireless_state: WirelessState,
 ) -> tuple[str, ...]:
-    """Agent-created SSIDs on ``bands`` that the controller no longer lists."""
-    prefixes = tuple(f"openomada_{band.value}_" for band in bands)
+    """Agent-created SSIDs this SET removes.
+
+    A full sync lists every SSID, so any agent SSID it leaves out on a listed
+    band goes. An incremental SET carries only the SSIDs that changed
+    (Observed: lab, Controller 6.3.0.112, adding one WLAN sent only that WLAN),
+    so there only SSIDs sent with operation 2 go.
+    """
+    if update.wlan_lists_complete:
+        prefixes = tuple(f"openomada_{band.value}_" for band in update.wlan_bands)
+        candidates = [name for name in wireless_state if prefixes and name.startswith(prefixes)]
+    else:
+        candidates = list(dict.fromkeys(_wlan_section(wlan) for wlan in update.wlans_off))
     return tuple(
         name
-        for name, options in wireless_state.items()
-        if prefixes
-        and name.startswith(prefixes)
-        and name not in keep
-        and options.get(".type") == "wifi-iface"
-        and options.get("openomada_managed") == "1"
+        for name in candidates
+        if name not in keep
+        and wireless_state.get(name, {}).get(".type") == "wifi-iface"
+        and wireless_state.get(name, {}).get("openomada_managed") == "1"
     )
 
 
