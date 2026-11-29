@@ -38,6 +38,9 @@ BAN_TIME_MS = 2_000_000
 REFRESH_SECONDS = 600.0
 SYNC_INTERVAL_SECONDS = 30.0
 WATCH_RETRY_SECONDS = 10.0
+# ubus listen ignores SIGPIPE, so a listener left behind by an agent that
+# died keeps running. A time limit ends it; the watch then starts a new one.
+LISTEN_SECONDS = 300
 # The same deauthentication reason Reconnect uses.
 _DEAUTH_REASON = 5
 
@@ -125,9 +128,9 @@ class HostapdClientBlocklist:
             with self._lock:
                 if not self._blocked:
                     return
-                for mac in sorted(self._blocked):
-                    self._ban(iface, mac, BAN_TIME_MS)
-            log.info("applied client block on new hostapd.%s (%d MAC)", iface, len(self._blocked))
+                banned = sum(self._ban(iface, mac, BAN_TIME_MS) for mac in sorted(self._blocked))
+            if banned:
+                log.info("applied client block on new hostapd.%s (%d MAC)", iface, banned)
         except Exception:  # noqa: BLE001 - a background watch must not stop
             log.exception("client block on new hostapd interface failed")
 
@@ -148,13 +151,24 @@ class HostapdClientBlocklist:
         done = 0
         while rounds is None or done < rounds:
             done += 1
+            started = self._clock()
+            error = ""
             try:
                 for line in source():
                     self.on_ubus_event(line)
             except Exception as exc:  # noqa: BLE001 - keep watching
-                if not warned:
-                    log.warning("hostapd start watch failed: %s; retrying", exc)
-                    warned = True
+                error = str(exc)
+            if not error and self._clock() - started >= retry_seconds:
+                # A normal end: ubus listen runs with a time limit.
+                warned = False
+                continue
+            if not warned:
+                log.warning(
+                    "hostapd start watch stopped (%s); retrying every %.0f s",
+                    error or "ubus listen exited",
+                    retry_seconds,
+                )
+                warned = True
             sleep(retry_seconds)
 
     def start(self, interval: float = SYNC_INTERVAL_SECONDS) -> tuple[threading.Thread, ...]:
@@ -274,9 +288,9 @@ _OBJECT_PATH = re.compile(r'"path"\s*:\s*"hostapd\.([^"]+)"')
 
 
 def _ubus_object_add_lines() -> Iterator[str]:
-    """Lines from ``ubus listen ubus.object.add`` until it exits."""
+    """Lines from ``ubus listen ubus.object.add`` until it exits (after LISTEN_SECONDS)."""
     process = subprocess.Popen(
-        ["ubus", "listen", "ubus.object.add"],
+        ["ubus", "-t", str(LISTEN_SECONDS), "listen", "ubus.object.add"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
