@@ -1,4 +1,4 @@
-"""Block / Unblock from the controller ban the MAC on every hostapd interface.
+"""Block, Unblock and Lock to AP from the controller ban the MAC on every hostapd interface.
 
 hostapd keeps its ban list in memory per interface and drops it on wifi
 reload, and each ban ends after ban_time. The agent keeps its own list in a
@@ -116,7 +116,7 @@ def test_block_is_saved_and_loaded_after_restart(tmp_path):
     adapter.reconcile(_op(0), _caps())
 
     saved = json.loads((tmp_path / "blocks.json").read_text())
-    assert saved == {"version": 1, "blocked": [MAC]}
+    assert saved == {"version": 2, "blocked": [MAC], "locked": []}
     restarted = HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd())
     assert restarted.blocked == {MAC}
 
@@ -495,3 +495,123 @@ def test_ubus_listen_is_killed_when_the_reader_stops_early(tmp_path, monkeypatch
     lines.close()
 
     assert started[0].poll() is not None  # killed and reaped
+
+
+# Lock to AP: the controller sends LOCK_TO_AP_BLOCK (6) to every AP the client
+# is not locked to, and LOCK_TO_AP_UNBLOCK (7) when the lock ends.
+
+
+def test_lock_to_ap_bans_the_client_on_every_interface(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_op(6), _caps())
+
+    assert result.applied and result.changed
+    assert all(MAC in bans for bans in hostapd.bans.values())
+    assert blocklist.locked == {MAC}
+    assert blocklist.blocked == frozenset()
+
+
+def test_lock_release_lifts_the_ban(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+
+    result = adapter.reconcile(_op(7), _caps())
+
+    assert result.applied and result.changed
+    assert not any(hostapd.bans.values())
+    assert blocklist.locked == frozenset()
+
+
+def test_lock_release_keeps_a_blocked_client_banned(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(0), _caps())
+    adapter.reconcile(_op(6), _caps())
+
+    adapter.reconcile(_op(7), _caps())
+
+    assert all(MAC in bans for bans in hostapd.bans.values())
+    assert blocklist.blocked == {MAC}
+
+
+def test_unblock_keeps_a_locked_client_banned(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+    adapter.reconcile(_op(0), _caps())
+
+    adapter.reconcile(_op(1), _caps())
+
+    assert all(MAC in bans for bans in hostapd.bans.values())
+    assert blocklist.locked == {MAC}
+
+
+def test_lock_release_of_an_unknown_client_is_not_a_change(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_op(7), _caps())
+
+    assert result.applied and not result.changed
+
+
+def test_lock_is_saved_and_loaded_after_restart(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+
+    saved = json.loads((tmp_path / "blocks.json").read_text())
+    assert saved == {"version": 2, "blocked": [], "locked": [MAC]}
+    restarted = HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd())
+    assert restarted.locked == {MAC}
+
+
+def test_sync_puts_locked_clients_back_after_wifi_reload(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+    hostapd.wifi_reload()
+
+    blocklist.sync()
+
+    assert all(MAC in bans for bans in hostapd.bans.values())
+
+
+def test_new_interface_gets_locked_clients_too(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+    hostapd.bans["phy1-ap1"] = set()
+
+    blocklist.on_ubus_event('{ "ubus.object.add": {"id":1,"path":"hostapd.phy1-ap1"} }')
+
+    assert MAC in hostapd.bans["phy1-ap1"]
+
+
+def test_lock_does_not_touch_the_nftables_block_rule(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path, block_interface="br-guest")
+
+    result = adapter.reconcile(_op(6), _caps())
+
+    assert result.applied
+    assert not any(args[0] == "nft" for args in hostapd.calls)
+
+
+def test_lock_allow_is_still_refused(tmp_path):
+    adapter, _ = _adapter(_Hostapd(), tmp_path)
+
+    assert "client operation LOCK_ALLOW (10) is not implemented" in adapter.validate_update(
+        _op(10), _caps()
+    )
+
+
+def test_lock_of_a_broadcast_mac_is_refused(tmp_path):
+    adapter, _ = _adapter(_Hostapd(), tmp_path)
+
+    errors = adapter.validate_update(_op(6, mac="ff:ff:ff:ff:ff:ff"), _caps())
+
+    assert any("broadcast" in error for error in errors)

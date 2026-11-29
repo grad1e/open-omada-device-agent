@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Lock to AP. When a client is locked to other APs, the controller sends
+  LOCK_TO_AP_BLOCK to this AP, and the agent bans the client on every SSID
+  and band, the same way as Block. LOCK_TO_AP_UNBLOCK lifts it. Block and
+  Lock to AP are kept apart, so unlocking a blocked client keeps it blocked.
+  Before, both were refused as not implemented, although the agent already
+  told the controller it could do them.
 - The agent can build the routed guest network that portal SSIDs need on an
   AP that is not the router. Set `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` (the
   setup wizard now does): at start it creates `br-guest`, network `guest`
