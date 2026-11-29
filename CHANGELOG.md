@@ -563,6 +563,12 @@ All notable changes to this project are documented in this file.
   openNDS lists and restarted it. Now the agent restarts openNDS only when
   the policy changed or openNDS is not running. The first policy after an
   agent restart is always applied.
+- An SSID that asks for RADIUS, dynamic VLAN or DHCP Option 82 is now refused
+  even with `OMADA_CAP_RADIUS`, `OMADA_CAP_DYNAMIC_VLAN` or
+  `OMADA_CAP_OPTION82` set to `true`. The switches only removed the refusal,
+  and nothing applied the setting, so the controller was told it worked. With
+  `OMADA_CAP_RADIUS=true`, an SSID without a `securityMode` was written as an
+  open network. The switches have no effect until the features are built.
 
 ### Documentation
 
