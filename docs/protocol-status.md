@@ -485,7 +485,6 @@ Status: 🟡
   - Observed (lab, 6.3.0.112) before this change: refusing the whole full sync left the AP's settings out of date, and Configuration Result marked every feature failed with `ap_1`. There was no retry loop, and the AP stayed Connected. Deleting the extra SSID and a Force Provision cleared it.
   - The count includes the agent SSIDs the SET does not carry, and an OWE SSID takes two slots.
   - An edit to an existing SSID that now needs more slots (for example turning on OWE) is refused the same way.
-- A full sync that lists more SSIDs than fit is refused too, except on a band where the AP has no agent SSID yet. There the SSIDs that fit are applied and the rest are left out with a warning, because refusing would leave that band with no working SSID.
 - The portal setup runs after the SSID step, so a refused portal SSID does not set up openNDS (Inferred: test).
 - Inferred: the controller keeps showing the refused SSID until you delete it there.
   - Unknown: whether 6.3.0.111 and older behave the same.
