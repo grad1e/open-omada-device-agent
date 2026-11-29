@@ -17,7 +17,7 @@ class Ssid:
         if len(self.value.encode("utf-8")) > SSID_MAX_BYTES:
             raise InvalidSsid("SSID must fit in 32 UTF-8 bytes")
         # A line break would split the name over two lines of the uci batch
-        # and of the hostapd config. No controller UI can enter one.
+        # and of the hostapd config (Inferred, not tested on a device).
         if any(ord(char) < 0x20 or ord(char) == 0x7F for char in self.value):
             raise InvalidSsid("SSID cannot contain control characters")
     def __str__(self) -> str:
