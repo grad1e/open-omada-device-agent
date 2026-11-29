@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- DTIM Period. The value set under Management Frame Control in the site
+  settings now reaches the AP as `dtim_period` on the managed SSIDs of each
+  radio. Before, it was accepted and ignored.
 - Lock to AP. When a client is locked to other APs, the controller sends
   LOCK_TO_AP_BLOCK to this AP, and the agent bans the client on every SSID
   and band, the same way as Block. LOCK_TO_AP_UNBLOCK lifts it. Block and

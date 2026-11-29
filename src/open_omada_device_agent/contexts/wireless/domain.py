@@ -90,6 +90,8 @@ class RadioAdvancedConfig:
     uapsd: bool | None = None
     # OFDMA (SET ``wirelessAdv_*``); OpenWrt has no switch for it.
     ofdma: bool | None = None
+    # DTIM Period, 1 to 255 beacons (SET ``wirelessAdv_*``, ``dtimPeriod``).
+    dtim_period: int | None = None
 
 @dataclass(frozen=True)
 class WirelessSecurity:

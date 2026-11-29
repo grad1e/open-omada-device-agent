@@ -544,6 +544,7 @@ def _parse_radio_advanced(body: Mapping[str, Any]) -> tuple[RadioAdvancedConfig,
                 rssi_threshold=_client_limit(rssi, "threshold"),
                 uapsd=_optional_bool(qos.get("uapsdEnable")),
                 ofdma=_optional_bool(advanced.get("ofdma")),
+                dtim_period=_optional_int(advanced.get("dtimPeriod")),
             )
         )
     return tuple(configs)

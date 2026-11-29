@@ -20,8 +20,10 @@ from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
+    DTIM_RANGE,
     _radio_advanced_lines,
     _radio_lines,
+    _radio_dtim,
     _radio_section,
     _radio_uapsd,
     radio_sections_by_band,
@@ -498,11 +500,14 @@ def build_uci_batch(
             )
         )
     radio_uapsd = _radio_uapsd(wireless_state)
+    radio_dtim = _radio_dtim(wireless_state)
     rebuilt = {_wlan_section(wlan) for wlan in active_wlans}
     for advanced in update.radio_advanced:
         section = _radio_section(advanced.band, advanced.radio_id, radios)
         if advanced.uapsd is not None:
             radio_uapsd[section] = advanced.uapsd
+        if advanced.dtim_period in DTIM_RANGE:
+            radio_dtim[section] = str(advanced.dtim_period)
         lines.extend(_radio_advanced_lines(advanced, section, wireless_state, skip=rebuilt))
     for section in _default_sections(active_wlans, radios):
         mode = wireless_state.get(section, {}).get("mode", "ap")
@@ -549,6 +554,9 @@ def build_uci_batch(
         uapsd = radio_uapsd.get(_radio_section(wlan.band, wlan.radio_id, radios))
         if uapsd is not None:
             lines.append(_set("wireless", _wlan_section(wlan), "uapsd", "1" if uapsd else "0"))
+        dtim = radio_dtim.get(_radio_section(wlan.band, wlan.radio_id, radios))
+        if dtim is not None:
+            lines.append(_set("wireless", _wlan_section(wlan), "dtim_period", dtim))
     if lines:
         lines.append("commit wireless")
     return tuple(lines)

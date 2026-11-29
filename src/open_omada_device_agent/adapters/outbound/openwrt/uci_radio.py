@@ -16,6 +16,9 @@ log = logging.getLogger("open_omada.openwrt.uci")
 # SSID sections are rebuilt on every SSID change, so ``uapsd`` is re-applied
 # to them from here.
 UAPSD_RADIO_OPTION = "openomada_uapsd"
+# Same for the DTIM period (``dtim_period`` is a wifi-iface option in OpenWrt).
+DTIM_RADIO_OPTION = "openomada_dtim"
+DTIM_RANGE = range(1, 256)
 
 
 def _radio_advanced_lines(
@@ -47,7 +50,24 @@ def _radio_advanced_lines(
         for iface in _managed_ifaces(wireless_state, section):
             if iface not in skip:
                 lines.append(_set("wireless", iface, "uapsd", value))
+    if advanced.dtim_period is not None:
+        if advanced.dtim_period in DTIM_RANGE:
+            value = str(advanced.dtim_period)
+            lines.append(_set("wireless", section, DTIM_RADIO_OPTION, value))
+            for iface in _managed_ifaces(wireless_state, section):
+                if iface not in skip:
+                    lines.append(_set("wireless", iface, "dtim_period", value))
+        else:
+            log.warning("Ignoring DTIM period %s for %s: outside 1-255", advanced.dtim_period, section)
     return tuple(lines)
+
+
+def _radio_dtim(wireless_state: WirelessState) -> dict[str, str]:
+    return {
+        name: options[DTIM_RADIO_OPTION]
+        for name, options in wireless_state.items()
+        if options.get(".type") == "wifi-device" and DTIM_RADIO_OPTION in options
+    }
 
 
 def _radio_uapsd(wireless_state: WirelessState) -> dict[str, bool]:
