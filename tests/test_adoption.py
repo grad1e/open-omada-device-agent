@@ -431,9 +431,9 @@ def test_portal_auth_request_applies_hyphenated_omada_mac_and_replies():
             "body": {
                 "authedUsers": [
                     {
-                        "mac": "9E-27-26-62-6D-EC",
+                        "mac": "02-AA-BB-CC-DD-01",
                         "rst": 1,
-                        "ssid": "Ubatuba - Wifi Grátis",
+                        "ssid": "Example - Guest Café",
                         "rid": 1,
                         "start": 1787784794,
                         "end": 1787788394,
@@ -449,10 +449,10 @@ def test_portal_auth_request_applies_hyphenated_omada_mac_and_replies():
     assert (sequence_id, errcode) == (501, 0)
     assert len(configuration.updates) == 1
     client_config = configuration.updates[0].client_configs[0]
-    assert client_config.client_mac == "9E-27-26-62-6D-EC"
+    assert client_config.client_mac == "02-AA-BB-CC-DD-01"
     assert client_config.unauthenticated is False
     assert client_config.session_timeout_seconds == 3600
-    assert client_config.raw["ssid"] == "Ubatuba - Wifi Grátis"
+    assert client_config.raw["ssid"] == "Example - Guest Café"
     message = decode_frame(sock.sent)
     assert message["header"]["type"] == int(MessageType.EVENT_PORTAL_AUTH_RESPONSE)
     assert message["header"]["seq"] == 501
@@ -468,7 +468,7 @@ def test_portal_auth_request_without_sequence_applies_without_response():
         sock,
         {
             "header": {"type": int(MessageType.EVENT_PORTAL_AUTH)},
-            "body": {"authedUsers": [{"mac": "9E-27-26-62-6D-EC", "rst": 0}]},
+            "body": {"authedUsers": [{"mac": "02-AA-BB-CC-DD-01", "rst": 0}]},
         },
         controller_id="controller-id",
         dump_json=False,
@@ -488,7 +488,7 @@ def test_portal_auth_request_skips_ppsk_results_not_supported_by_opennds():
         sock,
         {
             "header": {"type": int(MessageType.EVENT_PORTAL_AUTH), "seq": 502},
-            "body": {"authedUsers": [{"mac": "9E-27-26-62-6D-EC", "rst": 2}]},
+            "body": {"authedUsers": [{"mac": "02-AA-BB-CC-DD-01", "rst": 2}]},
         },
         controller_id="controller-id",
         dump_json=False,

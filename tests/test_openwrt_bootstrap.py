@@ -128,7 +128,7 @@ def test_bootstrap_configures_opennds_base_and_disables_preemptive_auth():
         runner,
         config=OpenWrtBootstrapConfig(
             ensure_lan=False,
-            opennds_gateway_name="OpenOmada Ubatuba",
+            opennds_gateway_name="OpenOmada Example",
         ),
     )
 
@@ -138,7 +138,7 @@ def test_bootstrap_configures_opennds_base_and_disables_preemptive_auth():
     batch = _batch_payloads(runner)[0]
     assert "set opennds.@opennds[0].enabled='1'" in batch
     assert "set opennds.@opennds[0].gatewayinterface='br-lan'" in batch
-    assert "set opennds.@opennds[0].gatewayname='OpenOmada Ubatuba'" in batch
+    assert "set opennds.@opennds[0].gatewayname='OpenOmada Example'" in batch
     assert "set opennds.@opennds[0].gatewayfqdn='disable'" in batch
     assert "set opennds.@opennds[0].allow_preemptive_authentication='0'" in batch
     assert (("/etc/init.d/opennds", "restart"), None) in runner.calls
