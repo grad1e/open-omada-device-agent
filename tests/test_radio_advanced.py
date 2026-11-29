@@ -5,9 +5,9 @@ from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     OpenWrtUciAdapter,
     _wlan_section,
     build_uci_batch,
-    parse_uci_show,
     validate_update,
 )
+from open_omada_device_agent.adapters.outbound.openwrt.uci_syntax import parse_uci_show
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.capabilities import ap_components_v2
 from open_omada_device_agent.contexts.wireless.domain import ClientLimit, RadioBand

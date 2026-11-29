@@ -8,39 +8,49 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
 from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
-from ....contexts.wireless.domain import (
-    MAC_FILTER_ANY_LIST, MAC_FILTER_DELETE, MAC_FILTER_OPERATIONS, MAC_FILTER_TYPE_GROUP,
-    MacFilterChange, MacFilterPolicy, MacFilterState,
-    CCK_RATES, RadioAdvancedConfig, RadioBand, RadioConfig, RadioHardware, RateControl,
-    WirelessNetwork, WirelessSecurity,
-)
-from ....contexts.wireless.schedule import (
-    SCHEDULE_DELETE, SCHEDULE_OPERATIONS, SCHEDULE_SELECT_DAYS, SCHEDULE_TYPES, MINUTES_PER_DAY,
-    ScheduleChange, ScheduleState,
-)
-
 from ....application.contracts import PlatformCapabilities
-from ....shared.domain import SecretValue
+from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
+from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
+from .uci_radio import (
+    _radio_advanced_lines,
+    _radio_lines,
+    _radio_section,
+    _radio_uapsd,
+    radio_sections_by_band,
+    usable_channels,
+)
+from .uci_security import (
+    _fast_transition_lines,
+    _owe_requested,
+    _owe_transition,
+    _pmf_lines,
+    _psk_encryption,
+    _psk_errors,
+    _security_mode_errors,
+    _wlan_psk_key,
+)
+from .uci_rates import (
+    RATE_CONTROL_SSID_OPTION,
+    _rate_codes,
+    _rate_control_errors,
+    _rate_control_lines,
+)
+from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
+from .uci_schedule import _schedule_errors, _schedule_lines
 
 
 log = logging.getLogger("open_omada.openwrt.uci")
 
-# wifi-device option that keeps the controller's U-APSD choice for a radio.
-# SSID sections are rebuilt on every SSID change, so ``uapsd`` is re-applied
-# to them from here.
-UAPSD_RADIO_OPTION = "openomada_uapsd"
 # Omada RSSI Threshold range (dBm) accepted for hostapd rssi_reject_assoc_rssi.
 RSSI_THRESHOLD_RANGE = range(-100, 0)
-
-WirelessState = Mapping[str, Mapping[str, str]]
 
 
 class OpenWrtUciAdapter:
@@ -519,38 +529,6 @@ def build_uci_batch(
     return tuple(lines)
 
 
-def _radio_advanced_lines(
-    advanced: RadioAdvancedConfig,
-    section: str,
-    wireless_state: WirelessState,
-    *,
-    skip: set[str],
-) -> tuple[str, ...]:
-    """UCI lines for Maximum Associated Clients, RSSI Threshold and U-APSD."""
-    lines: list[str] = []
-    current = wireless_state.get(section, {})
-    limits = (
-        # Radio-wide client limit (hostapd iface_max_num_sta).
-        ("maxassoc", advanced.max_clients),
-        # Refuse association below this signal (hostapd rssi_reject_assoc_rssi).
-        ("rssi_reject_assoc_rssi", advanced.rssi_threshold),
-    )
-    for option, limit in limits:
-        if limit is None:
-            continue
-        if limit.enabled and limit.value is not None:
-            lines.append(_set("wireless", section, option, str(limit.value)))
-        elif option in current:
-            lines.append(f"delete wireless.{section}.{option}")
-    if advanced.uapsd is not None:
-        value = "1" if advanced.uapsd else "0"
-        lines.append(_set("wireless", section, UAPSD_RADIO_OPTION, value))
-        for iface in _managed_ifaces(wireless_state, section):
-            if iface not in skip:
-                lines.append(_set("wireless", iface, "uapsd", value))
-    return tuple(lines)
-
-
 def _removed_ssid_sections(
     update: ApplyDeviceConfigurationCommand,
     keep: set[str],
@@ -577,47 +555,6 @@ def _removed_ssid_sections(
     )
 
 
-# macFilterAssoc and schedulerAssoc ``band``: 0 = 2.4 GHz, 1 = 5 GHz (Observed). Other bands are
-# Unknown and refused.
-MAC_FILTER_BANDS = {RadioBand.TWO_G: 0, RadioBand.FIVE_G: 1}
-_MAC = re.compile(r"^[0-9a-fA-F]{2}([-:]?[0-9a-fA-F]{2}){5}$")
-
-
-def _mac_filter_errors(change: MacFilterChange) -> list[str]:
-    errors = []
-    for rule in change.list_rules:
-        if rule.operation not in MAC_FILTER_OPERATIONS:
-            errors.append(f"unsupported macFilterList operation {rule.operation}")
-        if rule.mac is not None and not _MAC.match(rule.mac):
-            errors.append("macFilterList has an invalid MAC address")
-    for rule in change.assoc_rules:
-        if rule.operation not in MAC_FILTER_OPERATIONS:
-            errors.append(f"unsupported macFilterAssoc operation {rule.operation}")
-        if rule.operation != MAC_FILTER_DELETE:
-            if rule.band not in MAC_FILTER_BANDS.values():
-                errors.append(f"unsupported macFilterAssoc band {rule.band}")
-            if rule.type != MAC_FILTER_TYPE_GROUP:
-                errors.append("MAC filter OUI profiles are not supported (hostapd filters exact MACs only)")
-            if rule.action not in (0, 1):
-                errors.append(f"unsupported macFilterAssoc action {rule.action}")
-        elif rule.list_id != MAC_FILTER_ANY_LIST and rule.list_id < 0:
-            errors.append(f"unsupported macFilterAssoc listId {rule.list_id}")
-    return errors
-
-
-def _mac_filter_lines(section: str, policy: MacFilterPolicy | None, *, reset: bool) -> tuple[str, ...]:
-    lines = []
-    if reset:
-        lines.append(f"delete wireless.{section}.macfilter")
-        lines.append(f"delete wireless.{section}.maclist")
-    if policy is None:
-        return tuple(lines)
-    lines.append(_set("wireless", section, "macfilter", "allow" if policy.allow else "deny"))
-    for mac in policy.macs:
-        lines.append(f"add_list wireless.{section}.maclist='{_normal_mac(mac)}'")
-    return tuple(lines)
-
-
 def _load_wireless_state(state_file: Path | None) -> tuple[MacFilterState, ScheduleState]:
     if state_file is None or not state_file.exists():
         return MacFilterState(), ScheduleState()
@@ -639,52 +576,6 @@ def _load_wireless_state(state_file: Path | None) -> tuple[MacFilterState, Sched
     return mac_filter, schedule
 
 
-# wifi-iface option marking an SSID the WLAN schedule turned off, so the agent
-# only ever turns back on what it turned off itself.
-SCHEDULE_OFF_OPTION = "openomada_schedule_off"
-
-
-def _schedule_lines(section: str, options: Mapping[str, str], off: bool) -> tuple[str, ...]:
-    marked = options.get(SCHEDULE_OFF_OPTION) == "1"
-    if off and not marked:
-        return (
-            _set("wireless", section, "disabled", "1"),
-            _set("wireless", section, SCHEDULE_OFF_OPTION, "1"),
-        )
-    if not off and marked:
-        return (f"delete wireless.{section}.disabled", f"delete wireless.{section}.{SCHEDULE_OFF_OPTION}")
-    return ()
-
-
-def _schedule_errors(change: ScheduleChange) -> list[str]:
-    errors = []
-    for rule in change.list_rules:
-        if rule.operation not in SCHEDULE_OPERATIONS:
-            errors.append(f"unsupported schedulerList operation {rule.operation}")
-        period = rule.period
-        if period is None or rule.operation == SCHEDULE_DELETE:
-            continue
-        if period.type not in SCHEDULE_TYPES and period.type != SCHEDULE_SELECT_DAYS:
-            errors.append(f"unsupported schedulerList type {period.type!r}")
-        elif period.type == SCHEDULE_SELECT_DAYS and not 1 <= period.day <= 7:
-            errors.append(f"unsupported schedulerList day {period.day}")
-        if not (0 <= period.start < MINUTES_PER_DAY and 0 <= period.end <= MINUTES_PER_DAY):
-            errors.append("schedulerList has a time outside 00:00-24:00")
-    for rule in change.assoc_rules:
-        if rule.profile_id is None:
-            continue
-        if rule.band not in MAC_FILTER_BANDS.values():
-            errors.append(f"unsupported schedulerAssoc band {rule.band}")
-        if rule.action not in (0, 1):
-            errors.append(f"unsupported schedulerAssoc action {rule.action}")
-    return errors
-
-
-def _normal_mac(mac: str) -> str:
-    digits = re.sub(r"[^0-9a-fA-F]", "", mac).lower()
-    return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
-
-
 def _managed_ssid_sections(wireless_state: WirelessState) -> tuple[tuple[str, int | None, int], ...]:
     """(section, controller SSID id, macFilterAssoc band) for agent SSIDs."""
     sections = []
@@ -697,44 +588,6 @@ def _managed_ssid_sections(wireless_state: WirelessState) -> tuple[tuple[str, in
                 ssid_id = int(raw_id) if raw_id.lstrip("-").isdigit() else None
                 sections.append((name, ssid_id, index))
     return tuple(sections)
-
-
-def _radio_uapsd(wireless_state: WirelessState) -> dict[str, bool]:
-    return {
-        name: options[UAPSD_RADIO_OPTION] == "1"
-        for name, options in wireless_state.items()
-        if options.get(".type") == "wifi-device" and UAPSD_RADIO_OPTION in options
-    }
-
-
-def _managed_ifaces(wireless_state: WirelessState, device: str) -> tuple[str, ...]:
-    return tuple(
-        name
-        for name, options in wireless_state.items()
-        if options.get(".type") == "wifi-iface"
-        and options.get("device") == device
-        and options.get("openomada_managed") == "1"
-    )
-
-
-_UCI_SHOW_LINE = re.compile(r"^wireless\.([^.=]+)(?:\.([^=]+))?=(.*)$")
-
-
-def parse_uci_show(text: str) -> dict[str, dict[str, str]]:
-    """Parse ``uci show wireless`` into {section: {".type": ..., option: value}}."""
-    sections: dict[str, dict[str, str]] = {}
-    for line in text.splitlines():
-        match = _UCI_SHOW_LINE.match(line.strip())
-        if match is None:
-            continue
-        name, option, value = match.groups()
-        value = value.strip("'")
-        section = sections.setdefault(name, {})
-        if option is None:
-            section[".type"] = value
-        else:
-            section[option] = value
-    return sections
 
 
 def _capacity_warning(
@@ -840,78 +693,6 @@ def _default_sections(
     )
 
 
-def _radio_lines(
-    radio: RadioConfig,
-    section: str,
-    current_htmode: str | None = None,
-    *,
-    advertised_channels: tuple[int, ...] = (),
-    hardware: RadioHardware | None = None,
-) -> tuple[str, ...]:
-    lines = []
-    if radio.enabled is not None:
-        lines.append(_set("wireless", section, "disabled", "0" if radio.enabled else "1"))
-    if radio.channel == 0:
-        # Omada Auto: let OpenWrt ACS choose, but only from the controller's
-        # channel range. Without the list ACS may pick a DFS channel the
-        # regulatory domain cannot run, and the radio goes down.
-        lines.append(_set("wireless", section, "channel", "auto"))
-        # channelRange only arrives when the radio is edited in the UI; reconnect
-        # and Force Provision SETs omit it. Fall back to the channels the agent
-        # advertised (no DFS), which is all the controller believes exists.
-        channels = _acs_channels(radio)
-        if advertised_channels:
-            # The controller may still hold a range from another country or
-            # DFS state (e.g. DFS channels saved while radar detection worked).
-            channels = tuple(ch for ch in channels if ch in advertised_channels)
-        channels = channels or advertised_channels
-        if channels:
-            lines.append(_set("wireless", section, "channels", " ".join(map(str, channels))))
-    elif radio.channel is not None:
-        lines.append(_set("wireless", section, "channel", str(radio.channel)))
-    if radio.channel_width is not None or radio.wireless_mode is not None:
-        htmode = _radio_htmode(radio, current_htmode, hardware)
-        if htmode is None:
-            log.warning(
-                "Unknown Omada chanWidth code %s for %s; leaving htmode unchanged",
-                radio.channel_width,
-                section,
-            )
-        else:
-            lines.append(_set("wireless", section, "htmode", htmode))
-    if radio.tx_power is not None:
-        lines.append(_set("wireless", section, "txpower", str(radio.tx_power)))
-    return tuple(lines)
-
-
-def usable_channels(
-    capabilities: PlatformCapabilities,
-    band: RadioBand,
-) -> tuple[int, ...]:
-    """Channels the radio may use now: radar channels only if CAC works."""
-    hardware = capabilities.hardware_for(band)
-    if hardware is None:
-        return ()
-    return tuple(ch.channel for ch in hardware.channels if hardware.dfs or not ch.radar)
-
-
-def _acs_channels(radio: RadioConfig) -> tuple[int, ...]:
-    channels = (_frequency_to_channel(radio.band, freq) for freq in radio.channel_range)
-    return tuple(dict.fromkeys(ch for ch in channels if ch is not None))
-
-
-def _frequency_to_channel(band: RadioBand, freq: int) -> int | None:
-    if band is RadioBand.TWO_G:
-        if freq == 2484:
-            return 14
-        if 2412 <= freq <= 2472:
-            return (freq - 2407) // 5
-        return None
-    if band is RadioBand.SIX_G:
-        return (freq - 5950) // 5 if 5955 <= freq <= 7115 else None
-    return (freq - 5000) // 5 if 5160 <= freq <= 5885 else None
-
-
 def _wlan_lines(
     wlan: WirelessNetwork,
     capabilities: PlatformCapabilities,
@@ -973,94 +754,6 @@ def _wlan_lines(
     return tuple(lines)
 
 
-# Omada WPA-Personal codes (Observed, lab, Controller 6.3.0.111, SSID editor
-# "WPA Mode"): pskVer 1 = WPA-PSK, 2 = WPA2-PSK, 3 = WPA/WPA2-PSK,
-# 4 = WPA2-PSK/WPA3-SAE; pskCipher 1 = Auto (TKIP+AES), 3 = AES. The editor
-# offers no TKIP-only choice, so code 2 is refused rather than guessed.
-# SSID item ``securityMode`` (Observed: 3 = WPA-Personal in lab SETs; 0 =
-# None, 2 = WPA-Enterprise, 4 = PPSK without RADIUS and 5 = PPSK with RADIUS
-# are Inferred from the controller's Security list). OWE (Security None with
-# OWE ticked) arrives as securityMode 9 with ``oweSsidName`` on 2.4 and 5 GHz
-# (Observed: lab, Controller 6.3.0.112, only after the AP reports
-# devCap.supportOwe). The controller's SSID config also has ``oweEnable``,
-# which it may send with securityMode 0 on 6 GHz (Inferred). Only None, OWE
-# (when the OWE capability is on) and WPA-Personal are applied: anything else
-# would otherwise come up as an open network, since OpenWrt gets no key for it.
-SECURITY_NONE = 0
-SECURITY_WPA_ENTERPRISE = 2
-SECURITY_WPA_PERSONAL = 3
-SECURITY_PPSK = (4, 5)
-SECURITY_OWE = 9
-
-
-def _wlan_psk_key(wlan: WirelessNetwork) -> SecretValue | None:
-    """The Wi-Fi key to write, or None for an open SSID.
-
-    The security mode decides: a None SSID stays open even if the controller
-    still sends an old key. Without a mode (older controllers) the key does.
-    """
-    security = wlan.security
-    if security.security_mode not in (None, SECURITY_WPA_PERSONAL):
-        return None
-    key = security.psk_key
-    return key if key is not None and key.reveal() else None
-
-
-def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
-    security = wlan.security
-    mode = security.security_mode
-    if _owe_requested(wlan):
-        return _owe_errors(wlan, capabilities)
-    if mode == SECURITY_NONE:
-        return []
-    if mode == SECURITY_WPA_PERSONAL:
-        if _wlan_psk_key(wlan) is None:
-            return [f"SSID {wlan.name!r}: WPA-Personal without a Wi-Fi key; not creating it as an open network"]
-        return []
-    if mode is None:
-        return []
-    if mode == SECURITY_WPA_ENTERPRISE:
-        return [f"SSID {wlan.name!r}: WPA-Enterprise is not supported"]
-    if mode in SECURITY_PPSK:
-        return [f"SSID {wlan.name!r}: PPSK is not supported"]
-    return [f"SSID {wlan.name!r}: unsupported security mode code {mode}"]
-
-
-# An SSID name is at most 32 bytes. In transition mode OpenWrt names the
-# hidden OWE SSID "<name>OWE", so the name may use only 29 of them. The
-# controller's ``oweSsidName`` ("_owe2_<name>", Observed) is not used: OpenWrt
-# picks the name itself, and clients find the OWE SSID through the open one.
-OWE_SUFFIX = "OWE"
-SSID_MAX_BYTES = 32
-
-
-def _owe_requested(wlan: WirelessNetwork) -> bool:
-    mode = wlan.security.security_mode
-    return mode == SECURITY_OWE or (mode == SECURITY_NONE and _truthy(wlan.security.raw.get("oweEnable")))
-
-
-def _owe_transition(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> bool:
-    """OWE with an open twin. 6 GHz allows no open SSID, so it gets OWE only (Inferred)."""
-    return _owe_requested(wlan) and capabilities.supports_owe and wlan.band is not RadioBand.SIX_G
-
-
-def _owe_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
-    if not capabilities.supports_owe:
-        return [f"SSID {wlan.name!r}: OWE (Enhanced Open) is not supported (OWE capability is off)"]
-    if not _owe_transition(wlan, capabilities):
-        return []
-    errors = []
-    if len(wlan.name.encode()) + len(OWE_SUFFIX) > SSID_MAX_BYTES:
-        errors.append(
-            f"SSID {wlan.name!r}: OWE needs a name of {SSID_MAX_BYTES - len(OWE_SUFFIX)} bytes or less"
-            f" (the hidden OWE SSID is the name plus {OWE_SUFFIX!r})"
-        )
-    if wlan.broadcast is False:
-        # OpenWrt always broadcasts the open twin of an OWE SSID.
-        errors.append(f"SSID {wlan.name!r}: Hide SSID with OWE is not supported")
-    return errors
-
-
 def _open_agent_ssid(options: Mapping[str, str]) -> bool:
     """An agent-created SSID section with no encryption, on or off.
 
@@ -1071,120 +764,6 @@ def _open_agent_ssid(options: Mapping[str, str]) -> bool:
         and options.get("openomada_managed") == "1"
         and options.get("encryption", "none") == "none"
     )
-
-
-def _truthy(value: object) -> bool:
-    if isinstance(value, str):
-        return value.strip().lower() in {"1", "true", "yes", "on", "enable", "enabled"}
-    return bool(value)
-
-
-PSK_ENCRYPTION = {1: "psk", 2: "psk2", 3: "psk-mixed", 4: "sae-mixed"}
-PSK_CIPHER_SUFFIX = {1: "+tkip+ccmp", 3: "+ccmp"}
-PSK_VERSION_WPA3 = 4
-# pmfMode 1 = Mandatory, 2 = Capable, 3 = Disable (Observed, same editor) ->
-# hostapd ieee80211w 2 / 1 / 0.
-PMF_IEEE80211W = {1: "2", 2: "1", 3: "0"}
-_HEX = re.compile(r"^[0-9a-fA-F]+$")
-
-
-def _psk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
-    security = wlan.security
-    errors = []
-    version = security.psk_version
-    if version is not None and version not in PSK_ENCRYPTION:
-        errors.append(f"unsupported WPA-Personal version code {version}")
-    elif version == PSK_VERSION_WPA3 and not capabilities.supports_wpa3_psk:
-        errors.append("WPA3-PSK WLAN requested but WPA3-PSK capability is disabled")
-    elif version != PSK_VERSION_WPA3 and not capabilities.supports_wpa2_psk:
-        errors.append("PSK WLAN requested but WPA2-PSK capability is disabled")
-    key_error = _psk_key_error(security.psk_key.reveal() if security.psk_key is not None else "")
-    if key_error:
-        errors.append(f"SSID {wlan.name!r}: {key_error}")
-    if security.psk_cipher is not None and security.psk_cipher not in PSK_CIPHER_SUFFIX:
-        errors.append(f"unsupported WPA cipher code {security.psk_cipher}")
-    if security.pmf_mode is not None and security.pmf_mode not in PMF_IEEE80211W:
-        errors.append(f"unsupported PMF mode code {security.pmf_mode}")
-    # WPA (v1) gets no 802.11r lines, so a leftover enable11r is not checked.
-    if security.fast_roaming and version != 1:
-        if not capabilities.supports_80211r:
-            errors.append("802.11r requested but the 802.11r capability is disabled (hostapd without 11r)")
-        domain = security.ft_mobility_domain or ""
-        if len(domain) != 4 or not _HEX.match(domain):
-            errors.append("802.11r needs a 4-digit hex mobility domain")
-        key = security.ft_key.reveal() if security.ft_key is not None else ""
-        if key and (len(key) not in (32, 64) or not _HEX.match(key)):
-            errors.append("802.11r key from the controller is not 32 or 64 hex digits")
-    return errors
-
-
-def _psk_key_error(key: str) -> str | None:
-    """Why OpenWrt would reject this Wi-Fi key, or None. Never echoes the key.
-
-    OpenWrt takes 8-63 bytes as a passphrase and 64 characters as a raw PSK;
-    anything else fails the interface with INVALID_WPA_PSK (Observed: OpenWrt
-    25.12 ``/usr/share/ucode/wifi/ap.uc`` and ``/lib/netifd/hostapd.sh``).
-    hostapd reads a raw PSK as hex. Its config is one setting per line, so a
-    line break or NUL would cut the key (Inferred); tabs and other bytes pass.
-    """
-    if not key:
-        return None
-    if any(char in "\n\r\0" for char in key):
-        return "Wi-Fi key contains a line break or NUL character"
-    size = len(key.encode("utf-8"))
-    if size == 64:
-        return None if _HEX.match(key) else "a 64-character Wi-Fi key must be hex digits"
-    if not 8 <= size <= 63:
-        return "Wi-Fi key must be 8 to 63 bytes, or 64 hex digits"
-    return None
-
-
-def _psk_encryption(security: WirelessSecurity) -> str:
-    version = security.psk_version
-    if version is None:
-        return "psk2"  # older controllers send no version
-    encryption = PSK_ENCRYPTION[version]
-    if version == PSK_VERSION_WPA3:
-        return encryption  # SAE is AES only; OpenWrt picks CCMP
-    return encryption + PSK_CIPHER_SUFFIX.get(security.psk_cipher or 0, "")
-
-
-def _pmf_lines(section: str, security: WirelessSecurity) -> tuple[str, ...]:
-    # WPA (v1) has no RSN, so no PMF. WPA3 needs PMF: OpenWrt already enables
-    # it for sae-mixed, and the controller hides "Disable" there.
-    if security.psk_version == 1 or security.pmf_mode not in PMF_IEEE80211W:
-        return ()
-    value = PMF_IEEE80211W[security.pmf_mode]
-    if security.psk_version == PSK_VERSION_WPA3 and value == "0":
-        return ()
-    return (_set("wireless", section, "ieee80211w", value),)
-
-
-def _fast_transition_lines(section: str, security: WirelessSecurity) -> tuple[str, ...]:
-    # FT needs RSN (WPA2 or later); the controller hides 802.11r for WPA-PSK.
-    if not security.fast_roaming or security.psk_version == 1:
-        return ()
-    lines = [
-        _set("wireless", section, "ieee80211r", "1"),
-        _set("wireless", section, "mobility_domain", (security.ft_mobility_domain or "").lower()),
-        _set("wireless", section, "ft_over_ds", "0"),
-    ]
-    if security.psk_version != PSK_VERSION_WPA3:
-        # FT-PSK only: each AP derives the keys from the PSK, no key exchange.
-        lines.append(_set("wireless", section, "ft_psk_generate_local", "1"))
-        return tuple(lines)
-    # FT-SAE cannot derive keys locally. OpenWrt (wifi/ap.uc, hostapd.sh) reads
-    # r0kh/r1kh only when ft_psk_generate_local is 0; without them it derives a key from
-    # the mobility domain and the PSK, which only other OpenWrt APs share.
-    lines.append(_set("wireless", section, "ft_psk_generate_local", "0"))
-    if security.ft_key is not None:
-        # Every AP in the site gets the same key from the controller.
-        key = security.ft_key.reveal().lower()
-        lines.append(f"add_list wireless.{section}.r0kh='ff:ff:ff:ff:ff:ff,*,{uci_quote(key)}'")
-        lines.append(
-            f"add_list wireless.{section}.r1kh='00:00:00:00:00:00,00:00:00:00:00:00,{uci_quote(key)}'"
-        )
-    return tuple(lines)
 
 
 def _ssid_vlan_lines(vlan_id: int) -> tuple[str, ...]:
@@ -1229,186 +808,6 @@ def _management_vlan_lines(
     )
 
 
-# wifi-device option marking rate options the agent wrote, so it only removes
-# its own.
-RATE_CONTROL_OPTION = "openomada_rates"
-# Each agent SSID's own Rate Control as "rateCtl,manageRateCtl", so an
-# incremental SET that carries only other SSIDs can still work out the radio's rates.
-RATE_CONTROL_SSID_OPTION = "openomada_rate_ctl"
-
-
-def _stored_rate_control(value: str | None) -> RateControl | None:
-    """The Rate Control stored on an SSID section; None when missing or unreadable."""
-    if not value:
-        return None
-    try:
-        rate_ctl, manage = (int(part) for part in value.split(","))
-    except ValueError:
-        return None
-    control = RateControl.from_codes(rate_ctl, manage)
-    return None if control.unknown_bits else control
-
-
-_RATE_OPTIONS = ("supported_rates", "basic_rate", "beacon_rate")
-
-
-def _band_rates(rate_control: RateControl, band: RadioBand) -> tuple[int, ...]:
-    """Allowed rates on ``band``: 802.11b (CCK) rates exist on 2.4 GHz only."""
-    if band == RadioBand.TWO_G:
-        return rate_control.rates
-    return tuple(rate for rate in rate_control.rates if rate not in CCK_RATES)
-
-
-def _rate_codes(wlan: WirelessNetwork) -> tuple[int, int]:
-    control = wlan.rate_control
-    if control is None or not control.enabled:
-        return (0, 0)
-    return control.to_codes()
-
-
-def _rate_control_errors(wlan: WirelessNetwork) -> list[str]:
-    control = wlan.rate_control
-    if control is None:
-        return []
-    errors = []
-    if control.unknown_bits:
-        errors.append(f"unsupported 802.11 Rate Control bits {control.unknown_bits:#x}")
-    if control.enabled and not _band_rates(control, wlan.band):
-        errors.append(f"802.11 Rate Control on {wlan.band.value} allows no rate")
-    if (
-        control.enabled
-        and control.management_rate is not None
-        and wlan.band != RadioBand.TWO_G
-        and control.management_rate in CCK_RATES
-    ):
-        # hostapd would find no basic rate the radio can use and not start it.
-        errors.append(f"802.11 management rate {control.management_rate} kb/s does not exist on {wlan.band.value}")
-    return errors
-
-
-def _rate_control_lines(
-    band: RadioBand,
-    active_wlans: Sequence[WirelessNetwork],
-    wireless_state: WirelessState,
-    radios: Mapping[RadioBand, str],
-    untouched: Mapping[str, RadioBand] | None = None,
-) -> tuple[str, ...]:
-    """Radio rate options for ``band``: hostapd sets rates per radio, not per SSID.
-
-    ``untouched`` are agent SSIDs an incremental SET does not carry. Their
-    Rate Control comes from the ``openomada_rate_ctl`` option the agent wrote
-    when it built them. A radio with such an SSID that has no stored value
-    (built by an older agent version) keeps its rates until a full sync.
-    """
-    wanted_by_radio: dict[str, set[RateControl | None]] = {}
-    for wlan in active_wlans:
-        if wlan.band == band:
-            control = wlan.rate_control if wlan.rate_control is not None and wlan.rate_control.enabled else None
-            wanted_by_radio.setdefault(_radio_section(wlan.band, wlan.radio_id, radios), set()).add(control)
-    unknown: set[str] = set()
-    for name, ssid_band in (untouched or {}).items():
-        if ssid_band != band:
-            continue
-        options = wireless_state.get(name, {})
-        radio = options.get("device") or _radio_section(band, None, radios)
-        stored = _stored_rate_control(options.get(RATE_CONTROL_SSID_OPTION))
-        if stored is None:
-            unknown.add(radio)
-            continue
-        wanted_by_radio.setdefault(radio, set()).add(stored if stored.enabled else None)
-    sections = set(wanted_by_radio)
-    if not sections and not unknown and (band in radios or not radios):
-        # No SSIDs left on the band: still clear the rates the agent set.
-        sections = {_radio_section(band, None, radios)}
-    lines: list[str] = []
-    for section in sorted(sections):
-        wanted = wanted_by_radio.get(section, set())
-        if section in unknown:
-            owned = wireless_state.get(section, {}).get(RATE_CONTROL_OPTION) == "1"
-            if owned or any(control is not None for control in wanted):
-                # Only warn when the result could differ: the radio has agent
-                # rates, or an SSID in this SET asks for some.
-                log.warning(
-                    "An SSID on %s has no stored 802.11 Rate Control (built by an older agent version); "
-                    "the radio keeps its rates until the next full sync (Force Provision)",
-                    section,
-                )
-            continue
-        control = next(iter(wanted)) if len(wanted) == 1 else None
-        if len(wanted) > 1:
-            log.warning(
-                "SSIDs on %s ask for different 802.11 Rate Control; OpenWrt sets rates per radio, "
-                "so the radio keeps its default rates",
-                section,
-            )
-        owned = wireless_state.get(section, {}).get(RATE_CONTROL_OPTION) == "1"
-        if control is None:
-            if owned:
-                lines.extend(f"delete wireless.{section}.{option}" for option in (*_RATE_OPTIONS, RATE_CONTROL_OPTION))
-            continue
-        rates = _band_rates(control, band)
-        supported = sorted(set(rates) | ({control.management_rate} if control.management_rate else set()))
-        if control.management_rate:
-            basic = sorted({control.management_rate} | (set(rates) if control.require_minimum else set()))
-        else:
-            basic = list(rates) if control.require_minimum else [rates[0]]
-        lines.extend(f"delete wireless.{section}.{option}" for option in _RATE_OPTIONS)
-        lines.extend(f"add_list wireless.{section}.supported_rates='{rate}'" for rate in supported)
-        lines.extend(f"add_list wireless.{section}.basic_rate='{rate}'" for rate in basic)
-        if control.beacon_1mbps and band == RadioBand.TWO_G:
-            # hostapd beacon_rate is in 100 kb/s units (Validated: Jio, mt76).
-            lines.append(_set("wireless", section, "beacon_rate", "10"))
-        elif control.beacon_1mbps and band in (RadioBand.FIVE_G, RadioBand.FIVE_G2):
-            # The same bit reads "Send Beacons at 6 Mbps" on 5 GHz (Observed:
-            # lab). Without beacon_rate, hostapd sends beacons at the lowest
-            # basic rate, which is higher when a minimum rate is set.
-            lines.append(_set("wireless", section, "beacon_rate", "60"))
-        lines.append(_set("wireless", section, RATE_CONTROL_OPTION, "1"))
-    return tuple(lines)
-
-
-# UCI wifi-device ``band`` -> the Omada bands its radios fill, in order. A
-# second 5 GHz radio is the controller's 5 GHz-2.
-_UCI_BAND_SLOTS = {
-    "2g": (RadioBand.TWO_G,),
-    "5g": (RadioBand.FIVE_G, RadioBand.FIVE_G2),
-    "6g": (RadioBand.SIX_G,),
-}
-
-
-def assign_radio_bands(uci_bands: Mapping[str, str]) -> dict[RadioBand, str]:
-    """Omada band -> radio name, from each radio's UCI band (``2g``, ``5g``, ``6g``).
-
-    Board radio order varies (radio0 is 5 GHz on many boards), so the band
-    option decides. Two radios on one band are sorted by name: the first is
-    5 GHz, the second 5 GHz-2. Radios without a known band are left out.
-    """
-    by_band: dict[str, list[str]] = {}
-    for name, uci_band in uci_bands.items():
-        if uci_band in _UCI_BAND_SLOTS:
-            by_band.setdefault(uci_band, []).append(name)
-    radios: dict[RadioBand, str] = {}
-    for uci_band, names in by_band.items():
-        for slot, name in zip(_UCI_BAND_SLOTS[uci_band], sorted(names, key=_natural_key)):
-            radios[slot] = name
-    return radios
-
-
-def radio_sections_by_band(wireless_state: WirelessState) -> dict[RadioBand, str]:
-    """Omada band -> ``wifi-device`` section, from ``uci show wireless``."""
-    return assign_radio_bands(
-        {
-            name: options.get("band", "")
-            for name, options in wireless_state.items()
-            if options.get(".type") == "wifi-device"
-        }
-    )
-
-
-def _natural_key(name: str) -> tuple[object, ...]:
-    return tuple(int(part) if part.isdigit() else part for part in re.split(r"(\d+)", name))
-
-
 def _missing_radio_errors(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
@@ -1423,20 +822,6 @@ def _missing_radio_errors(
     return [f"no wifi-device with the {band.value} band in UCI" for band in dict.fromkeys(bands) if band not in radios]
 
 
-def _radio_section(band: RadioBand, radio_id: int | None, radios: Mapping[RadioBand, str]) -> str:
-    """The ``wifi-device`` for ``band``; radio number only when UCI has no bands."""
-    if band in radios:
-        return radios[band]
-    if radio_id is not None:
-        return f"radio{radio_id}"
-    return {
-        RadioBand.TWO_G: "radio0",
-        RadioBand.FIVE_G: "radio1",
-        RadioBand.FIVE_G2: "radio2",
-        RadioBand.SIX_G: "radio3",
-    }[band]
-
-
 def _wlan_section(wlan: WirelessNetwork) -> str:
     suffix = wlan.index if wlan.index is not None else wlan.ssid_id
     if suffix is None:
@@ -1444,100 +829,3 @@ def _wlan_section(wlan: WirelessNetwork) -> str:
     return _slug(f"openomada_{wlan.band.value}_{suffix}")[:48]
 
 
-# Omada sends ``wirelessBasic_*.chanWidth`` as an enum code, not MHz.
-# Observed: 2 -> 20 MHz (EAP650 radioSetting2g with bandWidth "20MHz"),
-# 3 -> 40 MHz (lab, Controller 6.3.0.111), 5 -> 80 MHz (EAP650 radioSetting5g
-# with bandWidth "80MHz", and lab), 7 -> 160 MHz (lab, channel 36).
-# "Auto" widths (lab, Controller 6.3.0.111): 4 = 20/40 Auto (2.4 GHz),
-# 6 = 20/40/80 Auto (5 GHz). They map to the widest width of the set; hostapd
-# still narrows on 2.4 GHz when overlapping BSSes forbid 40 MHz.
-OMADA_CHANNEL_WIDTH_MHZ: dict[int, int] = {2: 20, 3: 40, 4: 40, 5: 80, 6: 80, 7: 160}
-
-_HTMODE_FAMILY = re.compile(r"^(NOHT|EHT|HE|VHT|HT)", re.IGNORECASE)
-_HTMODE_MHZ = re.compile(r"(\d+)$")
-
-# Omada ``wirelessBasic_*.wirelessMode`` codes (Controller 6.3.0.111 UI enum;
-# 3, 4, 7 and 13 confirmed in the lab). "Auto" is sent as no key at all.
-# Each mode maps to the newest OpenWrt htmode family it allows.
-OMADA_WIRELESS_MODE_FAMILY: dict[int, str] = {
-    3: "NOHT",  # 802.11b/g mixed
-    4: "HT",  # 802.11b/g/n mixed
-    13: "HE",  # 802.11b/g/n/ax mixed
-    17: "EHT",  # 802.11b/g/n/ax/be mixed
-    7: "HT",  # 802.11a/n mixed
-    10: "VHT",  # 802.11a/n/ac mixed
-    16: "HE",  # 802.11a/n/ac/ax mixed
-    18: "EHT",  # 802.11a/n/ac/ax/be mixed
-}
-_FAMILY_RANK = {"NOHT": 0, "HT": 1, "VHT": 2, "HE": 3, "EHT": 4}
-
-
-def _hardware_family(band: RadioBand, hardware: RadioHardware | None) -> str | None:
-    if hardware is None:
-        return None
-    if hardware.he:
-        return "HE"
-    if hardware.vht and band is not RadioBand.TWO_G:
-        return "VHT"
-    return "HT"
-
-
-def _radio_htmode(
-    radio: RadioConfig,
-    current_htmode: str | None = None,
-    hardware: RadioHardware | None = None,
-) -> str | None:
-    """OpenWrt htmode for the radio's Omada wireless mode and channel width.
-
-    Auto mode (no ``wirelessMode``) uses the newest family the hardware
-    supports; an explicit mode is capped at it. Without hardware details the
-    radio's current family is kept, so an 802.11ax radio is not downgraded.
-    """
-    if radio.channel_width is not None:
-        mhz = OMADA_CHANNEL_WIDTH_MHZ.get(radio.channel_width)
-    else:
-        match = _HTMODE_MHZ.search(current_htmode or "")
-        mhz = int(match.group(1)) if match else 20
-    if mhz is None:
-        return None
-    best = _hardware_family(radio.band, hardware)
-    requested = OMADA_WIRELESS_MODE_FAMILY.get(radio.wireless_mode or 0)
-    current = _HTMODE_FAMILY.match(current_htmode or "")
-    if requested is not None:
-        family = requested
-        if best is not None and _FAMILY_RANK[family] > _FAMILY_RANK[best]:
-            family = best
-    elif best is not None:
-        family = best
-    elif current and current.group(1).upper() != "NOHT":
-        family = current.group(1).upper()
-    else:
-        family = "HT" if radio.band is RadioBand.TWO_G else "VHT"
-    if family == "NOHT":
-        return "NOHT"
-    if family == "VHT" and radio.band is RadioBand.TWO_G:
-        family = "HT"
-    if family == "HT" and mhz > 40:
-        if requested is not None or best is not None:
-            mhz = 40  # 802.11n stops at 40 MHz
-        else:
-            family = "VHT"
-    return f"{family}{mhz}"
-
-
-def _set(config: str, section: str, option: str, value: str) -> str:
-    return f"set {config}.{section}.{option}='{uci_quote(value)}'"
-
-
-def uci_quote(value: str) -> str:
-    """Escape ``value`` for use inside single quotes in a ``uci batch`` line.
-
-    libuci reads everything between single quotes literally (uci/file.c,
-    parse_single_quote), so only the quote itself needs escaping: close the
-    quote, add an escaped quote, reopen. A backslash stays as it is.
-    """
-    return value.replace("'", "'\\''")
-
-
-def _slug(value: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_]", "_", value).strip("_").lower()

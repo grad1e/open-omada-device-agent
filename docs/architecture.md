@@ -141,6 +141,24 @@ observation ports. Managed state lives in the lifecycle domain; the injected
 `JsonSessionStateRepository` adapter under `contexts.lifecycle.infrastructure`
 persists it.
 
+### OpenWrt wireless modules
+
+`OpenWrtUciAdapter` and `build_uci_batch` live in
+`adapters/outbound/openwrt/uci.py`. They build one `uci batch` for a SET from
+these modules:
+
+| Module | Holds |
+| --- | --- |
+| `command_runner.py` | `CommandRunner`, `CommandResult`, `SubprocessRunner`, `ReconciliationResult`. Every OpenWrt adapter uses them. |
+| `uci_syntax.py` | `uci_quote`, `set` lines, `parse_uci_show` |
+| `uci_radio.py` | band to `wifi-device` mapping, channels, htmode, radio advanced settings |
+| `uci_security.py` | security mode, PSK, OWE, PMF and 802.11r options |
+| `uci_rates.py` | 802.11 Rate Control |
+| `uci_mac_filter.py` | MAC filter lists |
+| `uci_schedule.py` | WLAN schedule |
+
+They all log as `open_omada.openwrt.uci`.
+
 ## Extension points
 
 ### Add a platform

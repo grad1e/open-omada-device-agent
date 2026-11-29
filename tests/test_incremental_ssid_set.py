@@ -6,7 +6,8 @@ that depend on every SSID (802.11 Rate Control, the per-radio SSID limit)
 must still count the agent SSIDs the SET does not carry.
 """
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
-from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, parse_uci_show
+from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.uci_syntax import parse_uci_show
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.wireless.domain import RadioBand, RateControl
 

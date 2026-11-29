@@ -13,11 +13,13 @@ from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
 )
 from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     OpenWrtUciAdapter,
-    assign_radio_bands,
     build_uci_batch,
-    parse_uci_show,
+)
+from open_omada_device_agent.adapters.outbound.openwrt.uci_radio import (
+    assign_radio_bands,
     radio_sections_by_band,
 )
+from open_omada_device_agent.adapters.outbound.openwrt.uci_syntax import parse_uci_show
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
