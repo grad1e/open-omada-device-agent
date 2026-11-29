@@ -617,9 +617,13 @@ class OpenWrtStartupBootstrap:
             self._append_section_if_needed(lines, "network", lan, "interface")
         if not self._uci_get(f"network.{lan}.device"):
             self._append_set_if_needed(lines, "network", lan, "device", bridge)
-        if not self._uci_get(f"network.{lan}.proto"):
+        proto = self._uci_get(f"network.{lan}.proto")
+        if not proto:
             self._append_set_if_needed(lines, "network", lan, "proto", "static")
-        if not self._uci_get(f"network.{lan}.ipaddr"):
+        # Only a static interface needs an address. On a DHCP (or other) LAN
+        # an ipaddr would be a wrong setting, and writing it reloads the
+        # network the AP is reached through.
+        if proto in ("", "static") and not self._uci_get(f"network.{lan}.ipaddr"):
             self._append_set_if_needed(lines, "network", lan, "ipaddr", self._config.lan_ipaddr)
 
         if not lines:

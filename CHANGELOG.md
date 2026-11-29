@@ -552,6 +552,10 @@ All notable changes to this project are documented in this file.
   through when the default route is on another interface (internet on `wan`,
   controller on `br-lan`). The guard only looked at the route to the
   controller when there was no default route. It now refuses both.
+- The LAN bootstrap no longer writes `OMADA_OPENWRT_LAN_IPADDR` onto a LAN
+  interface that uses DHCP (or any protocol but `static`). Before, an AP with
+  a DHCP LAN got `192.168.1.1/24` written to it and a network and Wi-Fi
+  reload at every agent start that found no `ipaddr`.
 
 ### Documentation
 
