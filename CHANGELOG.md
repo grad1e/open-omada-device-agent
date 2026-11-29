@@ -528,6 +528,9 @@ All notable changes to this project are documented in this file.
   The text after `%` was not checked and went into the uci batch without
   quoting, so it could add its own uci commands. Every IP Settings value is
   now quoted. This only matters with `OMADA_CAP_IP_SETTINGS=true`.
+- An SSID name with a line break or other control character is refused, as
+  the Wi-Fi key already was. An 802.11r mobility domain or key that ends in a
+  line break is refused too; the check let a trailing line break through.
 
 ### Documentation
 

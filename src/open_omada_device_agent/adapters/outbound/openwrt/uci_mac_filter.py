@@ -28,7 +28,7 @@ def _mac_filter_errors(change: MacFilterChange) -> list[str]:
     for rule in change.list_rules:
         if rule.operation not in MAC_FILTER_OPERATIONS:
             errors.append(f"unsupported macFilterList operation {rule.operation}")
-        if rule.mac is not None and not _MAC.match(rule.mac):
+        if rule.mac is not None and not _MAC.fullmatch(rule.mac):
             errors.append("macFilterList has an invalid MAC address")
     for rule in change.assoc_rules:
         if rule.operation not in MAC_FILTER_OPERATIONS:
