@@ -524,6 +524,10 @@ All notable changes to this project are documented in this file.
   offers channels for a 20 MHz width.
 - `led.enable` no longer fails the whole SET_REQUEST when LED control is not
   configured; it is treated as passive.
+- IP Settings: a DNS server with an IPv6 zone id (`fe80::1%...`) is refused.
+  The text after `%` was not checked and went into the uci batch without
+  quoting, so it could add its own uci commands. Every IP Settings value is
+  now quoted. This only matters with `OMADA_CAP_IP_SETTINGS=true`.
 
 ### Documentation
 

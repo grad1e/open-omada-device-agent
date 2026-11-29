@@ -39,6 +39,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpSetting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_syntax import uci_quote
 
 log = logging.getLogger("open_omada.ip_settings")
 
@@ -85,10 +86,14 @@ def validate_lan_setting(setting: LanIpSetting) -> str | None:
     if error:
         return error
     for server in setting.dns:
+        # ip_address() takes any text after "%" as an IPv6 zone id, so a
+        # scoped address is refused: a DNS server must be a plain address.
         try:
             ipaddress.ip_address(server)
         except ValueError:
-            return f"invalid DNS server {server}"
+            return f"invalid DNS server {server!r}"
+        if "%" in server:
+            return f"invalid DNS server {server!r}"
     return None
 
 
@@ -194,17 +199,17 @@ def build_ip_batch(setting: LanIpSetting, options: dict[str, Any], interface: st
     if current == wanted and not stale:
         return []
     lines.append(f"set {section}.proto='static'")
-    lines.append(f"set {section}.ipaddr='{static_cidr(setting)}'")
+    lines.append(f"set {section}.ipaddr='{uci_quote(static_cidr(setting))}'")
     if "netmask" in options:
         lines.append(f"delete {section}.netmask")
     if setting.gateway:
-        lines.append(f"set {section}.gateway='{setting.gateway}'")
+        lines.append(f"set {section}.gateway='{uci_quote(setting.gateway)}'")
     elif "gateway" in options:
         lines.append(f"delete {section}.gateway")
     if "dns" in options:
         lines.append(f"delete {section}.dns")
     for server in setting.dns:
-        lines.append(f"add_list {section}.dns='{server}'")
+        lines.append(f"add_list {section}.dns='{uci_quote(server)}'")
     for option in (FALLBACK_OPTION, FALLBACK_GATEWAY_OPTION):
         if option in options:
             lines.append(f"delete {section}.{option}")
@@ -213,7 +218,7 @@ def build_ip_batch(setting: LanIpSetting, options: dict[str, Any], interface: st
 
 def _set_or_delete(section: str, option: str, value: str | None, options: dict[str, Any]) -> list[str]:
     if value:
-        return [f"set {section}.{option}='{value}'"] if options.get(option) != value else []
+        return [f"set {section}.{option}='{uci_quote(value)}'"] if options.get(option) != value else []
     return [f"delete {section}.{option}"] if option in options else []
 
 
