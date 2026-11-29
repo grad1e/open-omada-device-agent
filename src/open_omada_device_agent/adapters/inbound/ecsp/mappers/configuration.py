@@ -545,9 +545,18 @@ def _parse_radio_advanced(body: Mapping[str, Any]) -> tuple[RadioAdvancedConfig,
                 uapsd=_optional_bool(qos.get("uapsdEnable")),
                 ofdma=_optional_bool(advanced.get("ofdma")),
                 dtim_period=_optional_int(advanced.get("dtimPeriod")),
+                beacon_interval=_beacon_interval(advanced),
             )
         )
     return tuple(configs)
+
+
+def _beacon_interval(advanced: Mapping[str, Any]) -> ClientLimit | None:
+    """Custom beacon interval: ``beaconIntvMode`` 1 is Custom, 0 is Auto."""
+    mode = _optional_int(advanced.get("beaconIntvMode"))
+    if mode is None:
+        return None
+    return ClientLimit(enabled=mode == 1, value=_optional_int(advanced.get("beaconInterval")))
 
 
 def _client_limit(data: Mapping[str, Any], value_key: str) -> ClientLimit | None:

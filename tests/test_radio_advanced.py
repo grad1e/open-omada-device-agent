@@ -240,3 +240,63 @@ def test_invalid_dtim_keeps_the_value_already_on_the_radio():
 
     assert not any("openomada_dtim" in line for line in batch)
     assert f"set wireless.{section}.dtim_period='2'" in batch
+
+
+OWNED_STATE = """wireless.radio0=wifi-device
+wireless.radio0.band='2g'
+wireless.radio0.beacon_int='200'
+wireless.radio0.openomada_beacon_int='1'
+wireless.radio1=wifi-device
+wireless.radio1.band='5g'
+wireless.radio1.beacon_int='150'
+"""
+
+
+def test_mapper_reads_the_custom_beacon_interval():
+    update = parse_config_body(
+        {
+            "wirelessAdv_2G": {"radioId": 0, "beaconIntvMode": 1, "beaconInterval": 200},
+            "wirelessAdv_5G": {"radioId": 1, "beaconIntvMode": 0, "beaconInterval": 300},
+        }
+    )
+
+    by_band = {advanced.band: advanced for advanced in update.radio_advanced}
+    assert by_band[RadioBand.TWO_G].beacon_interval == ClientLimit(enabled=True, value=200)
+    assert by_band[RadioBand.FIVE_G].beacon_interval == ClientLimit(enabled=False, value=300)
+
+
+def test_custom_beacon_interval_is_set_on_the_radio():
+    update = parse_config_body(
+        {"wirelessAdv_2G": {"radioId": 0, "beaconIntvMode": 1, "beaconInterval": 200}}
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert "set wireless.radio0.beacon_int='200'" in batch
+    assert "set wireless.radio0.openomada_beacon_int='1'" in batch
+
+
+def test_auto_beacon_interval_removes_only_what_the_agent_set():
+    update = parse_config_body(
+        {
+            "wirelessAdv_2G": {"radioId": 0, "beaconIntvMode": 0, "beaconInterval": 300},
+            "wirelessAdv_5G": {"radioId": 1, "beaconIntvMode": 0, "beaconInterval": 300},
+        }
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(OWNED_STATE))
+
+    assert "delete wireless.radio0.beacon_int" in batch
+    assert "delete wireless.radio0.openomada_beacon_int" in batch
+    # The 5 GHz beacon interval was not set by the agent: leave it alone.
+    assert not any("radio1" in line for line in batch)
+
+
+def test_beacon_interval_outside_the_controller_range_is_ignored():
+    update = parse_config_body(
+        {"wirelessAdv_2G": {"radioId": 0, "beaconIntvMode": 1, "beaconInterval": 10}}
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert not any("beacon_int" in line for line in batch)

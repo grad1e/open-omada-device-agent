@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 
 from ....application.contracts import PlatformCapabilities
-from ....contexts.wireless.domain import RadioAdvancedConfig, RadioBand, RadioConfig, RadioHardware
+from ....contexts.wireless.domain import ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RadioHardware
 from .uci_syntax import WirelessState, _set
 
 log = logging.getLogger("open_omada.openwrt.uci")
@@ -19,6 +19,9 @@ UAPSD_RADIO_OPTION = "openomada_uapsd"
 # Same for the DTIM period (``dtim_period`` is a wifi-iface option in OpenWrt).
 DTIM_RADIO_OPTION = "openomada_dtim"
 DTIM_RANGE = range(1, 256)
+# A marker option records that the agent wrote ``beacon_int``, so Auto removes
+# only what the agent set.
+BEACON_RANGE = range(40, 501)
 
 
 def valid_dtim(value: int | None) -> bool:
@@ -55,6 +58,7 @@ def _radio_advanced_lines(
         for iface in _managed_ifaces(wireless_state, section):
             if iface not in skip:
                 lines.append(_set("wireless", iface, "uapsd", value))
+    lines.extend(_owned_option_lines(section, current, "beacon_int", advanced.beacon_interval, BEACON_RANGE))
     if advanced.dtim_period is not None:
         if valid_dtim(advanced.dtim_period):
             value = str(advanced.dtim_period)
@@ -69,6 +73,27 @@ def _radio_advanced_lines(
                 section,
             )
     return tuple(lines)
+
+
+def _owned_option_lines(
+    section: str,
+    current: Mapping[str, str],
+    option: str,
+    limit: ClientLimit | None,
+    valid: range,
+) -> list[str]:
+    """Set a radio option while the controller enables it, remove it afterwards."""
+    if limit is None:
+        return []
+    marker = f"openomada_{option}"
+    if limit.enabled:
+        if limit.value not in valid:
+            log.warning("Ignoring %s %s for %s: outside %s-%s", option, limit.value, section, valid[0], valid[-1])
+            return []
+        return [_set("wireless", section, option, str(limit.value)), _set("wireless", section, marker, "1")]
+    if marker not in current:
+        return []
+    return [f"delete wireless.{section}.{marker}", f"delete wireless.{section}.{option}"]
 
 
 def _radio_dtim(wireless_state: WirelessState) -> dict[str, str]:

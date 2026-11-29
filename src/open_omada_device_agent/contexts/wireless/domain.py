@@ -92,6 +92,8 @@ class RadioAdvancedConfig:
     ofdma: bool | None = None
     # DTIM Period, 1 to 255 beacons (SET ``wirelessAdv_*``, ``dtimPeriod``).
     dtim_period: int | None = None
+    # Beacon interval in ms (``beaconInterval``): enabled when the mode is Custom.
+    beacon_interval: ClientLimit | None = None
 
 @dataclass(frozen=True)
 class WirelessSecurity:

@@ -550,7 +550,13 @@ Status: 🟡
   - Validated: lab, DTIM 4 reaches `wireless.openomada_2g_1.dtim_period` and `/var/run/hostapd-phy0.conf`, and the radios stay up.
   - Observed: lab. The reconnect sync after an agent restart carried no `wirelessAdv_*`, so nothing was applied until the next SET with it. A full sync with a config change did carry it.
   - The controller lists Management Frame Control as Incompatible for this AP, yet it still sent the SET.
-- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, beacon interval, RTS, fragmentation, probe response, rates) are accepted without local changes.
+- Beacon Interval (`beaconIntvMode` 1 = Custom, 0 = Auto; `beaconInterval` 40 to 500 ms) sets `beacon_int` on the radio in Custom mode, with the marker `openomada_beacon_int`. Auto removes the option only when the marker is there. A value outside 40 to 500 is ignored.
+  - Observed: lab, 6.3.0.112. Custom 200 arrived as mode 1 with `beaconInterval` 200. Auto arrived as mode 0 with 300.
+  - Validated: lab, Custom 250 reaches `beacon_int=250` in `/var/run/hostapd-phy0.conf`, and Auto removes it again. The radio restarts for about 10 seconds when the value changes.
+- RTS Threshold (`rtsThreshold`, 1 to 2347, where 2347 means off) is not applied.
+  - Observed: lab. The MediaTek driver refuses it. netifd logs `command failed: Not supported (-95)` and the driver value stays off (`-1`) with `rts` set to 1400.
+- Fragmentation (`fragThreshold`) is not applied. The controller UI has no field for it and always sends 2346 (Observed: lab).
+- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, airtime fairness, probe response, rates) are accepted without local changes.
 
 ### Network Check
 
