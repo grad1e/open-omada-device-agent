@@ -204,6 +204,8 @@ All notable changes to this project are documented in this file.
   `OMADA_HOSTAPD_UBUS_IFACE` and then worked only for clients on that one
   interface. A client that has already left is treated as done. The setting
   still works as an override.
+  The agent now also reports the `clientAct` component, without which the
+  controller sent no client actions at all.
 - `OMADA_MAX_SSIDS` now counts SSIDs per radio, as it is reported to the
   controller (`supportSsidNum`) and as `iw` limits them. It used to count
   all bands together, so 2 SSIDs on each of two bands already filled the
