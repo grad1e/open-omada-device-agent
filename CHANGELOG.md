@@ -229,6 +229,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A SET_REQUEST or portal auth event that the agent cannot handle no longer
+  stops the agent. A value of the wrong JSON type (a list where a number is
+  expected) or an unexpected fault while applying raised an error that only
+  the top level caught, so the agent exited and met the same SET again after
+  the restart. The SET is now answered as failed and the session stays up. A
+  fault while building an inform skips that one inform.
 - A line in the DHCP lease file that is not an IPv4 lease no longer stops the
   agent. dnsmasq also writes a `duid` line and DHCPv6 leases there, and the
   agent read them on every inform and exited on the first one it could not

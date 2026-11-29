@@ -132,6 +132,11 @@ def _send_set_response(
     except ValueError as exc:
         errcode = CONFIG_ERROR
         log.warning("Could not parse AP config domains in SET_REQUEST: %s", exc)
+    except Exception:  # noqa: BLE001 - one bad SET must not end the agent
+        # A value of the wrong JSON type (TypeError and the like) or a fault
+        # while applying. Report the SET as failed and keep the session.
+        errcode = CONFIG_ERROR
+        log.exception("Unexpected error while handling SET_REQUEST")
     response_body = _set_response_body(
         request, current_config_version=current_config_version, errcode=errcode
     )
@@ -167,10 +172,16 @@ def _send_inform(
     dump_json: bool,
     services: ManagedSessionServices,
 ) -> None:
+    try:
+        body = _project_inform_body(services=services, need_reply=need_reply, started_at=started_at)
+    except Exception:  # noqa: BLE001 - a telemetry fault must not end the agent
+        # Skip this inform; the next one is tried at the usual interval.
+        log.exception("Could not build INFORM_REQUEST; skipping this one")
+        return
     inform = build_message(
         mac=services.settings.mac,
         msg_type=MessageType.INFORM_REQUEST,
-        body=_project_inform_body(services=services, need_reply=need_reply, started_at=started_at),
+        body=body,
         version=services.settings.ecsp_version,
         ver_cap=services.settings.ecsp_ver_cap,
         seq=seq,
@@ -313,6 +324,9 @@ def _handle_portal_auth_request(
     except ValueError as exc:
         errcode = CONFIG_ERROR
         log.warning("Could not parse AP EVENT_PORTAL_AUTH body: %s", exc)
+    except Exception:  # noqa: BLE001 - one bad event must not end the agent
+        errcode = CONFIG_ERROR
+        log.exception("Unexpected error while handling EVENT_PORTAL_AUTH")
 
     if request_seq is None:
         log.info(
