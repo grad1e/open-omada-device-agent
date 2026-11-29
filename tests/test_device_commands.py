@@ -11,7 +11,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.device_commands import (
     build_client_block_nftables_rules,
     build_client_rate_limit_nftables_rules,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 

@@ -6,10 +6,10 @@ from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import 
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
 import open_omada_device_agent.adapters.outbound.openwrt.uci as openwrt
 from open_omada_device_agent.adapters.outbound.openwrt.uci import (
-    CommandResult,
     OpenWrtUciAdapter,
     build_uci_batch,
 )
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 

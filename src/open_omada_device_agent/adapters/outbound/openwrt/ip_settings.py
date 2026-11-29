@@ -38,7 +38,7 @@ from typing import Any
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpSetting
-from .uci import CommandRunner, ReconciliationResult, SubprocessRunner
+from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 
 log = logging.getLogger("open_omada.ip_settings")
 

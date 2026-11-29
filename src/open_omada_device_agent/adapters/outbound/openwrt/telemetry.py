@@ -11,7 +11,8 @@ from ....contexts.clients.domain import ClientRadioBand, WirelessClientState
 from ....contexts.wireless.domain import RadioBand
 from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
-from .uci import CommandRunner, SubprocessRunner, assign_radio_bands
+from .uci import assign_radio_bands
+from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
 

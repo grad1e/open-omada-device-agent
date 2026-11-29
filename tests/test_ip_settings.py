@@ -16,7 +16,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.ip_settings import (
     parse_interface_show,
     validate_lan_setting,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.networking.domain import LanIpSetting
 

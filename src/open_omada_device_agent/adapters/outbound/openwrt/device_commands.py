@@ -15,7 +15,7 @@ from ....contexts.clients.domain import ClientOperationCode, ClientRateConfig
 from ....shared.domain import MacAddress
 from .client_block import BLOCK, LOCK, HostapdClientBlocklist, is_unicast_mac
 from .nftables import replace_table_script
-from .uci import CommandRunner, SubprocessRunner
+from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 
 log = logging.getLogger("open_omada.openwrt.device_commands")

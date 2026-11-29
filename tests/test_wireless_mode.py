@@ -14,7 +14,7 @@ from open_omada_device_agent.contexts.wireless.domain import (
     RadioConfig,
     RadioHardware,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 
 AX_2G = RadioHardware(band=RadioBand.TWO_G, ht40=True, he=True, streams=4)
 AX_5G = RadioHardware(band=RadioBand.FIVE_G, ht40=True, vht=True, vht160=True, he=True, he160=True, streams=4)

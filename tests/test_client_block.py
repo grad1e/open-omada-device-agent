@@ -15,7 +15,7 @@ from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import 
 from open_omada_device_agent.adapters.outbound.openwrt.device_commands import (
     OpenWrtClientControlAdapter,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 MAC = "02:aa:bb:cc:dd:01"

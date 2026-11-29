@@ -10,7 +10,8 @@ from typing import Any
 from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.portal.domain import PortalFreePolicy
-from .uci import CommandRunner, active_wlans
+from .uci import active_wlans
+from .command_runner import CommandRunner
 from ....application.contracts import PlatformCapabilities
 from .opennds import OpenNdsPortalAdapter, opennds_portal_policy_from_omada_config
 from .portal_enforcement import NftablesPortalAdapter, PortalPolicy

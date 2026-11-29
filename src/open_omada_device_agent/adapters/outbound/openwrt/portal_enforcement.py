@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from ....contexts.portal.domain import PortalClientState
 from ....shared.domain import MacAddress
 from .nftables import replace_table_script
-from .uci import CommandRunner, SubprocessRunner
+from .command_runner import CommandRunner, SubprocessRunner
 from ....portal import PortalSession
 
 NFT_TABLE = "openomada_portal"

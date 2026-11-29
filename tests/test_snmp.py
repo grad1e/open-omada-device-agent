@@ -9,7 +9,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.snmp import (
     build_snmp_batch,
     parse_snmpd_show,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.capabilities import ap_components_v2
 
