@@ -479,7 +479,7 @@ Status: 🟡
 - Each SSID item is logged with its index, name, `operation` and field names, never the values.
 - On an incremental add, the per-radio SSID limit also counts the agent SSIDs the SET does not carry (an OWE SSID takes two slots).
 - Observed (lab, 6.3.0.112): the controller lets you add more SSIDs than the AP's `supportSsidNum`. It counted an OWE SSID, a plain SSID and a third plain SSID as 4 and allowed them, but the AP needs 5 slots.
-- An add or edit that does not fit is refused: the SET gets a failed response that names the SSID, band, limit and slots used, and nothing on the AP changes (Inferred: tests only; not yet checked in the lab).
+- An add or edit that does not fit is refused: the SET gets a failed response that names the SSID, band, limit and slots used, and nothing on the AP changes (Observed, lab 6.3.0.112: the agent logged `does not fit`, the AP kept its 4 slots, and the controller log showed a failed set request).
   - The count includes the agent SSIDs the SET does not carry, and an OWE SSID takes two slots.
   - An edit to an existing SSID that now needs more slots (for example turning on OWE) is refused the same way.
 - A full sync that lists more SSIDs than fit is refused too, except on a band where the AP has no agent SSID yet. There the SSIDs that fit are applied and the rest are left out with a warning, because refusing would leave that band with no working SSID.
