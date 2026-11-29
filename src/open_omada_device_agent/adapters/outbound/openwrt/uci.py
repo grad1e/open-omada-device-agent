@@ -84,7 +84,9 @@ class OpenWrtUciAdapter:
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
-        capacity_warning = _capacity_warning(update, capabilities)
+        # An incremental SET that does not fit is refused with nothing applied,
+        # so "applied N" would be wrong there.
+        capacity_warning = _capacity_warning(update, capabilities) if update.wlan_lists_complete else ""
         if capacity_warning:
             log.warning(capacity_warning)
         errors = validate_update(
@@ -144,7 +146,17 @@ class OpenWrtUciAdapter:
                 "(usteer) moves clients",
                 "/v" if capabilities.supports_80211v else "",
             )
-        wireless_state = self._wireless_state(update)
+        read_state = self._wireless_state(update)
+        wireless_state = read_state or {}
+        if update.wlans and not update.wlan_lists_complete and read_state is None:
+            # Without the state the count sees 0 used slots, so an add on a
+            # full radio would be written and answered as success.
+            return ReconciliationResult(
+                applied=False,
+                changed=False,
+                error="cannot read the wireless config (uci show wireless failed); "
+                "refusing an SSID change that cannot be checked against the SSID limit",
+            )
         limit_errors = _ssid_limit_errors(update, capabilities, wireless_state)
         if limit_errors and not update.wlan_lists_complete:
             return ReconciliationResult(applied=False, changed=False, error="; ".join(limit_errors))
@@ -306,7 +318,7 @@ class OpenWrtUciAdapter:
         except OSError as exc:
             log.warning("Could not save wireless state to %s: %s", self._state_file, exc)
 
-    def _wireless_state(self, update: ApplyDeviceConfigurationCommand) -> WirelessState:
+    def _wireless_state(self, update: ApplyDeviceConfigurationCommand) -> WirelessState | None:
         """Read ``wireless`` sections when radios or SSIDs are involved."""
         if not (update.radios or update.radio_advanced or update.wlans or update.wlans_off or update.wlan_bands or update.mac_filter or update.schedule):
             return {}
@@ -316,7 +328,7 @@ class OpenWrtUciAdapter:
                 log.warning("uci show wireless failed; SSIDs this SET does not rebuild keep their old MAC filter")
             if update.wlan_bands:
                 log.warning("uci show wireless failed; 802.11 Rate Control the agent set before is not removed")
-            return {}
+            return None
         return parse_uci_show(result.stdout)
 
     def _current_htmodes(
@@ -438,6 +450,8 @@ def build_uci_batch(
     omitted_wlans = tuple(wlan for wlan in update.wlans if not any(wlan is kept for kept in active_wlans))
     # An incremental SSID edit that no longer fits keeps the SSID as it was
     # rather than deleting a working SSID the controller still lists.
+    # reconcile() refuses such a SET before it gets here, so this guard only
+    # protects callers that build a batch directly.
     stale_wlans = tuple(
         wlan for wlan in omitted_wlans if not update.wlan_lists_complete and _wlan_section(wlan) in wireless_state
     )
@@ -704,6 +718,11 @@ def _ssid_limit_errors(
         taken = used.get(wlan.band, 0)
         if wlan.band not in full and taken + needed <= limit:
             used[wlan.band] = taken + needed
+            continue
+        if wlan.band in full:
+            errors.append(
+                f"SSID {wlan.name!r} is left out: an earlier SSID on {wlan.band.value} did not fit"
+            )
             continue
         full.add(wlan.band)
         errors.append(
