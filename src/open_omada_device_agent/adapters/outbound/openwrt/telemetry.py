@@ -401,11 +401,15 @@ def _augment_with_hostapd_ssid_stats(
         for key, value in stats.items():
             if key != "ssid":
                 total[key] = int(total.get(key, 0)) + int(value)
+    stations: dict[str, int] = {}
     for (band, _ssid), stats in totals.items():
         suffix = INFORM_SUFFIX_BY_BAND[band]
         _upsert_ssid_stats(payload, suffix, stats)
         _merge_radio_traffic(payload, suffix, stats)
-        _merge_radio_station_count(payload, suffix, int(stats["clntNum"]))
+        stations[suffix] = stations.get(suffix, 0) + int(stats["clntNum"])
+    # A radio's client count is the sum over its SSIDs, not the busiest SSID.
+    for suffix, count in stations.items():
+        _merge_radio_station_count(payload, suffix, count)
     return payload
 
 
