@@ -537,6 +537,10 @@ All notable changes to this project are documented in this file.
   link to it.
 - AGENTS.md: each parallel agent session works in its own git worktree and
   never switches the branch of another checkout.
+- `scripts/check.sh` runs `ruff`, `pytest` and `bash -n` on the scripts in
+  one go, and exits non-zero on any failure. CI, AGENTS.md and
+  CONTRIBUTING.md use it. A Claude Code Stop hook runs it when `src/` or
+  `tests/` has uncommitted changes.
 
 ## 0.1.0-alpha.1 - 2026-08-22
 

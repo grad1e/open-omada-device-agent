@@ -13,11 +13,16 @@ beyond `python-dotenv` and `psutil`.
 ## Commands
 
 ```bash
+scripts/check.sh          # run before every commit: ruff, pytest, bash -n
 python -m pip install -e '.[dev]'
-pytest -q                 # all tests; must pass before every commit
-ruff check .              # lint (same as CI); must pass before every commit
-bash -n scripts/deploy-openwrt.sh   # after editing the deploy script
+pytest -q                 # tests only
+ruff check .              # lint only
 ```
+
+`scripts/check.sh` is what CI runs. It uses `.venv` if there is one (in a
+worktree, the main checkout's `.venv`) and exits non-zero on any failure.
+In Claude Code, a Stop hook runs it when `src/` or `tests/` has uncommitted
+changes.
 
 Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
 (see [docs/install-openwrt.md](docs/install-openwrt.md)). Agent log on the AP:
@@ -82,7 +87,7 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
   (`adryanalencar/open-omada-device-agent`). In a clone where `origin` is
   upstream, block it: `git remote set-url --push origin no-push`.
 - One logical change per commit, with its tests in the same commit. Each
-  commit must pass `pytest` and `ruff`.
+  commit must pass `scripts/check.sh`.
 - [Conventional Commits](https://www.conventionalcommits.org/):
   `feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, imperative mood.
 - Add a `CHANGELOG.md` entry under **Unreleased** for every user-visible
