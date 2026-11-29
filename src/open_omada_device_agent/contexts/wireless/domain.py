@@ -148,8 +148,8 @@ class CaptivePortalIntent:
 # management (basic) rate.
 # Bits 3-5 are 6, 9 and 11 Mbps (Validated: lab, 6.3.0.112): with "Disable CCK
 # Rates" and a 6 Mbps minimum the controller sends bits 3, 4 and 6-11, and the
-# 5 GHz management slider at 6 Mbps sends bit 3. The slider steps run in the
-# same order.
+# 5 GHz management slider at 6 Mbps sends bit 3. The controller's slider tooltips list the rates in
+# the same order (Observed).
 RATE_CONTROL_RATES = (1000, 2000, 5500, 6000, 9000, 11000, 12000, 18000, 24000, 36000, 48000, 54000)
 RATE_CONTROL_ENABLE = 1 << 16
 RATE_CONTROL_REQUIRE = 1 << 17
