@@ -33,7 +33,8 @@ All notable changes to this project are documented in this file.
   controller ties it to mDNS support, which the agent lacks. PMF settings
   are still applied.
 - 802.11 Rate Control from the SSID editor: the minimum rate, management
-  rate, "require clients" and 1 Mbps beacons are applied as the radio's
+  rate, "require clients" and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps
+  on 5 GHz) are applied as the radio's
   `supported_rates`, `basic_rate` and `beacon_rate`. OpenWrt sets rates per
   radio, so SSIDs on one radio that disagree leave it on its defaults.
 - WLAN schedules (Profiles > Time Range on an SSID): the agent turns the
@@ -211,7 +212,9 @@ All notable changes to this project are documented in this file.
 - 802.11 Rate Control read rate bits 3–5 in the wrong order (11, 6, 9 Mbps
   instead of 6, 9, 11 Mbps). "Disable CCK Rates" left 11 Mbps on and dropped
   9 Mbps, and the default 5 GHz management rate (6 Mbps) was refused as
-  11 Mbps. The bits now follow the controller's speed order.
+  11 Mbps. The bits now follow the controller's speed order. A radio set
+  by an older agent keeps its old rates until the next config change, so
+  run Devices > AP > Force Provision once after upgrading.
 - "Send Beacons at 6 Mbps" on 5 GHz now sets `beacon_rate` to 6 Mbps. Before,
   it was ignored.
 - After the incremental SSID fix, adding, editing or deleting one WLAN set
