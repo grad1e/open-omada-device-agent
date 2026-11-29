@@ -237,6 +237,11 @@ OPENNDS_INTERFACE = os.getenv("OMADA_OPENNDS_INTERFACE", "").strip()
 # UCI network that portal SSIDs join (e.g. "guest"). Empty keeps them on "lan".
 PORTAL_NETWORK = os.getenv("OMADA_PORTAL_NETWORK", "").strip()
 OPENNDS_GATEWAY_NAME = os.getenv("OMADA_OPENNDS_GATEWAY_NAME", "").strip()
+# Build a routed guest network for portal SSIDs at startup (bridge, subnet,
+# DHCP, firewall zone with NAT to the LAN zone). Off by default because it
+# changes the firewall; the setup wizard turns it on.
+OPENWRT_BOOTSTRAP_GUEST = _bool("OMADA_OPENWRT_BOOTSTRAP_GUEST", False)
+OPENWRT_GUEST_IPADDR = os.getenv("OMADA_OPENWRT_GUEST_IPADDR", "10.77.0.1/24").strip()
 OPENWRT_ENABLE_WAN_MANAGEMENT = _bool("OMADA_OPENWRT_ENABLE_WAN_MANAGEMENT", False)
 OPENWRT_WAN_ZONE = os.getenv("OMADA_OPENWRT_WAN_ZONE", "wan").strip()
 # ISO 3166-1 alpha-2 country applied to every wifi-device (e.g. IN, US, DE).

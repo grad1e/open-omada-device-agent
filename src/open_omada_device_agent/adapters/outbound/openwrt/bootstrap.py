@@ -1,6 +1,7 @@
 """OpenWrt startup bootstrap for AP runtime prerequisites."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import time
@@ -29,6 +30,11 @@ class OpenWrtBootstrapConfig:
     wan_zone: str = "wan"
     wifi_country: str = ""
     opennds_interface: str = ""
+    # Build a routed guest network for portal SSIDs (OMADA_OPENWRT_BOOTSTRAP_GUEST).
+    ensure_guest: bool = False
+    guest_interface: str = "guest"
+    guest_bridge: str = "br-guest"
+    guest_ipaddr: str = "10.77.0.1/24"
 
 
 @dataclass(frozen=True)
@@ -39,6 +45,21 @@ class OpenWrtBootstrapResult:
     command_count: int = 0
     wireless_changed: bool = False
 
+
+# Section names the agent owns in network, dhcp and firewall for the guest
+# network. Existing sections with the same role are reused instead.
+GUEST_DEVICE_SECTION = "openomada_guest_dev"
+GUEST_ZONE_SECTION = "openomada_guest"
+GUEST_FORWARD_SECTION = "openomada_guest_fwd"
+GUEST_NAT_SECTION = "openomada_guest_nat"
+GUEST_RULE_SECTIONS = (
+    ("openomada_guest_dhcp", "Allow-Guest-DHCP", "udp", "67-68"),
+    ("openomada_guest_dns", "Allow-Guest-DNS", "tcp udp", "53"),
+)
+GUEST_PORTAL_RULE_SECTION = "openomada_guest_portal"
+# How long netifd gets to bring the new bridge up before the agent checks
+# that the uplink is still there.
+GUEST_SETTLE_SECONDS = 3.0
 
 # How long to wait for the kernel to apply a new Wi-Fi country after
 # `wifi reload`; capabilities read earlier still show the old channel list.
@@ -85,6 +106,12 @@ class OpenWrtStartupBootstrap:
             command_count += result.command_count
             warnings.extend(result.warnings)
 
+        if self._config.ensure_guest:
+            result = self._ensure_guest_network()
+            changed = changed or result.changed
+            command_count += result.command_count
+            warnings.extend(result.warnings)
+
         wifi = self._ensure_wifi_country()
         changed = changed or wifi.changed
         command_count += wifi.command_count
@@ -107,6 +134,236 @@ class OpenWrtStartupBootstrap:
             command_count=command_count,
             wireless_changed=wifi.changed,
         )
+
+    def _ensure_guest_network(self) -> OpenWrtBootstrapResult:
+        """Create the routed guest network that portal SSIDs join.
+
+        It is a bridge with its own subnet, DHCP and a firewall zone that only
+        lets clients reach DHCP, DNS and the openNDS port on the AP, and
+        forwards (with NAT) to the LAN zone. The LAN zone itself is not
+        changed. If the uplink is gone afterwards, the new sections are
+        removed again.
+        """
+        cfg = self._config
+        name = cfg.guest_interface
+        bridge = cfg.guest_bridge
+        try:
+            address = ipaddress.ip_interface(cfg.guest_ipaddr)
+        except ValueError:
+            return _warning(
+                f"Guest network not created: {cfg.guest_ipaddr!r} is not an IPv4 "
+                "address with a prefix (OMADA_OPENWRT_GUEST_IPADDR, e.g. 10.77.0.1/24)."
+            )
+        if address.version != 4 or address.network.prefixlen > 30:
+            return _warning(
+                f"Guest network not created: {cfg.guest_ipaddr} needs an IPv4 "
+                "prefix of /30 or shorter."
+            )
+        uplink = uplink_device(self._runner, self._controller_host())
+        if uplink is None:
+            return _warning(
+                "Guest network not created: the AP has no default route and no "
+                "route to the controller yet, so its uplink is unknown. The agent "
+                "tries again at the next start."
+            )
+        if bridge in (uplink, cfg.lan_bridge) or name == cfg.lan_interface:
+            return _warning(
+                f"Guest network not created: {name} on {bridge} would be the LAN or "
+                "the AP's uplink. Leave OMADA_PORTAL_NETWORK and "
+                "OMADA_OPENNDS_INTERFACE empty, or point them at a separate network."
+            )
+        clash = self._address_clash(address.network, bridge)
+        if clash:
+            return _warning(
+                f"Guest network not created: {address.network} overlaps {clash}. "
+                "Set OMADA_OPENWRT_GUEST_IPADDR to a free subnet."
+            )
+        if self._uci_get(f"network.{name}") == "interface":
+            device = self._uci_get(f"network.{name}.device")
+            if device != bridge:
+                return _warning(
+                    f"Guest network not created: network {name!r} already exists "
+                    f"on {device or 'no device'}, not {bridge}. Set "
+                    "OMADA_PORTAL_NETWORK and OMADA_OPENNDS_INTERFACE to a network "
+                    "you manage, or remove it."
+                )
+        lan_zone = self._zone_for_network(cfg.lan_interface)
+        if lan_zone is None:
+            return _warning(
+                "Guest network not created: no firewall zone holds the "
+                f"{cfg.lan_interface!r} network, so guest traffic has nowhere to go."
+            )
+
+        created: list[tuple[str, str]] = []
+        network: list[str] = []
+        device = self._find_section_by_option("network", "name", bridge)
+        if device is None:
+            device = GUEST_DEVICE_SECTION
+            self._append_owned_section(network, created, "network", device, "device")
+        self._append_set_if_needed(network, "network", device, "type", "bridge")
+        self._append_set_if_needed(network, "network", device, "name", bridge)
+        self._append_set_if_needed(network, "network", device, "bridge_empty", "1")
+        self._append_owned_section(network, created, "network", name, "interface")
+        self._append_set_if_needed(network, "network", name, "proto", "static")
+        self._append_set_if_needed(network, "network", name, "device", bridge)
+        self._append_set_if_needed(network, "network", name, "ipaddr", str(address))
+
+        dhcp: list[str] = []
+        self._append_owned_section(dhcp, created, "dhcp", name, "dhcp")
+        self._append_set_if_needed(dhcp, "dhcp", name, "interface", name)
+        self._append_set_if_needed(dhcp, "dhcp", name, "start", "100")
+        self._append_set_if_needed(dhcp, "dhcp", name, "limit", "100")
+
+        firewall: list[str] = []
+        zone = self._find_section_by_option("firewall", "name", name)
+        if zone is None:
+            zone = GUEST_ZONE_SECTION
+            self._append_owned_section(firewall, created, "firewall", zone, "zone")
+        for option, value in (
+            ("name", name),
+            ("network", name),
+            ("input", "REJECT"),
+            ("output", "ACCEPT"),
+            ("forward", "REJECT"),
+        ):
+            self._append_set_if_needed(firewall, "firewall", zone, option, value)
+        forward = GUEST_FORWARD_SECTION
+        self._append_owned_section(firewall, created, "firewall", forward, "forwarding")
+        self._append_set_if_needed(firewall, "firewall", forward, "src", name)
+        self._append_set_if_needed(firewall, "firewall", forward, "dest", lan_zone)
+        # A NAT section, not masq on the LAN zone: the LAN zone stays as it is.
+        nat = GUEST_NAT_SECTION
+        self._append_owned_section(firewall, created, "firewall", nat, "nat")
+        for option, value in (
+            ("name", "Guest-NAT"),
+            ("src", lan_zone),
+            ("src_ip", str(address.network)),
+            ("target", "MASQUERADE"),
+        ):
+            self._append_set_if_needed(firewall, "firewall", nat, option, value)
+        rules = (
+            *GUEST_RULE_SECTIONS,
+            (GUEST_PORTAL_RULE_SECTION, "Allow-Guest-Portal", "tcp",
+             str(cfg.opennds_gateway_port)),
+        )
+        for section, label, proto, port in rules:
+            self._append_owned_section(firewall, created, "firewall", section, "rule")
+            for option, value in (
+                ("name", label),
+                ("src", name),
+                ("proto", proto),
+                ("dest_port", port),
+                ("target", "ACCEPT"),
+            ):
+                self._append_set_if_needed(firewall, "firewall", section, option, value)
+
+        warnings: list[str] = []
+        command_count = 0
+        changed = False
+        for config, lines, reload in (
+            ("network", network, ("/etc/init.d/network", "reload")),
+            ("dhcp", dhcp, ("/etc/init.d/dnsmasq", "reload")),
+            ("firewall", firewall, ("/etc/init.d/firewall", "reload")),
+        ):
+            if not lines:
+                continue
+            result = self._run_batch(config, lines)
+            command_count += result.command_count
+            warnings.extend(result.warnings)
+            if not result.changed:
+                break
+            changed = True
+            run_result = self._runner.run(reload)
+            command_count += 1
+            if run_result.returncode != 0:
+                warnings.append(_command_warning(reload, run_result))
+        if not changed:
+            return OpenWrtBootstrapResult(
+                applied=True, warnings=tuple(warnings), command_count=command_count
+            )
+
+        self._sleep(GUEST_SETTLE_SECONDS)
+        if uplink_device(self._runner, self._controller_host()) != uplink:
+            command_count += self._remove_sections(created)
+            warnings.append(
+                f"Guest network removed again: the uplink {uplink} was gone after "
+                "it was created."
+            )
+            return OpenWrtBootstrapResult(
+                applied=True, changed=True, warnings=tuple(warnings),
+                command_count=command_count,
+            )
+        log.info("Guest network %s ready on %s (%s)", name, bridge, address)
+        return OpenWrtBootstrapResult(
+            applied=True, changed=True, warnings=tuple(warnings),
+            command_count=command_count,
+        )
+
+    def _address_clash(self, network: ipaddress.IPv4Network, bridge: str) -> str | None:
+        """The first IPv4 address on another device that overlaps network."""
+        result = self._runner.run(("ip", "-4", "-o", "addr", "show"))
+        if result.returncode != 0:
+            return None
+        for line in result.stdout.splitlines():
+            match = re.search(r"^\d+:\s+(\S+)\s+inet\s+(\S+)", line)
+            if not match or match.group(1) == bridge:
+                continue
+            try:
+                other = ipaddress.ip_interface(match.group(2)).network
+            except ValueError:
+                continue
+            if other.overlaps(network):
+                return f"{match.group(2)} on {match.group(1)}"
+        return None
+
+    def _zone_for_network(self, network: str) -> str | None:
+        """Name of the firewall zone whose network list holds network."""
+        result = self._runner.run(("uci", "-q", "show", "firewall"))
+        if result.returncode != 0:
+            return None
+        names: dict[str, str] = {}
+        holders: list[str] = []
+        for line in result.stdout.splitlines():
+            match = re.match(r"^firewall\.([^.=]+)\.(name|network)=(.*)$", line)
+            if not match:
+                continue
+            section, option, value = match.groups()
+            if option == "name":
+                names[section] = value.strip("'")
+            elif network in re.findall(r"[^\s']+", value):
+                holders.append(section)
+        for section in holders:
+            if section in names:
+                return names[section]
+        return None
+
+    def _append_owned_section(
+        self,
+        lines: list[str],
+        created: list[tuple[str, str]],
+        config: str,
+        section: str,
+        section_type: str,
+    ) -> None:
+        before = len(lines)
+        self._append_section_if_needed(lines, config, section, section_type)
+        if len(lines) > before:
+            created.append((config, section))
+
+    def _remove_sections(self, created: list[tuple[str, str]]) -> int:
+        count = 0
+        for config, reload in (
+            ("network", ("/etc/init.d/network", "reload")),
+            ("dhcp", ("/etc/init.d/dnsmasq", "reload")),
+            ("firewall", ("/etc/init.d/firewall", "reload")),
+        ):
+            lines = [f"delete {config}.{section}" for cfg, section in created if cfg == config]
+            if not lines:
+                continue
+            self._run_batch(config, lines)
+            self._runner.run(reload)
+            count += 2
+        return count
 
     def _ensure_wifi_country(self) -> OpenWrtBootstrapResult:
         radios = self._sections_of_type("wireless", "wifi-device")
@@ -436,6 +693,10 @@ class OpenWrtStartupBootstrap:
                 continue
             return line[len(config) + 1 : -len(suffix)]
         return None
+
+
+def _warning(message: str) -> OpenWrtBootstrapResult:
+    return OpenWrtBootstrapResult(applied=True, warnings=(message,))
 
 
 def _command_warning(command: tuple[str, ...], result) -> str:

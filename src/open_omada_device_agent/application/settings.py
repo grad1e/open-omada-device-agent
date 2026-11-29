@@ -56,6 +56,8 @@ class AgentSettings:
     wifi_country: str
     opennds_interface: str
     portal_network: str
+    openwrt_bootstrap_guest: bool
+    openwrt_guest_ipaddr: str
     lab_ack_control_plane_config: bool
     ecsp_version: str
     ecsp_ver_cap: int

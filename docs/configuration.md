@@ -177,6 +177,8 @@ where lab-only manual setup belongs.
 | `OMADA_OPENNDS_GATEWAY_NAME` | device name | openNDS gateway name. Empty uses `OMADA_DEVICE_NAME`. It shows in `ndsctl status`, not to portal clients (Observed: lab, 6.3.0.112) |
 | `OMADA_OPENNDS_INTERFACE` | `OMADA_OPENWRT_LAN_BRIDGE` | Bridge openNDS guards. The agent refuses to start openNDS on the bridge that carries the default route (or, without one, the route to the controller) |
 | `OMADA_PORTAL_NETWORK` | empty | UCI network that portal SSIDs join, for example `guest`; empty keeps them on `lan` |
+| `OMADA_OPENWRT_BOOTSTRAP_GUEST` | `false` | Build a routed guest network for portal SSIDs at start (see "Captive portal on OpenWrt"). It changes the firewall, so it is off unless you or the setup wizard turn it on. When on, `OMADA_PORTAL_NETWORK` and `OMADA_OPENNDS_INTERFACE` default to `guest` and `br-guest` |
+| `OMADA_OPENWRT_GUEST_IPADDR` | `10.77.0.1/24` | AP address and subnet of that guest network |
 | `OMADA_SITE_NAME` | empty | Human-readable fallback for External Portal redirects when no site ID is available |
 | `OMADA_OPENWRT_ENABLE_WAN_MANAGEMENT` | `false` | Lab-only opt-in to open SSH, LuCI HTTP, and LuCI HTTPS from the WAN zone |
 | `OMADA_OPENWRT_WAN_ZONE` | `wan` | Firewall zone used by the WAN management opt-in rules |
@@ -229,9 +231,42 @@ controller configures a portal.
 openNDS treats every device on the bridge it guards as a portal client,
 including the upstream router. On an AP that is not the router (a "dumb AP",
 uplink on `br-lan`), guarding `br-lan` cuts the AP off from its gateway and the
-controller, so the agent refuses to do that. Give portal SSIDs a routed guest
+controller, so the agent refuses to do that. Portal SSIDs need a routed guest
 network instead: its own bridge and subnet, DHCP on the AP, a firewall zone
-forwarding to `lan`, and masquerading of the guest subnet. Then set
+that forwards to `lan`, and NAT for the guest subnet.
+
+### Let the agent build the guest network
+
+Set `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` (the setup wizard does this). At
+start, the agent then:
+
+1. Creates bridge `br-guest` and network `guest` at `10.77.0.1/24`
+   (`OMADA_OPENWRT_GUEST_IPADDR` changes it).
+2. Adds DHCP for `guest` (addresses .100 to .199).
+3. Adds a firewall zone `guest`. It lets clients reach only DHCP, DNS and the
+   openNDS port on the AP. It forwards to the zone that holds the `lan`
+   network, with a NAT rule for the guest subnet. The `lan` zone is not
+   changed.
+4. Puts portal SSIDs on `guest` and runs openNDS on `br-guest`, as if
+   `OMADA_PORTAL_NETWORK=guest` and `OMADA_OPENNDS_INTERFACE=br-guest` were
+   set. Values you set yourself win.
+
+It creates nothing, and logs why, when:
+
+- the uplink is not known yet (no default route and no route to the
+  controller). It tries again at the next start.
+- the subnet overlaps an address already on the AP.
+- a network called `guest` already exists on another device.
+- no firewall zone holds the `lan` network.
+
+If the uplink is gone after the change, the agent removes what it created.
+The guest network stays in place when portal SSIDs are removed. An empty
+bridge does nothing. Clients that pass the portal can reach the LAN and the
+internet, the same as with the hand-made setup below.
+
+### Build it by hand
+
+Leave `OMADA_OPENWRT_BOOTSTRAP_GUEST` off, run these commands, then set
 `OMADA_PORTAL_NETWORK=guest` and `OMADA_OPENNDS_INTERFACE=br-guest`.
 
 ```bash
@@ -256,11 +291,27 @@ uci set firewall.guest.forward='REJECT'
 uci set firewall.guest_lan=forwarding
 uci set firewall.guest_lan.src='guest'
 uci set firewall.guest_lan.dest='lan'
-uci set firewall.@zone[0].masq='1'
-uci add_list firewall.@zone[0].masq_src='10.77.0.0/24'
-# Also allow DHCP (udp 67-68), DNS (53) and the openNDS port (tcp 2050)
-# from the guest zone to the AP.
-uci commit; /etc/init.d/network reload; /etc/init.d/firewall reload
+uci set firewall.guest_nat=nat
+uci set firewall.guest_nat.src='lan'
+uci set firewall.guest_nat.src_ip='10.77.0.0/24'
+uci set firewall.guest_nat.target='MASQUERADE'
+uci set firewall.guest_dhcp=rule
+uci set firewall.guest_dhcp.src='guest'
+uci set firewall.guest_dhcp.proto='udp'
+uci set firewall.guest_dhcp.dest_port='67-68'
+uci set firewall.guest_dhcp.target='ACCEPT'
+uci set firewall.guest_dns=rule
+uci set firewall.guest_dns.src='guest'
+uci set firewall.guest_dns.proto='tcp udp'
+uci set firewall.guest_dns.dest_port='53'
+uci set firewall.guest_dns.target='ACCEPT'
+uci set firewall.guest_nds=rule
+uci set firewall.guest_nds.src='guest'
+uci set firewall.guest_nds.proto='tcp'
+uci set firewall.guest_nds.dest_port='2050'
+uci set firewall.guest_nds.target='ACCEPT'
+uci commit
+/etc/init.d/network reload; /etc/init.d/dnsmasq reload; /etc/init.d/firewall reload
 ```
 
 Minimal UCI example:
