@@ -299,6 +299,20 @@ class OpenWrtClientControlAdapter:
         for operation in update.client_operations:
             code = operation.operation_code
             mac = MacAddress(operation.client_mac).value
+            if (
+                code is ClientOperationCode.PORTAL_UNAUTH
+                and capabilities.has_opennds
+                and self._portal_client_authenticated(mac)
+            ):
+                # Unauthorize in the controller: log the client out of
+                # openNDS first. Dropping it off Wi-Fi alone is not enough, it
+                # comes straight back still logged in (Observed: lab,
+                # 6.3.0.112). The controller repeats the operation per SSID
+                # and band, so later copies find the client already out.
+                result = self._deauthenticate_portal_client(mac)
+                changed = changed or result.changed
+                if not result.applied:
+                    return DeviceCommandResult(applied=False, changed=changed, error=result.error)
             if code in {
                 ClientOperationCode.RECONNECT,
                 ClientOperationCode.PORTAL_UNAUTH,
