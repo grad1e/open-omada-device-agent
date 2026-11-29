@@ -500,6 +500,9 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
+- `docs/protocol-status.md` is split into one section per feature, with one
+  fact per bullet, so each fact can be edited on its own line. The tables now
+  link to the sections. No facts were changed.
 - README status table: the agent-built portal guest network, Unauthorize,
   client actions (Reconnect, Block, Unblock) and single-SSID edits.
 - `docs/configuration.md`: `OMADA_DEVICE_NAME` is optional. Controller 6.3 lists

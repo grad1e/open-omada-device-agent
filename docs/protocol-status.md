@@ -1,5 +1,10 @@
 # Protocol Support Matrix
 
+Each feature has its own section below, with one fact per bullet.
+To change a fact, edit its bullet. Keep each evidence label (Observed,
+Validated, Inferred or Unknown) with the fact it belongs to. A new feature
+gets a row in the tables and its own section.
+
 ## Features at a glance
 
 The reference implementation targets the ECSP V2 family. It was first built
@@ -9,46 +14,46 @@ dual-band Wi-Fi 6 OpenWrt AP advertised as an EAP model of the same generation
 (`OMADA_DEVICE_MODEL`, or `auto` to pick the closest model from the radios;
 see the [configuration reference](configuration.md#device-identity)).
 
-| Area | Status |
-| --- | --- |
-| UDP discovery / site-scoped discovery | ✅ Working |
-| `PRE_ADOPT_REQUEST` handling | ✅ Working |
-| TLS management channel | ✅ Working |
-| Legacy V2 mutual Device Account verification | ✅ Working |
-| Device/system negotiation | ✅ Working |
-| Initial sync | ✅ Working |
-| Managed state persistence | ✅ Working |
-| Restart without another manual Adopt | ✅ Working |
-| Managed rediscovery / stale-context recovery | ✅ Working |
-| Periodic device informs | ✅ Working; telemetry in the formats Controller 6.3 parses |
-| Device IP shown in the controller | ✅ `OMADA_DEVICE_IP=local` reports the address used to reach the controller (IPv4 or IPv6) |
-| Radio capability advertisement | ✅ From `iw list`: channels, widths up to 160 MHz, antennas, wireless modes; DFS channels when the regulatory domain supports radar detection |
-| `SET_REQUEST` acknowledgement | 🟡 Partial; applies the supported keys, then reports unsupported ones as an error |
-| Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) |
-| Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output |
-| IP Settings (opt-in) | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; enable with `OMADA_CAP_IP_SETTINGS=true` |
-| SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on |
-| Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) |
-| LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller |
-| Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection |
-| Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) |
-| SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k (no steering daemon yet) |
-| MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts |
-| WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller |
-| 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) |
-| SSID VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter |
-| Management VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter |
-| Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs and names come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges |
-| OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` |
-| Client operations and rate limits | 🟡 Optional `ubus`/nftables adapters |
-| LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts |
-| FORGET / forget-no-reset response | ✅ Working |
-| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest logout is not |
-| Portal RADIUS authentication | 🟡 Library support; not wired to HTTP portal flow |
-| `GET_REQUEST` | 🟡 Defensive unsupported-key responses |
-| Notify families | 🟡 Defensive unsupported replies |
-| Report family | 🚧 Envelope and protobuf DTOs identified; `reportData` serializer not implemented |
-| Switch/gateway/OLT device profiles | 🚧 Planned |
+| Area | Status | Details |
+| --- | --- | --- |
+| UDP discovery / site-scoped discovery | ✅ Working | [Discovery](#discovery) |
+| `PRE_ADOPT_REQUEST` handling | ✅ Working | [Pre-adopt](#pre-adopt) |
+| TLS management channel | ✅ Working | [Pre-connect](#pre-connect) |
+| Legacy V2 mutual Device Account verification | ✅ Working | [Device verification](#device-verification) |
+| Device/system negotiation | ✅ Working | [Device negotiation](#device-negotiation) |
+| Initial sync | ✅ Working | [Initial sync result](#initial-sync-result) |
+| Managed state persistence | ✅ Working | [Pre-connect](#pre-connect) |
+| Restart without another manual Adopt | ✅ Working | [Pre-connect](#pre-connect) |
+| Managed rediscovery / stale-context recovery | ✅ Working | [Pre-connect](#pre-connect) |
+| Periodic device informs | ✅ Working; telemetry in the formats Controller 6.3 parses | [Inform](#inform) |
+| Device IP shown in the controller | ✅ `OMADA_DEVICE_IP=local` reports the address used to reach the controller (IPv4 or IPv6) | [Inform](#inform) |
+| Radio capability advertisement | ✅ From `iw list`: channels, widths up to 160 MHz, antennas, wireless modes; DFS channels when the regulatory domain supports radar detection | [Device negotiation](#device-negotiation) |
+| `SET_REQUEST` acknowledgement | 🟡 Partial; applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
+| Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
+| Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
+| IP Settings (opt-in) | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; enable with `OMADA_CAP_IP_SETTINGS=true` | [IP Settings](#ip-settings) |
+| SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
+| Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
+| LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
+| Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
+| Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
+| SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k (no steering daemon yet) | [WLAN/radio config](#wlanradio-config) |
+| MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
+| WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
+| 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
+| SSID VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter | [SSID VLAN config](#ssid-vlan-config) |
+| Management VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter | [Management VLAN config](#management-vlan-config) |
+| Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs and names come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges | [Client telemetry](#client-telemetry) |
+| OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
+| Client operations and rate limits | 🟡 Optional `ubus`/nftables adapters | [Client operations](#client-operations) |
+| LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
+| FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
+| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest logout is not | [Captive portal](#captive-portal) |
+| Portal RADIUS authentication | 🟡 Library support; not wired to HTTP portal flow | — |
+| `GET_REQUEST` | 🟡 Defensive unsupported-key responses | [GET](#get) |
+| Notify families | 🟡 Defensive unsupported replies | [NOTIFY](#notify) |
+| Report family | 🚧 Envelope and protobuf DTOs identified; `reportData` serializer not implemented | [REPORT](#report) |
+| Switch/gateway/OLT device profiles | 🚧 Planned | [Switch profile](#switch-profile) |
 
 The capability table is conservative on purpose. The agent advertises only
 components whose lifecycle is understood well enough not to mislead the
@@ -62,88 +67,812 @@ the whole radio.
 This table tracks implementation status, not which numeric message
 identifiers are known.
 
-| Family | Status | Notes |
-| --- | --- | --- |
-| Discovery | ✅ | Site-scoped UDP discovery implemented |
-| Pre-adopt | ✅ | `adoptPort` honored |
-| Pre-connect | ✅ | First adoption and `rebuild=1` managed reconnect |
-| Device verification | ✅ | Legacy V2 `cipherType=5` branch |
-| System verification | ✅ | Mutual auth checked before success |
-| Device negotiation | ✅ | Conservative AP component map. `devCap` (mimo, supportRadioMode, supportOFDMA), `radioCap` (mimo, ofdma, mcsLevel, `maxPow` = highest usable channel `mPow` from `iw phy`; the controller's Tx Power range and High/Auto use it) and `channelInfo` (channels, width/band/DFS flags, max power) are built from `iw list` and `iw reg get`; values follow real EAPs of the same Wi-Fi generation (Observed: EAP650 adopt data; Validated: lab adoption as EAP683 UR on Controller 6.3.0.111) |
-| System negotiation | ✅ | Config/version metadata consumed |
-| Initial sync result | ✅ | ACK validated |
-| Inform | 🟡 | `upTime` as `"<days> days HH:MM:SS"` and `lanInfo.rate` as an integer string (Validated: lab, no controller errors); clients without `rssi` are left out until hostapd reports one. Device, wired LAN, active hostapd clients enriched with DHCP/openNDS metadata, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*`, and aggregate `radioTraffic_*` when `ubus` is available |
-| SET | 🟡 | Envelope/version ACKs plus parsed AP domains; one-off commands without a version (`rogueApScan`) keep the current version; unsupported keys return local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged); common controller defaults such as `ssh`, `lldp`, `ipGroup`, `ipv6Group`, `lanSetting`, `logSetting`, and the scheduler globals are accepted as passive when they do not require OpenWrt changes |
-| WLAN/radio config | 🟡 | OpenWrt UCI adapter for basic radios and PSK SSIDs. Radios are matched by their UCI `band` option (`2g`, `5g`, `6g`), not by number, since many boards have radio0 = 5 GHz: the controller's 2.4 GHz settings and SSIDs go to the `2g` radio, and a second `5g` radio (by name order) is 5 GHz-2; a SET for a band no radio has is refused, and the radio number is used only when no `wifi-device` has a `band`. Telemetry reports each radio under the band in its `ubus` `config.band` by the same rule; once any radio has a band, a radio without one is left out of telemetry, as its settings are refused. Startup pruning of stale Auto channel lists uses the same rule, so each 5 GHz radio keeps its own channels. Validated: lab AP (radio0 = 2.4 GHz), a full sync applies each band to its radio and telemetry matches. Inferred (tests only): boards with radio0 = 5 GHz or two 5 GHz radios. Values are written in single quotes with only `'` escaped, so a backslash in an SSID or key is kept (Validated: lab AP, libuci reads them back unchanged). WPA Mode, PMF and 802.11r from the SSID editor (Configuration Result still lists PMF as not supported: Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support; Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied) (Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}) map to `encryption` (`psk`/`psk2`/`psk-mixed` + `+tkip+ccmp` or `+ccmp`, `sae-mixed`), `ieee80211w` and `ieee80211r`. The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, and WPA-Enterprise (2) and PPSK (4, 5) are refused rather than created open (codes other than 3 Inferred from the controller's Security list). OWE (Enhanced Open) is Security None with OWE ticked. The controller sends it only to an AP whose adoption `devCap` has `supportOwe: true`; otherwise it sends plain None (Observed: lab, Controller 6.3.0.112). The agent reports `supportOwe` when `OMADA_CAP_OWE` is on (auto when `hostapd -vowe` succeeds and OpenWrt's `ap.uc` has `owe-transition`). On 2.4 and 5 GHz the SSID then arrives as `securityMode` 9 with `oweSsidName` `_owe2_<name>` and no `oweEnable` (Observed: lab). The SSID config also has `oweEnable`, which the controller may send with `securityMode` 0 on 6 GHz (Inferred); the agent takes either as OWE. It is written as `encryption owe` plus `owe_transition 1`. OpenWrt then runs an open SSID with the name and a hidden OWE SSID named `<name>OWE`, and forces PMF on the OWE one (Observed: OpenWrt 25.12 `ap.uc` and `hostapd.uc`). This matches the controller's help text, which says an OWE SSID counts as two SSIDs and stays open on firmware without OWE (Observed). So an OWE SSID uses two of `OMADA_MAX_SSIDS`; one that does not fit is left out like any other extra SSID. The name must be 29 bytes or less, so `<name>OWE` fits in 32, and Hide SSID is refused, since OpenWrt always broadcasts the open SSID. On 6 GHz it gets OWE only, with no open SSID (Inferred: 6 GHz allows no open networks). `oweSsidName` is logged but not used: OpenWrt picks the OWE SSID's name itself (Inferred: a real EAP uses the controller's `_owe2_<name>`). The SSID limit (`OMADA_MAX_SSIDS`, reported as `supportSsidNum`) counts per radio. Validated: lab AP (OpenWrt 25.12.6, wpad-basic-mbedtls), Controller 6.3.0.112: each band runs the open SSID and the hidden `<name>OWE` SSID (OWE, `ieee80211w=2`) linked to each other, a phone joined the OWE SSID with PMF, the agent reported the phone under the SSID's name, and the controller logged no errors. netifd does not list the open SSID's interface, so the agent finds it among hostapd's ubus objects (`ubus list hostapd.*`) by SSID name, and adds its clients to the client list and SSID stats (Validated: lab, a laptop joined the open SSID and the agent reported it under the SSID's name with a count of 1). Reconnect finds the client on the open SSID's interface too (see Client operations). With the capability off, OWE SSIDs are refused as before. If an earlier agent version already created such an SSID open, the refusal removes its section (also when it is off, since the WLAN schedule could turn it back on) until a SET the agent can apply rebuilds it (Validated: lab AP with a test section; the controller path for Enterprise/PPSK is Inferred, tests only). The Wi-Fi key must be 8-63 bytes or 64 characters (Observed: OpenWrt 25.12 `ap.uc`/`hostapd.sh` fail the interface with `INVALID_WPA_PSK` otherwise); a 64-character key must be hex, since hostapd reads it as a raw PSK, and a line break or NUL is refused because hostapd's config is line based (Inferred). Such keys are refused without echoing them. Unknown: whether WPA3 clients can join a WPA2-PSK/WPA3-SAE SSID whose key is a 64-hex raw PSK. `pskCipher` 2 (TKIP only, not offered by the editor) and other unknown codes are refused; a leftover `enable11r` on a WPA-PSK SSID is ignored. 802.11r on WPA2-PSK and WPA/WPA2-PSK uses `ft_psk_generate_local=1` (each AP derives the FT keys from the PSK). On WPA2-PSK/WPA3-SAE it uses `ft_psk_generate_local=0` with `r0kh`/`r1kh` built from `keyRrb`, because OpenWrt reads the key holders only when local generation is off and FT-SAE cannot derive keys locally (Observed: OpenWrt 25.12 `/usr/share/ucode/wifi/ap.uc` and `/lib/netifd/hostapd.sh`). Validated: lab, hostapd runs SAE FT-SAE WPA-PSK FT-PSK, the generated hostapd config holds one `r0kh` and one `r1kh` per radio, and clients connect. Unknown: roaming between two APs, and whether a real EAP uses the same key holders (see below). SSID Load Balance (`loadBalance` 0/1, Observed) writes `ieee80211k=1` (neighbour and beacon reports), plus `bss_transition=1` (802.11v) only when hostapd has WNM: `wpad-basic` refuses `bss_transition` and the radio stays down (Observed: lab, wpad-basic-mbedtls 2025.08.26; Validated: 802.11k only, radios up). Nothing moves clients yet: that needs a steering daemon such as `usteer` (Unknown: how a real EAP picks which clients to move). `chanWidth` enum codes map to `htmode` (Observed: 2=20, 3=40, 4=20/40, 5=80, 6=20/40/80, 7=160 MHz); Auto channel uses ACS limited to `channelRange` and usable channels; `OMADA_WIFI_COUNTRY` sets the country (the controller sends none); `wirelessMode` codes (3 b/g, 4 b/g/n, 13 b/g/n/ax, 7 a/n, 10 a/n/ac, 16 a/n/ac/ax; Auto = key absent) select the htmode family, capped at the hardware (Validated: lab, b/g → `NOHT`/`hw_mode=g`, a/n/ac → `VHT80`, Auto → `HE`) |
-| SSID VLAN config | 🟡 | Opt-in UCI network interface mapping; dynamic VLAN/Option82 remain rejected unless implemented |
-| Management VLAN config | 🟡 | Opt-in UCI device remapping via explicit local target variables |
-| Client operations | 🟡 | Reconnect/deauth through hostapd `ubus`: the agent finds the interface that has the client among `ubus list hostapd.*` (every SSID and band, including the open SSID of an OWE pair), unless `OMADA_HOSTAPD_UBUS_IFACE` names one. A client on no interface is treated as already gone. The agent reports the `clientAct` component (1.1, Inferred from the controller's component table); without it the controller sends no client actions (Observed: lab, 6.3.0.112). Validated: lab, Reconnect on a laptop on the open SSID of an OWE pair disconnected it on that interface and it rejoined. The component also makes the controller send Block, Unblock and Lock to AP. Block bans the MAC in hostapd on every interface (`del_client` with `ban_time`), so the client cannot join any SSID on any band, and Unblock lifts it. No setting is needed. hostapd checks the ban on probe, authentication and association and answers "unable to handle new station" (Inferred: OpenWrt 25.12 hostapd `src/ap/ubus.c`). Validated: lab (OpenWrt 25.12.6, `wpad-basic-mbedtls`, controller 6.3.0.112), Block banned a phone on all 6 interfaces and it could not rejoin any SSID. After a `wifi reload` the bans were back on the new interfaces within about 25 seconds with only the 30 second check. With the hostapd start watch, after `wifi down` and `wifi up` each interface was banned in the same second hostapd logged `AP-ENABLED`. After an agent restart the bans were back within 5 seconds. Unblock lifted them and the phone rejoined. hostapd keeps bans in memory only and each one ends after about 33 minutes, so the agent saves the list to `.omada-client-blocks-<mac>.json` and puts it back after an agent restart and after a `wifi reload`. It bans the list on each hostapd interface as soon as the interface's ubus object appears (`ubus listen ubus.object.add`; Validated: lab with `wifi down` and `wifi up`, see above, and with an SSID edit from the controller, where both bands were recreated and banned in the same second hostapd logged `AP-ENABLED`), and checks every 30 seconds as a fallback. `OMADA_CLIENT_BLOCK_INTERFACE` optionally adds an nftables drop rule. Broadcast and multicast MACs are refused. Lock to AP (client Config → Lock to Wireless Device) uses the same bans. The controller sends operation 6 (LOCK_TO_AP_BLOCK) to each AP the client is not locked to, and operation 7 (LOCK_TO_AP_UNBLOCK) when the lock ends. It treats an AP as able to do this when it reports `clientAct` 1.1 or later (Inferred: controller code). When the lock is set, the AP the client is locked to gets nothing (Observed: lab, 6.3.0.112, the lock was saved and the Jio got no SET). The agent keeps Block and Lock to AP apart in the same state file, so ending one does not lift the other, and Lock to AP adds no nftables rule. Validated: lab (Jio plus a second test agent on a Mac, controller 6.3.0.112), locking the phone to the second AP sent `clientOperation` `[6]` to the Jio, which banned the phone on all 4 interfaces and dropped it. Ending the lock sent `[7]` and the bans were lifted. The controller also puts the current lock (operation 6) in an AP's full config sync, so it comes back after an agent restart or Force Provision (Observed). A full sync (`configVersion`) lists every current lock for this AP as operation 6 and never sends operation 7. With no lock it has no `clientOperation` key (Inferred: controller 6.3.0.112 code; Observed: lab). So on a full sync the agent lifts every Lock to AP ban it does not list. Block entries are left alone. Validated: lab (Jio plus the second test agent, 6.3.0.112). With the phone locked to the second AP, a forced full sync carried `[6]` and the ban stayed. With the Jio agent stopped (controller showed Heartbeat Missed), ending the lock sent nothing to the Jio. When the agent came back, the controller sent a full sync with a new config version and no `clientOperation`, and the agent dropped the ban from its file and from every interface. Before this change the ban stayed. Operation 10 (LOCK_ALLOW) lifts a Lock to AP ban on this AP. The controller code has a path that sends it to the AP a client is locked to, but the lab never saw it: with the phone locked to the Jio, a forced full sync and a Force Provision had no `clientOperation` (Observed). The same was true with the phone connected to the Jio when it was locked and during the Force Provision (Observed: lab, 6.3.0.112). So what makes the controller send operation 10 is Unknown. Ending that lock sent `[7]` to the Jio itself (Observed). Unknown: whether a full sync still lists a lock whose target AP is offline. The test agent stayed "Configuring" in the controller after it stopped, so this could not be checked. Block and Lock to AP match the MAC address only. Many phones and laptops use a random MAC for each network, and newer privacy modes change it from time to time, so such a client can come back under a new MAC and get past the ban (Inferred: vendor behavior). Observed: lab, a locked Android phone rejoined under a new random MAC. Rate-limits through nftables bridge policy. Portal Unauthorize (Authorized Clients → Unauthorize) sends `clientOperation` with operation 3 once per SSID and band, then operation 2 (Observed: lab, 6.3.0.112, `[3,3,3,3,2]`). The agent logs the client out of openNDS (`ndsctl deauth`, plus its conntrack entries) before dropping it off Wi-Fi, so it gets the portal page again. Before, only the Wi-Fi drop was done and the client came straight back still logged in (Observed). Validated: lab Jio, the phone was gone from openNDS within 2 seconds |
-| LED config | 🟡 | Optional sysfs brightness adapter for `led.enable`; optional trigger adapter for `led.locate`, written in the order Linux LED rules need so the LED keeps its On/Off state after Locate (Validated: lab, Controller 6.3.0.111); `wifiControlLed` remains rejected |
-| FORGET | ✅ | `FORGET_REQUEST` and no-reset variant are ACKed and clear local reconnect state |
-| GET | 🟡 | Handler replies with correlated `GET_RESPONSE` and unsupported-key metadata |
-| NOTIFY | 🟡 | Handler replies to v1/v2 notify requests unless `nre=1`; payload-specific handlers are not implemented |
-| REPORT | 🚧 | ECSP identifier and `Report.reportData` envelope are known. AP client report protobuf DTOs were identified (`MonitorMessageDTO`, `ComponentDTO`, `ApClientReportDTO`, `WirelessClientDTO`), but the exact `reportData` string serializer used by device-side REPORT is not implemented yet. |
-| Upgrade | 🚧 | Not implemented |
-| File transfer | 🚧 | Not implemented |
-| Remote terminal | 🚧 | Not implemented |
-| Radio telemetry | 🟡 | `wSettings_*` with the operating `ch`/`bw` from `iw dev <if> info`, `rdMode` (e.g. `a/n/ac/ax mixed`), `txPower` as `"<n>dBm"`, and `busyUti`/`txUti`/`rxUti`/`interUti` from `iw survey dump` between informs (Validated: lab UI shows mode/channel/width); aggregate `radioTraffic_*` from hostapd bytes/packet counters where available |
-| SSID telemetry | 🟡 | `ssidStats_*.id` is the controller SSID id (uci `openomada_ssid_id`), `-1` for SSIDs it does not manage (Validated: lab); OpenWrt SSID/client counts, BSSID in Omada MAC format, optional interface counters, and hostapd traffic counters |
-| Client telemetry | 🟡 | Active hostapd station RSSI/SNR/rate/traffic enriched with DHCP IP/hostname and openNDS portal state; stale DHCP/openNDS-only clients are filtered out |
-| Captive portal | 🟡 | openNDS enforcement, free-policy walled garden, TP-Link EAP External Portal query redirects, `clientConfig.unauth`, and client-state reporting are available on OpenWrt; hosted portal UI and Controller `/hotspot/extPortal/auth` submission are external to the agent. Guest network: with `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` the agent builds `br-guest`, network `guest`, DHCP, a firewall zone that allows only DHCP, DNS and the openNDS port to the AP, forwarding to the `lan` zone and a `nat` section (MASQUERADE for the guest subnet, the `lan` zone is not changed). Existing guest sections are only added to. It refuses when the uplink is unknown, the subnet is narrower than /24, overlaps an address on the AP or holds the controller, `guest` already exists on another device, or no zone holds `lan`. It removes what it created if a step fails or the uplink or the route to the controller changes afterwards. Portal SSIDs use `guest` only once it exists. Validated: lab Jio (OpenWrt 25.12, fw4), Controller 6.3.0.112, starting from no guest network. The agent built every section, openNDS ran on `br-guest`, a phone on the portal SSID got a `10.77.0.x` lease, was Authenticated and its traffic went through the NAT rule. Inferred (tests only): the refusals and the rollback |
-| MAC filtering | 🟡 | SSID editor → MAC Filtering with a MAC group. Three SET keys (Observed: lab, 6.3.0.111): `macFilterGlobal` {`enable`}; `macFilterList` rules {`operation`, `listId`, `ruleId`, `mac`} (a rule without `ruleId` is the group itself); `macFilterAssoc` rules {`operation`, `ssidId`, `band` 0 = 2.4 GHz / 1 = 5 GHz, `listId`, `action` 0 = Deny / 1 = Allow, `type` 0 = MAC group}. `operation` 1 = add, 2 = delete, 3 = update (unchanged members are resent as 3); a delete with `listId` -1 removes every list from that SSID and band. Edits arrive as changes (`configVersionInc`); a full sync (`configVersion`) resends everything with operation 1, so the agent keeps the state, saves it to `.omada-wireless-state-<mac>.json` once `uci batch` succeeds (so a restart keeps it), and resets it on a full sync. A link to a deleted group filters nothing. With an Allow List linked, Deny Lists on the same SSID are ignored (Inferred: the UI offers one mode per SSID); an Allow List with an empty group blocks every client (Unknown whether a real EAP does the same). Applied as UCI `macfilter` allow/deny plus `maclist` on each SSID section; a change rewrites every agent SSID, including ones not in that SET. Refused: OUI profiles (`type` other than 0, Inferred; hostapd matches exact MACs only), other bands (Unknown), unknown codes and malformed MACs. Validated: lab, deny and allow lists reach hostapd (`deny_mac_file` / `accept_mac_file`, `macaddr_acl` 0/1), a group edit alone updates both SSIDs, filter off and group delete clear them. Not yet tested: a real client being blocked or let in (no client was connected) |
-| Per-AP SSID switch | 🟡 | Devices → AP → Config → Wireless → WLANs → Enable. Observed (lab, 6.3.0.111): an SSID switched off for one AP is sent with `operation` 2 (1 when on); the SSID item's `override`, `ssidEnable` and `ssidEnableChanged` fields stay absent. A full sync leaves out a band's `ssid_*` key when no SSID is on there for the AP. The agent removes the SSID's section in both cases and rebuilds it when it is switched back on. Validated: lab AP, switch off (incremental and full sync) removes both bands' SSID, switch on brings them back with their key. |
-| SSID add, edit, delete | 🟡 | Observed (lab, 6.3.0.112): adding, editing or deleting a WLAN in the AP's WLAN group sends an incremental SET (`configVersionInc` 1) that carries only that SSID, once per band. Each item has every field, with `operation` 1 for add, 3 for edit (rename and SSID Broadcast off were tested) and 2 for delete (the same code as the per-AP switch above). A full sync (`configVersion`) lists every SSID on the AP with `operation` 1. So the agent removes SSIDs a SET leaves out only on a full sync, and on an incremental SET only removes SSIDs sent with `operation` 2. Validated: lab AP, add, edit and delete of a test WLAN change only that SSID, and the other three stay up. A full sync is not sent on every reconnect: three agent restarts whose saved `configVersion` matched the controller's got none (Observed). Devices → AP → Force Provision sends one (Validated: it brought back two SSIDs an older agent version had removed). Each SSID item is logged with its index, name, `operation` and field names, never the values. On an incremental add, the per-radio SSID limit also counts the agent SSIDs the SET does not carry (an OWE SSID takes two slots); an SSID that does not fit is left out with a warning, and an edit to an existing SSID that no longer fits keeps the SSID as it was (Inferred: tests only; Unknown whether the controller lets you add more than the AP's `supportSsidNum`). Known gap: the checks before apply (`validate_update`) and the portal setup (`portal_runtime`) count only the SSIDs in the SET, not the ones already on the AP. So if a portal SSID is left out for the limit, openNDS may still be set up for it (Inferred: code review, not seen in the lab; not fixed because the controller is not known to send more SSIDs than the AP allows). Unknown: whether 6.3.0.111 and older behave the same. |
-| WLAN schedule | 🟡 | Profiles → Time Range, linked in the SSID editor (WLAN Schedule). Three SET keys (Observed: lab, 6.3.0.111): `schedulerGlobal` {`enable`, `mode` 0 (meaning Unknown)}; `schedulerList` rules {`operation`, `profileId`, `ruleId`, `type`, `day`, `startH`, `startM`, `endH`, `endM`} (a rule without `ruleId` is the time range itself; `type` "Everyday", "Weekday", "Weekend" with `day` 0, or "Select Days" with `day` 1 = Monday … 7 = Sunday; Customized sends one "Select Days" rule per ticked day; an edit arrives as `operation` 2 for the old rules plus 1 for the new ones; deleting a range sends one `operation` 2 rule for the range alone); `schedulerAssoc` rules {`ssidId`, `band` 0/1, `profileId`, `action` 0 = radio off during the range / 1 = radio on during the range}, with no `operation`: each rule is the SSID's whole schedule, and no `profileId` means none. Inferred: `operation` 3 = update as for the MAC filter, Weekday = Mon–Fri, Weekend = Sat–Sun, an end before the start runs past midnight, start = end means the whole day. The agent keeps the state (saved with the MAC filter state) and, once a minute while connected to the controller, sets `disabled` on agent SSIDs in the site's local time (the running agent follows a site time zone change: OpenWrt's libc re-reads `/etc/TZ`, Observed) (marked `openomada_schedule_off`, so it only turns back on what it turned off). Changes happen up to a minute after the range edge. Unknown: whether an EAP keeps its schedule while the controller is down (the agent checks only while connected). Refused: other `type`/`day` codes, times outside 00:00–24:00, other bands and actions. Validated: lab, a "Radio On" range outside the current time turns both SSIDs off at once, an edit that covers now turns them back on, the minute check turns them off at the range end (13:05 → 13:05:35), and unlinking or deleting the range leaves them on. The agent reports the `scheduler` component (`1.0`) with WLAN config; without it the controller lists WLAN Schedule as not supported on Configuration Result although it still sends the schedule (Validated: lab, the entry is gone after the change and schedule SETs still apply). |
-| 802.11 Rate Control | 🟡 | SSID editor → 802.11 Rate Control. Each SSID item carries `rateCtl` and `manageRateCtl` (Observed: lab, 6.3.0.111); 0 = off. Bits 0–11 are the allowed legacy rates (1, 2, 5.5, 6, 9, 11, 12, 18, 24, 36, 48, 54 Mbps, slowest first), bit 16 = on; `rateCtl` bit 17 = "Require Clients to Use Rates at or Above the Minimum Rate", bit 18 = "Send Beacons at 1 Mbps" on 2.4 GHz and "Send Beacons at 6 Mbps" on 5 GHz; `manageRateCtl` carries one rate bit, the management rate (samples: 24 Mbps minimum with CCK off and require = `0x30F00`, management 18 Mbps = `0x10080`, 5 GHz 36 Mbps = `0x10E00`). Validated (lab, 6.3.0.112): bits 3–5 are 6, 9 and 11 Mbps. "Disable CCK Rates" with a 6 Mbps minimum sends `0x10FD8` (bits 3, 4 and 6–11), and the 5 GHz management slider at 6 Mbps sends `0x10008` (bit 3). Agent versions before this fix read bits 3–5 as 11, 6 and 9 Mbps. Validated (lab, 6.3.0.112, after the fix): 5 GHz management at 6 Mbps with "Send Beacons at 6 Mbps" gives hostapd `basic_rates=60` and `beacon_rate=60`, and both APs come back up. Observed: with "Disable CCK Rates" ticked and the 2.4 GHz management slider showing 6 Mbps, the controller still sends 5.5 Mbps (bit 2) as the management rate, so the agent adds 5.5 Mbps back as a basic rate. OpenWrt sets rates per radio, not per SSID: the agent writes `supported_rates` (allowed rates plus the management rate), `basic_rate` (the management rate, else the lowest allowed rate; with require, every allowed rate too) and `beacon_rate` (`10` on 2.4 GHz, `60` on 5 GHz) on the `wifi-device`, marked `openomada_rates`, and removes only its own options when the control is off. When SSIDs on one radio ask for different settings, the radio keeps its defaults and the agent logs a warning. Each agent SSID stores its own setting as `openomada_rate_ctl` (`rateCtl,manageRateCtl`), so an incremental SET that carries only one SSID still counts the others on the radio. An SSID built by an older agent version has no stored setting: then the radio keeps its rates until the next full sync (Inferred: tests only). Validated (lab, 6.3.0.112): Force Provision stores the setting on every SSID; two SSIDs at a 36 Mbps minimum with a third off leave the radio on defaults with the warning; switching the third off for the AP (an incremental SET with only that SSID) gives hostapd `supported_rates=360 480 540`; turning the control off again restores OpenWrt's defaults. Observed (lab, 6.3.0.112): with "require", hostapd gets every allowed rate as a basic rate on both radios. Inferred: that this matches an EAP, and the basic-rate mapping of the management rate. Without the beacon bit on 5 GHz, hostapd sends beacons at the lowest basic rate (Inferred). Refused: unknown bits, a control that leaves no rate on the band. Validated: lab, hostapd gets the rates on both radios (2.4 GHz 18–54 Mbps with 1 Mbps beacons, 5 GHz 36–54 Mbps) and both APs stay up; turning it off restores OpenWrt's defaults. OpenWrt's default already leaves out 802.11b rates (`legacy_rates` 0), unlike an EAP. Not checked: rates on the air (needs a sniffer) |
-| Radio advanced | 🟡 | `loadBalance_*` → UCI `maxassoc` (hostapd `iface_max_num_sta`), `rssi_*` → `rssi_reject_assoc_rssi`, `qosConfig_*.uapsdEnable` → `uapsd` on agent-managed SSIDs; disabled limits remove the option. Validated: lab, values reach `/var/run/hostapd-phy0.conf` and are removed again. Other `qosConfig_*` WMM/EDCA fields and `wirelessAdv_*` (OFDMA, beacon/DTIM/RTS) are accepted without local changes |
-| Network Check | 🟡 | Components `ping`/`traceroute`/`dnslookup`/`arptable` (`1.0`) show Tools → Network Check. SET keys carry `cmdId`, `dest`, `additional{cnt, pktSize}`. Output goes back as plain `NOTIFY_REQUEST` (type 80; `NOTIFY_REQUEST_V2` from an AP is rejected with "Not supported device type: ap") with `sub=5` (TROUBLESHOOTING), `nre=1`, `ctnt={cmdId, troubleshooting{msg, bof, seq, finish}}`; `msg` must be base64 because the UI decodes it with `atob` (Validated: lab, 6.3.0.111) |
-| SNMP | 🟡 | Component `snmp` (`1.0`, advertised when `snmpd` is installed) shows Config → Services → SNMP. SET key `snmp` carries `location`, `contact`, `v1v2cEnable`, `community`, `v3Enable`, `v3Username`, `v3SecurityLevel` (0 noAuthNoPriv, 1 authNoPriv, 2 authPriv), `v3AuthMode` (1 MD5, 2 SHA), `v3Password`, `v3PrivacyMode` (1 DES, 2 AES), `v3PrivacyPassword`. The v3 level/mode fields and privacy password are sent only when the AP lists component `service` >= `1.1` (`ApImage.supportSnmpV3Plus`); otherwise only `v3Username`/`v3Password` arrive, so the agent advertises `service` `1.1` with `snmp`. Applied to `/etc/config/snmpd` (read-only access); snmpd is stopped when both versions are off (Validated: lab, 6.3.0.111, `snmpget` v2c and v3 authPriv SHA/AES)
-| LLDP | 🟡 | `devCap.supportLldp=1` with components `lldp` and `lldpInform` (`1.0`, advertised when `lldpd` and `lldpcli` are installed) shows the per-AP LLDP switch (Observed: 6.3.0.111 model templates list all three for EAPs). SET key `lldp` is `{"enable": 1|0}`; the controller resolves the per-AP and site settings itself. On: `lldpd.config` gets `enable_lldp=1`, CDP/FDP/SONMP/EDP off, `interface` = the LAN bridge's wired ports, and the package's placeholder LLDP-MED `lldp_location` is removed; lldpd is enabled and restarted. The chassis ID is a LAN port's MAC (subtype MAC), so on devices whose ports have random MACs it is not the device MAC. Off: lldpd is stopped and disabled. While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s). `capabilities` is 8 characters of `0`/`1` for station, DOCSIS, telephone, router, WLAN, bridge, repeater, other; a MAC chassis ID is sent as `AA-BB-CC-DD-EE-FF` (Inferred: matches how the controller writes device MACs) |
-| Site time zone | 🟡 | SYSTEM_NEGOTIATION carries `timeSetting` (`timeZone`, `date`, `time`, `ntpEnable`) and `dst` (`enable`, `start`, `end`, `offset`) at every connect. `timeZone` is the site's standard UTC offset in minutes plus 720 (Observed: 1050 for UTC+05:30; the zone name is not sent). The agent writes the offset as a POSIX TZ string to `system.@system[0].timezone` (e.g. `<+0530>-5:30`), removes `zonename`, and reloads `/etc/init.d/system`; nothing is written when it already matches. `dst` carries `enable`, `offset` (seconds) and the next `start`/`end` as Unix times (Observed: London site → last Sundays of March and October 2027, 01:00 UTC); they become POSIX `Mm.w.d/time` rules, e.g. `<+00>0<+01>-1,M3.5.0/1,M10.5.0`. A transition on one of the last 7 days of a month is taken as "last" (Inferred: the UI offers First to Fourth and Last). Rules that are not "Nth weekday of the month" (some years in Chile or Israel) are approximated until the controller sends the next period. Out-of-range `dst` values are ignored (standard offset only); a SET without `dst` keeps the daylight-saving rules already on the AP. Saving the site's time settings sends a live SET with `timeSetting` and `dst`. NTP and the clock are left alone. `OMADA_CAP_TIMEZONE=false` turns it off (Validated: lab, 6.3.0.111, India → `<+0530>-5:30`, London with Auto DST → rules above; London/Sydney/New York rules match tzdata for 2026–2029) |
-| IP Settings | 🟡 Opt-in | Device Config → IP Settings sends SET key `lanSetting` (`connType` 0 static / 1 DHCP, `ipAddr`, `netMask`, `gateway`, `preferredDNS`, `alternateDNS`, `useFallBack`, `fallBackIp`, `fallBackMask`, `fallbackGateway`). With `OMADA_CAP_IP_SETTINGS=true` it is applied to `network.<lan>` 2 s after SET_RESPONSE. A detached watchdog restores the whole previous `/etc/config/network` (so other network edits made in that window are reverted too) after 180 s unless the agent opens a TCP connection to the controller from the new address. The ECSP session is restarted so it binds to the new address. After a rollback the controller still holds the bad setting and resends it on a full sync, so the agent skips a change it rolled back (until reboot). DEVICE_NEGOTIATION reports the running `lanSetting`. DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back; while DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives. The 30 s delay is our choice (Inferred: real EAP timing unknown). If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only). Changing only the fallback address swaps it at once (Inferred: unit tests only); writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting). (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped) |
-| SSH | ⏸️ Not applied by design | Site Network Config → SSH sends SET key `ssh` (`sshenable`, `sshserverPort`, `layer3Access`). The agent accepts it without changing dropbear: the controller default is SSH off, which would lock users out of OpenWrt's main admin path on the first config push. Open an issue if you need the controller to manage SSH |
-| Rogue AP / interference scan | 🟡 | `rogueApScan` runs `iw dev <ap> scan ap-force` per band in the background; the next inform carries `rogueApList` (`mac`, `ssid`, `rid`, `ch`, `sec`, `bcn`, `signal`, `pm`, using the controller's security and phy-mode codes; own BSSIDs left out). Sent once: a repeated list makes the controller log `monitorScanStatusImageEnum is null`. Validated: lab, Statistics → Interference Detection lists both bands. `rogueApGlobal`/`rogueApSetting` are passive; no periodic background scan, no `bandWidth` |
-| Mesh | 🚧 | Not implemented |
-| Switch profile | 🚧 | Not implemented |
-| Gateway profile | 🚧 | Not implemented |
-| OLT profile | 🚧 | Not implemented |
+| Family | Status |
+| --- | --- |
+| [Discovery](#discovery) | ✅ |
+| [Pre-adopt](#pre-adopt) | ✅ |
+| [Pre-connect](#pre-connect) | ✅ |
+| [Device verification](#device-verification) | ✅ |
+| [System verification](#system-verification) | ✅ |
+| [Device negotiation](#device-negotiation) | ✅ |
+| [System negotiation](#system-negotiation) | ✅ |
+| [Initial sync result](#initial-sync-result) | ✅ |
+| [Inform](#inform) | 🟡 |
+| [SET](#set) | 🟡 |
+| [WLAN/radio config](#wlanradio-config) | 🟡 |
+| [SSID VLAN config](#ssid-vlan-config) | 🟡 |
+| [Management VLAN config](#management-vlan-config) | 🟡 |
+| [Client operations](#client-operations) | 🟡 |
+| [LED config](#led-config) | 🟡 |
+| [FORGET](#forget) | ✅ |
+| [GET](#get) | 🟡 |
+| [NOTIFY](#notify) | 🟡 |
+| [REPORT](#report) | 🚧 |
+| [Upgrade](#upgrade) | 🚧 |
+| [File transfer](#file-transfer) | 🚧 |
+| [Remote terminal](#remote-terminal) | 🚧 |
+| [Radio telemetry](#radio-telemetry) | 🟡 |
+| [SSID telemetry](#ssid-telemetry) | 🟡 |
+| [Client telemetry](#client-telemetry) | 🟡 |
+| [Captive portal](#captive-portal) | 🟡 |
+| [MAC filtering](#mac-filtering) | 🟡 |
+| [Per-AP SSID switch](#per-ap-ssid-switch) | 🟡 |
+| [SSID add, edit, delete](#ssid-add-edit-delete) | 🟡 |
+| [WLAN schedule](#wlan-schedule) | 🟡 |
+| [802.11 Rate Control](#80211-rate-control) | 🟡 |
+| [Radio advanced](#radio-advanced) | 🟡 |
+| [Network Check](#network-check) | 🟡 |
+| [SNMP](#snmp) | 🟡 |
+| [LLDP](#lldp) | 🟡 |
+| [Site time zone](#site-time-zone) | 🟡 |
+| [IP Settings](#ip-settings) | 🟡 Opt-in |
+| [SSH](#ssh) | ⏸️ Not applied by design |
+| [Rogue AP / interference scan](#rogue-ap--interference-scan) | 🟡 |
+| [Mesh](#mesh) | 🚧 |
+| [Switch profile](#switch-profile) | 🚧 |
+| [Gateway profile](#gateway-profile) | 🚧 |
+| [OLT profile](#olt-profile) | 🚧 |
+
+### Discovery
+
+Status: ✅
+
+- Site-scoped UDP discovery implemented.
+
+### Pre-adopt
+
+Status: ✅
+
+- `adoptPort` honored.
+
+### Pre-connect
+
+Status: ✅
+
+- First adoption and `rebuild=1` managed reconnect.
+
+### Device verification
+
+Status: ✅
+
+- Legacy V2 `cipherType=5` branch.
+
+### System verification
+
+Status: ✅
+
+- Mutual auth checked before success.
+
+### Device negotiation
+
+Status: ✅
+
+- Conservative AP component map.
+- `devCap` (mimo, supportRadioMode, supportOFDMA), `radioCap` (mimo, ofdma, mcsLevel, `maxPow` = highest usable channel `mPow` from `iw phy`; the controller's Tx Power range and High/Auto use it) and `channelInfo` (channels, width/band/DFS flags, max power) are built from `iw list` and `iw reg get`.
+- Values follow real EAPs of the same Wi-Fi generation (Observed: EAP650 adopt data; Validated: lab adoption as EAP683 UR on Controller 6.3.0.111).
+
+### System negotiation
+
+Status: ✅
+
+- Config/version metadata consumed.
+
+### Initial sync result
+
+Status: ✅
+
+- ACK validated.
+
+### Inform
+
+Status: 🟡
+
+- `upTime` as `"<days> days HH:MM:SS"` and `lanInfo.rate` as an integer string (Validated: lab, no controller errors).
+- Clients without `rssi` are left out until hostapd reports one.
+- Device, wired LAN, active hostapd clients enriched with DHCP/openNDS metadata, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*`, and aggregate `radioTraffic_*` when `ubus` is available.
+
+### SET
+
+Status: 🟡
+
+- Envelope/version ACKs plus parsed AP domains.
+- One-off commands without a version (`rogueApScan`) keep the current version.
+- Unsupported keys return local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged).
+- Common controller defaults such as `ssh`, `lldp`, `ipGroup`, `ipv6Group`, `lanSetting`, `logSetting`, and the scheduler globals are accepted as passive when they do not require OpenWrt changes.
+
+### WLAN/radio config
+
+Status: 🟡
+
+- OpenWrt UCI adapter for basic radios and PSK SSIDs.
+
+#### Radio matching
+
+- Radios are matched by their UCI `band` option (`2g`, `5g`, `6g`), not by number, since many boards have radio0 = 5 GHz: the controller's 2.4 GHz settings and SSIDs go to the `2g` radio, and a second `5g` radio (by name order) is 5 GHz-2.
+- A SET for a band no radio has is refused, and the radio number is used only when no `wifi-device` has a `band`.
+- Telemetry reports each radio under the band in its `ubus` `config.band` by the same rule.
+- Once any radio has a band, a radio without one is left out of telemetry, as its settings are refused.
+- Startup pruning of stale Auto channel lists uses the same rule, so each 5 GHz radio keeps its own channels.
+  - Validated: lab AP (radio0 = 2.4 GHz), a full sync applies each band to its radio and telemetry matches.
+  - Inferred (tests only): boards with radio0 = 5 GHz or two 5 GHz radios.
+
+#### UCI values
+
+- Values are written in single quotes with only `'` escaped, so a backslash in an SSID or key is kept (Validated: lab AP, libuci reads them back unchanged).
+
+#### WPA mode, PMF and Security
+
+- WPA Mode, PMF and 802.11r from the SSID editor (Configuration Result still lists PMF as not supported: Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support; Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied) (Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}) map to `encryption` (`psk`/`psk2`/`psk-mixed` + `+tkip+ccmp` or `+ccmp`, `sae-mixed`), `ieee80211w` and `ieee80211r`.
+- The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, and WPA-Enterprise (2) and PPSK (4, 5) are refused rather than created open (codes other than 3 Inferred from the controller's Security list).
+
+#### OWE
+
+- OWE (Enhanced Open) is Security None with OWE ticked.
+- The controller sends it only to an AP whose adoption `devCap` has `supportOwe: true`.
+- Otherwise it sends plain None (Observed: lab, Controller 6.3.0.112).
+- The agent reports `supportOwe` when `OMADA_CAP_OWE` is on (auto when `hostapd -vowe` succeeds and OpenWrt's `ap.uc` has `owe-transition`).
+- On 2.4 and 5 GHz the SSID then arrives as `securityMode` 9 with `oweSsidName` `_owe2_<name>` and no `oweEnable` (Observed: lab).
+- The SSID config also has `oweEnable`, which the controller may send with `securityMode` 0 on 6 GHz (Inferred).
+- The agent takes either as OWE.
+- It is written as `encryption owe` plus `owe_transition 1`.
+- OpenWrt then runs an open SSID with the name and a hidden OWE SSID named `<name>OWE`, and forces PMF on the OWE one (Observed: OpenWrt 25.12 `ap.uc` and `hostapd.uc`).
+- This matches the controller's help text, which says an OWE SSID counts as two SSIDs and stays open on firmware without OWE (Observed).
+- So an OWE SSID uses two of `OMADA_MAX_SSIDS`.
+- One that does not fit is left out like any other extra SSID.
+- The name must be 29 bytes or less, so `<name>OWE` fits in 32, and Hide SSID is refused, since OpenWrt always broadcasts the open SSID.
+- On 6 GHz it gets OWE only, with no open SSID (Inferred: 6 GHz allows no open networks).
+- `oweSsidName` is logged but not used: OpenWrt picks the OWE SSID's name itself (Inferred: a real EAP uses the controller's `_owe2_<name>`).
+- The SSID limit (`OMADA_MAX_SSIDS`, reported as `supportSsidNum`) counts per radio.
+  - Validated: lab AP (OpenWrt 25.12.6, wpad-basic-mbedtls), Controller 6.3.0.112: each band runs the open SSID and the hidden `<name>OWE` SSID (OWE, `ieee80211w=2`) linked to each other, a phone joined the OWE SSID with PMF, the agent reported the phone under the SSID's name, and the controller logged no errors.
+- netifd does not list the open SSID's interface, so the agent finds it among hostapd's ubus objects (`ubus list hostapd.*`) by SSID name, and adds its clients to the client list and SSID stats (Validated: lab, a laptop joined the open SSID and the agent reported it under the SSID's name with a count of 1).
+- Reconnect finds the client on the open SSID's interface too (see Client operations).
+- With the capability off, OWE SSIDs are refused as before.
+- If an earlier agent version already created such an SSID open, the refusal removes its section (also when it is off, since the WLAN schedule could turn it back on) until a SET the agent can apply rebuilds it (Validated: lab AP with a test section; the controller path for Enterprise/PPSK is Inferred, tests only).
+
+#### Wi-Fi key and cipher
+
+- The Wi-Fi key must be 8-63 bytes or 64 characters (Observed: OpenWrt 25.12 `ap.uc`/`hostapd.sh` fail the interface with `INVALID_WPA_PSK` otherwise).
+- A 64-character key must be hex, since hostapd reads it as a raw PSK, and a line break or NUL is refused because hostapd's config is line based (Inferred).
+- Such keys are refused without echoing them.
+  - Unknown: whether WPA3 clients can join a WPA2-PSK/WPA3-SAE SSID whose key is a 64-hex raw PSK.
+- `pskCipher` 2 (TKIP only, not offered by the editor) and other unknown codes are refused.
+- A leftover `enable11r` on a WPA-PSK SSID is ignored.
+
+#### 802.11r
+
+- 802.11r on WPA2-PSK and WPA/WPA2-PSK uses `ft_psk_generate_local=1` (each AP derives the FT keys from the PSK).
+- On WPA2-PSK/WPA3-SAE it uses `ft_psk_generate_local=0` with `r0kh`/`r1kh` built from `keyRrb`, because OpenWrt reads the key holders only when local generation is off and FT-SAE cannot derive keys locally (Observed: OpenWrt 25.12 `/usr/share/ucode/wifi/ap.uc` and `/lib/netifd/hostapd.sh`).
+  - Validated: lab, hostapd runs SAE FT-SAE WPA-PSK FT-PSK, the generated hostapd config holds one `r0kh` and one `r1kh` per radio, and clients connect.
+  - Unknown: roaming between two APs, and whether a real EAP uses the same key holders (see below).
+
+#### Load Balance
+
+- SSID Load Balance (`loadBalance` 0/1, Observed) writes `ieee80211k=1` (neighbour and beacon reports), plus `bss_transition=1` (802.11v) only when hostapd has WNM: `wpad-basic` refuses `bss_transition` and the radio stays down (Observed: lab, wpad-basic-mbedtls 2025.08.26; Validated: 802.11k only, radios up).
+- Nothing moves clients yet: that needs a steering daemon such as `usteer` (Unknown: how a real EAP picks which clients to move).
+
+#### Channel, width and mode
+
+- `chanWidth` enum codes map to `htmode` (Observed: 2=20, 3=40, 4=20/40, 5=80, 6=20/40/80, 7=160 MHz).
+- Auto channel uses ACS limited to `channelRange` and usable channels.
+- `OMADA_WIFI_COUNTRY` sets the country (the controller sends none).
+- `wirelessMode` codes (3 b/g, 4 b/g/n, 13 b/g/n/ax, 7 a/n, 10 a/n/ac, 16 a/n/ac/ax; Auto = key absent) select the htmode family, capped at the hardware (Validated: lab, b/g → `NOHT`/`hw_mode=g`, a/n/ac → `VHT80`, Auto → `HE`).
+
+### SSID VLAN config
+
+Status: 🟡
+
+- Opt-in UCI network interface mapping.
+- Dynamic VLAN/Option82 remain rejected unless implemented.
+
+### Management VLAN config
+
+Status: 🟡
+
+- Opt-in UCI device remapping via explicit local target variables.
+
+### Client operations
+
+Status: 🟡
+
+#### Reconnect
+
+- Reconnect/deauth through hostapd `ubus`: the agent finds the interface that has the client among `ubus list hostapd.*` (every SSID and band, including the open SSID of an OWE pair), unless `OMADA_HOSTAPD_UBUS_IFACE` names one.
+- A client on no interface is treated as already gone.
+- The agent reports the `clientAct` component (1.1, Inferred from the controller's component table).
+- Without it the controller sends no client actions (Observed: lab, 6.3.0.112).
+  - Validated: lab, Reconnect on a laptop on the open SSID of an OWE pair disconnected it on that interface and it rejoined.
+- The component also makes the controller send Block, Unblock and Lock to AP.
+
+#### Block and Unblock
+
+- Block bans the MAC in hostapd on every interface (`del_client` with `ban_time`), so the client cannot join any SSID on any band, and Unblock lifts it.
+- No setting is needed.
+- hostapd checks the ban on probe, authentication and association and answers "unable to handle new station" (Inferred: OpenWrt 25.12 hostapd `src/ap/ubus.c`).
+  - Validated: lab (OpenWrt 25.12.6, `wpad-basic-mbedtls`, controller 6.3.0.112), Block banned a phone on all 6 interfaces and it could not rejoin any SSID.
+  - After a `wifi reload` the bans were back on the new interfaces within about 25 seconds with only the 30 second check.
+  - With the hostapd start watch, after `wifi down` and `wifi up` each interface was banned in the same second hostapd logged `AP-ENABLED`.
+  - After an agent restart the bans were back within 5 seconds.
+  - Unblock lifted them and the phone rejoined.
+- hostapd keeps bans in memory only and each one ends after about 33 minutes, so the agent saves the list to `.omada-client-blocks-<mac>.json` and puts it back after an agent restart and after a `wifi reload`.
+- It bans the list on each hostapd interface as soon as the interface's ubus object appears (`ubus listen ubus.object.add`; Validated: lab with `wifi down` and `wifi up`, see above, and with an SSID edit from the controller, where both bands were recreated and banned in the same second hostapd logged `AP-ENABLED`), and checks every 30 seconds as a fallback.
+- `OMADA_CLIENT_BLOCK_INTERFACE` optionally adds an nftables drop rule.
+- Broadcast and multicast MACs are refused.
+
+#### Lock to AP
+
+- Lock to AP (client Config → Lock to Wireless Device) uses the same bans.
+- The controller sends operation 6 (LOCK_TO_AP_BLOCK) to each AP the client is not locked to, and operation 7 (LOCK_TO_AP_UNBLOCK) when the lock ends.
+- It treats an AP as able to do this when it reports `clientAct` 1.1 or later (Inferred: controller code).
+- When the lock is set, the AP the client is locked to gets nothing (Observed: lab, 6.3.0.112, the lock was saved and the Jio got no SET).
+- The agent keeps Block and Lock to AP apart in the same state file, so ending one does not lift the other, and Lock to AP adds no nftables rule.
+  - Validated: lab (Jio plus a second test agent on a Mac, controller 6.3.0.112), locking the phone to the second AP sent `clientOperation` `[6]` to the Jio, which banned the phone on all 4 interfaces and dropped it.
+  - Ending the lock sent `[7]` and the bans were lifted.
+- The controller also puts the current lock (operation 6) in an AP's full config sync, so it comes back after an agent restart or Force Provision (Observed).
+- A full sync (`configVersion`) lists every current lock for this AP as operation 6 and never sends operation 7.
+- With no lock it has no `clientOperation` key (Inferred: controller 6.3.0.112 code; Observed: lab).
+- So on a full sync the agent lifts every Lock to AP ban it does not list.
+- Block entries are left alone.
+  - Validated: lab (Jio plus the second test agent, 6.3.0.112).
+  - With the phone locked to the second AP, a forced full sync carried `[6]` and the ban stayed.
+  - With the Jio agent stopped (controller showed Heartbeat Missed), ending the lock sent nothing to the Jio.
+  - When the agent came back, the controller sent a full sync with a new config version and no `clientOperation`, and the agent dropped the ban from its file and from every interface.
+  - Before this change the ban stayed.
+- Operation 10 (LOCK_ALLOW) lifts a Lock to AP ban on this AP.
+- The controller code has a path that sends it to the AP a client is locked to, but the lab never saw it: with the phone locked to the Jio, a forced full sync and a Force Provision had no `clientOperation` (Observed).
+- The same was true with the phone connected to the Jio when it was locked and during the Force Provision (Observed: lab, 6.3.0.112).
+- So what makes the controller send operation 10 is Unknown.
+- Ending that lock sent `[7]` to the Jio itself (Observed).
+  - Unknown: whether a full sync still lists a lock whose target AP is offline.
+  - The test agent stayed "Configuring" in the controller after it stopped, so this could not be checked.
+
+#### Random MACs
+
+- Block and Lock to AP match the MAC address only.
+- Many phones and laptops use a random MAC for each network, and newer privacy modes change it from time to time, so such a client can come back under a new MAC and get past the ban (Inferred: vendor behavior).
+  - Observed: lab, a locked Android phone rejoined under a new random MAC.
+
+#### Rate limits
+
+- Rate-limits through nftables bridge policy.
+
+#### Portal Unauthorize
+
+- Portal Unauthorize (Authorized Clients → Unauthorize) sends `clientOperation` with operation 3 once per SSID and band, then operation 2 (Observed: lab, 6.3.0.112, `[3,3,3,3,2]`).
+- The agent logs the client out of openNDS (`ndsctl deauth`, plus its conntrack entries) before dropping it off Wi-Fi, so it gets the portal page again.
+- Before, only the Wi-Fi drop was done and the client came straight back still logged in (Observed).
+  - Validated: lab Jio, the phone was gone from openNDS within 2 seconds.
+
+### LED config
+
+Status: 🟡
+
+- Optional sysfs brightness adapter for `led.enable`.
+- Optional trigger adapter for `led.locate`, written in the order Linux LED rules need so the LED keeps its On/Off state after Locate (Validated: lab, Controller 6.3.0.111).
+- `wifiControlLed` remains rejected.
+
+### FORGET
+
+Status: ✅
+
+- `FORGET_REQUEST` and no-reset variant are ACKed and clear local reconnect state.
+
+### GET
+
+Status: 🟡
+
+- Handler replies with correlated `GET_RESPONSE` and unsupported-key metadata.
+
+### NOTIFY
+
+Status: 🟡
+
+- Handler replies to v1/v2 notify requests unless `nre=1`.
+- Payload-specific handlers are not implemented.
+
+### REPORT
+
+Status: 🚧
+
+- ECSP identifier and `Report.reportData` envelope are known.
+- AP client report protobuf DTOs were identified (`MonitorMessageDTO`, `ComponentDTO`, `ApClientReportDTO`, `WirelessClientDTO`), but the exact `reportData` string serializer used by device-side REPORT is not implemented yet.
+
+### Upgrade
+
+Status: 🚧
+
+- Not implemented.
+
+### File transfer
+
+Status: 🚧
+
+- Not implemented.
+
+### Remote terminal
+
+Status: 🚧
+
+- Not implemented.
+
+### Radio telemetry
+
+Status: 🟡
+
+- `wSettings_*` with the operating `ch`/`bw` from `iw dev <if> info`, `rdMode` (e.g. `a/n/ac/ax mixed`), `txPower` as `"<n>dBm"`, and `busyUti`/`txUti`/`rxUti`/`interUti` from `iw survey dump` between informs (Validated: lab UI shows mode/channel/width).
+- Aggregate `radioTraffic_*` from hostapd bytes/packet counters where available.
+
+### SSID telemetry
+
+Status: 🟡
+
+- `ssidStats_*.id` is the controller SSID id (uci `openomada_ssid_id`), `-1` for SSIDs it does not manage (Validated: lab).
+- OpenWrt SSID/client counts, BSSID in Omada MAC format, optional interface counters, and hostapd traffic counters.
+
+### Client telemetry
+
+Status: 🟡
+
+- Active hostapd station RSSI/SNR/rate/traffic enriched with DHCP IP/hostname and openNDS portal state.
+- Stale DHCP/openNDS-only clients are filtered out.
+
+### Captive portal
+
+Status: 🟡
+
+- OpenNDS enforcement, free-policy walled garden, TP-Link EAP External Portal query redirects, `clientConfig.unauth`, and client-state reporting are available on OpenWrt.
+- Hosted portal UI and Controller `/hotspot/extPortal/auth` submission are external to the agent.
+
+#### Guest network
+
+- Guest network: with `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` the agent builds `br-guest`, network `guest`, DHCP, a firewall zone that allows only DHCP, DNS and the openNDS port to the AP, forwarding to the `lan` zone and a `nat` section (MASQUERADE for the guest subnet, the `lan` zone is not changed).
+- Existing guest sections are only added to.
+- It refuses when the uplink is unknown, the subnet is narrower than /24, overlaps an address on the AP or holds the controller, `guest` already exists on another device, or no zone holds `lan`.
+- It removes what it created if a step fails or the uplink or the route to the controller changes afterwards.
+- Portal SSIDs use `guest` only once it exists.
+  - Validated: lab Jio (OpenWrt 25.12, fw4), Controller 6.3.0.112, starting from no guest network.
+  - The agent built every section, openNDS ran on `br-guest`, a phone on the portal SSID got a `10.77.0.x` lease, was Authenticated and its traffic went through the NAT rule.
+  - Inferred (tests only): the refusals and the rollback.
+
+### MAC filtering
+
+Status: 🟡
+
+- SSID editor → MAC Filtering with a MAC group.
+- Three SET keys (Observed: lab, 6.3.0.111): `macFilterGlobal` {`enable`}.
+- `macFilterList` rules {`operation`, `listId`, `ruleId`, `mac`} (a rule without `ruleId` is the group itself).
+- `macFilterAssoc` rules {`operation`, `ssidId`, `band` 0 = 2.4 GHz / 1 = 5 GHz, `listId`, `action` 0 = Deny / 1 = Allow, `type` 0 = MAC group}.
+- `operation` 1 = add, 2 = delete, 3 = update (unchanged members are resent as 3).
+- A delete with `listId` -1 removes every list from that SSID and band.
+- Edits arrive as changes (`configVersionInc`).
+- A full sync (`configVersion`) resends everything with operation 1, so the agent keeps the state, saves it to `.omada-wireless-state-<mac>.json` once `uci batch` succeeds (so a restart keeps it), and resets it on a full sync.
+- A link to a deleted group filters nothing.
+- With an Allow List linked, Deny Lists on the same SSID are ignored (Inferred: the UI offers one mode per SSID).
+- An Allow List with an empty group blocks every client (Unknown whether a real EAP does the same).
+- Applied as UCI `macfilter` allow/deny plus `maclist` on each SSID section.
+- A change rewrites every agent SSID, including ones not in that SET.
+- Refused: OUI profiles (`type` other than 0, Inferred; hostapd matches exact MACs only), other bands (Unknown), unknown codes and malformed MACs.
+  - Validated: lab, deny and allow lists reach hostapd (`deny_mac_file` / `accept_mac_file`, `macaddr_acl` 0/1), a group edit alone updates both SSIDs, filter off and group delete clear them.
+  - Not yet tested: a real client being blocked or let in (no client was connected).
+
+### Per-AP SSID switch
+
+Status: 🟡
+
+- Devices → AP → Config → Wireless → WLANs → Enable.
+  - Observed (lab, 6.3.0.111): an SSID switched off for one AP is sent with `operation` 2 (1 when on).
+  - The SSID item's `override`, `ssidEnable` and `ssidEnableChanged` fields stay absent.
+  - A full sync leaves out a band's `ssid_*` key when no SSID is on there for the AP.
+- The agent removes the SSID's section in both cases and rebuilds it when it is switched back on.
+  - Validated: lab AP, switch off (incremental and full sync) removes both bands' SSID, switch on brings them back with their key.
+
+### SSID add, edit, delete
+
+Status: 🟡
+
+- Observed (lab, 6.3.0.112): adding, editing or deleting a WLAN in the AP's WLAN group sends an incremental SET (`configVersionInc` 1) that carries only that SSID, once per band.
+- Each item has every field, with `operation` 1 for add, 3 for edit (rename and SSID Broadcast off were tested) and 2 for delete (the same code as the per-AP switch above).
+- A full sync (`configVersion`) lists every SSID on the AP with `operation` 1.
+- So the agent removes SSIDs a SET leaves out only on a full sync, and on an incremental SET only removes SSIDs sent with `operation` 2.
+  - Validated: lab AP, add, edit and delete of a test WLAN change only that SSID, and the other three stay up.
+- A full sync is not sent on every reconnect: three agent restarts whose saved `configVersion` matched the controller's got none (Observed).
+- Devices → AP → Force Provision sends one (Validated: it brought back two SSIDs an older agent version had removed).
+- Each SSID item is logged with its index, name, `operation` and field names, never the values.
+- On an incremental add, the per-radio SSID limit also counts the agent SSIDs the SET does not carry (an OWE SSID takes two slots).
+- An SSID that does not fit is left out with a warning, and an edit to an existing SSID that no longer fits keeps the SSID as it was (Inferred: tests only; Unknown whether the controller lets you add more than the AP's `supportSsidNum`).
+- Known gap: the checks before apply (`validate_update`) and the portal setup (`portal_runtime`) count only the SSIDs in the SET, not the ones already on the AP.
+- So if a portal SSID is left out for the limit, openNDS may still be set up for it (Inferred: code review, not seen in the lab; not fixed because the controller is not known to send more SSIDs than the AP allows).
+  - Unknown: whether 6.3.0.111 and older behave the same.
+
+### WLAN schedule
+
+Status: 🟡
+
+- Profiles → Time Range, linked in the SSID editor (WLAN Schedule).
+- Three SET keys (Observed: lab, 6.3.0.111): `schedulerGlobal` {`enable`, `mode` 0 (meaning Unknown)}.
+- `schedulerList` rules {`operation`, `profileId`, `ruleId`, `type`, `day`, `startH`, `startM`, `endH`, `endM`} (a rule without `ruleId` is the time range itself; `type` "Everyday", "Weekday", "Weekend" with `day` 0, or "Select Days" with `day` 1 = Monday … 7 = Sunday; Customized sends one "Select Days" rule per ticked day; an edit arrives as `operation` 2 for the old rules plus 1 for the new ones; deleting a range sends one `operation` 2 rule for the range alone).
+- `schedulerAssoc` rules {`ssidId`, `band` 0/1, `profileId`, `action` 0 = radio off during the range / 1 = radio on during the range}, with no `operation`: each rule is the SSID's whole schedule, and no `profileId` means none.
+  - Inferred: `operation` 3 = update as for the MAC filter, Weekday = Mon–Fri, Weekend = Sat–Sun, an end before the start runs past midnight, start = end means the whole day.
+- The agent keeps the state (saved with the MAC filter state) and, once a minute while connected to the controller, sets `disabled` on agent SSIDs in the site's local time (the running agent follows a site time zone change: OpenWrt's libc re-reads `/etc/TZ`, Observed) (marked `openomada_schedule_off`, so it only turns back on what it turned off).
+- Changes happen up to a minute after the range edge.
+  - Unknown: whether an EAP keeps its schedule while the controller is down (the agent checks only while connected).
+- Refused: other `type`/`day` codes, times outside 00:00–24:00, other bands and actions.
+  - Validated: lab, a "Radio On" range outside the current time turns both SSIDs off at once, an edit that covers now turns them back on, the minute check turns them off at the range end (13:05 → 13:05:35), and unlinking or deleting the range leaves them on.
+- The agent reports the `scheduler` component (`1.0`) with WLAN config.
+- Without it the controller lists WLAN Schedule as not supported on Configuration Result although it still sends the schedule (Validated: lab, the entry is gone after the change and schedule SETs still apply).
+
+### 802.11 Rate Control
+
+Status: 🟡
+
+- SSID editor → 802.11 Rate Control.
+- Each SSID item carries `rateCtl` and `manageRateCtl` (Observed: lab, 6.3.0.111).
+- 0 = off.
+- Bits 0–11 are the allowed legacy rates (1, 2, 5.5, 6, 9, 11, 12, 18, 24, 36, 48, 54 Mbps, slowest first), bit 16 = on.
+- `rateCtl` bit 17 = "Require Clients to Use Rates at or Above the Minimum Rate", bit 18 = "Send Beacons at 1 Mbps" on 2.4 GHz and "Send Beacons at 6 Mbps" on 5 GHz.
+- `manageRateCtl` carries one rate bit, the management rate (samples: 24 Mbps minimum with CCK off and require = `0x30F00`, management 18 Mbps = `0x10080`, 5 GHz 36 Mbps = `0x10E00`).
+  - Validated (lab, 6.3.0.112): bits 3–5 are 6, 9 and 11 Mbps.
+  - "Disable CCK Rates" with a 6 Mbps minimum sends `0x10FD8` (bits 3, 4 and 6–11), and the 5 GHz management slider at 6 Mbps sends `0x10008` (bit 3).
+- Agent versions before this fix read bits 3–5 as 11, 6 and 9 Mbps.
+  - Validated (lab, 6.3.0.112, after the fix): 5 GHz management at 6 Mbps with "Send Beacons at 6 Mbps" gives hostapd `basic_rates=60` and `beacon_rate=60`, and both APs come back up.
+  - Observed: with "Disable CCK Rates" ticked and the 2.4 GHz management slider showing 6 Mbps, the controller still sends 5.5 Mbps (bit 2) as the management rate, so the agent adds 5.5 Mbps back as a basic rate.
+- OpenWrt sets rates per radio, not per SSID: the agent writes `supported_rates` (allowed rates plus the management rate), `basic_rate` (the management rate, else the lowest allowed rate; with require, every allowed rate too) and `beacon_rate` (`10` on 2.4 GHz, `60` on 5 GHz) on the `wifi-device`, marked `openomada_rates`, and removes only its own options when the control is off.
+- When SSIDs on one radio ask for different settings, the radio keeps its defaults and the agent logs a warning.
+- Each agent SSID stores its own setting as `openomada_rate_ctl` (`rateCtl,manageRateCtl`), so an incremental SET that carries only one SSID still counts the others on the radio.
+- An SSID built by an older agent version has no stored setting: then the radio keeps its rates until the next full sync (Inferred: tests only).
+  - Validated (lab, 6.3.0.112): Force Provision stores the setting on every SSID.
+  - Two SSIDs at a 36 Mbps minimum with a third off leave the radio on defaults with the warning.
+  - Switching the third off for the AP (an incremental SET with only that SSID) gives hostapd `supported_rates=360 480 540`.
+  - Turning the control off again restores OpenWrt's defaults.
+  - Observed (lab, 6.3.0.112): with "require", hostapd gets every allowed rate as a basic rate on both radios.
+  - Inferred: that this matches an EAP, and the basic-rate mapping of the management rate.
+- Without the beacon bit on 5 GHz, hostapd sends beacons at the lowest basic rate (Inferred).
+- Refused: unknown bits, a control that leaves no rate on the band.
+  - Validated: lab, hostapd gets the rates on both radios (2.4 GHz 18–54 Mbps with 1 Mbps beacons, 5 GHz 36–54 Mbps) and both APs stay up.
+  - Turning it off restores OpenWrt's defaults.
+- OpenWrt's default already leaves out 802.11b rates (`legacy_rates` 0), unlike an EAP.
+  - Not checked: rates on the air (needs a sniffer).
+
+### Radio advanced
+
+Status: 🟡
+
+- `loadBalance_*` → UCI `maxassoc` (hostapd `iface_max_num_sta`), `rssi_*` → `rssi_reject_assoc_rssi`, `qosConfig_*.uapsdEnable` → `uapsd` on agent-managed SSIDs.
+- Disabled limits remove the option.
+  - Validated: lab, values reach `/var/run/hostapd-phy0.conf` and are removed again.
+- Other `qosConfig_*` WMM/EDCA fields and `wirelessAdv_*` (OFDMA, beacon/DTIM/RTS) are accepted without local changes.
+
+### Network Check
+
+Status: 🟡
+
+- Components `ping`/`traceroute`/`dnslookup`/`arptable` (`1.0`) show Tools → Network Check.
+- SET keys carry `cmdId`, `dest`, `additional{cnt, pktSize}`.
+- Output goes back as plain `NOTIFY_REQUEST` (type 80; `NOTIFY_REQUEST_V2` from an AP is rejected with "Not supported device type: ap") with `sub=5` (TROUBLESHOOTING), `nre=1`, `ctnt={cmdId, troubleshooting{msg, bof, seq, finish}}`.
+- `msg` must be base64 because the UI decodes it with `atob` (Validated: lab, 6.3.0.111).
+
+### SNMP
+
+Status: 🟡
+
+- Component `snmp` (`1.0`, advertised when `snmpd` is installed) shows Config → Services → SNMP.
+- SET key `snmp` carries `location`, `contact`, `v1v2cEnable`, `community`, `v3Enable`, `v3Username`, `v3SecurityLevel` (0 noAuthNoPriv, 1 authNoPriv, 2 authPriv), `v3AuthMode` (1 MD5, 2 SHA), `v3Password`, `v3PrivacyMode` (1 DES, 2 AES), `v3PrivacyPassword`.
+- The v3 level/mode fields and privacy password are sent only when the AP lists component `service` >= `1.1` (`ApImage.supportSnmpV3Plus`).
+- Otherwise only `v3Username`/`v3Password` arrive, so the agent advertises `service` `1.1` with `snmp`.
+- Applied to `/etc/config/snmpd` (read-only access).
+- Snmpd is stopped when both versions are off (Validated: lab, 6.3.0.111, `snmpget` v2c and v3 authPriv SHA/AES).
+
+### LLDP
+
+Status: 🟡
+
+- `devCap.supportLldp=1` with components `lldp` and `lldpInform` (`1.0`, advertised when `lldpd` and `lldpcli` are installed) shows the per-AP LLDP switch (Observed: 6.3.0.111 model templates list all three for EAPs).
+- SET key `lldp` is `{"enable": 1|0}`.
+- The controller resolves the per-AP and site settings itself.
+- On: `lldpd.config` gets `enable_lldp=1`, CDP/FDP/SONMP/EDP off, `interface` = the LAN bridge's wired ports, and the package's placeholder LLDP-MED `lldp_location` is removed.
+- Lldpd is enabled and restarted.
+- The chassis ID is a LAN port's MAC (subtype MAC), so on devices whose ports have random MACs it is not the device MAC.
+- Off: lldpd is stopped and disabled.
+- While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
+- `capabilities` is 8 characters of `0`/`1` for station, DOCSIS, telephone, router, WLAN, bridge, repeater, other.
+- A MAC chassis ID is sent as `AA-BB-CC-DD-EE-FF` (Inferred: matches how the controller writes device MACs).
+
+### Site time zone
+
+Status: 🟡
+
+- SYSTEM_NEGOTIATION carries `timeSetting` (`timeZone`, `date`, `time`, `ntpEnable`) and `dst` (`enable`, `start`, `end`, `offset`) at every connect.
+- `timeZone` is the site's standard UTC offset in minutes plus 720 (Observed: 1050 for UTC+05:30; the zone name is not sent).
+- The agent writes the offset as a POSIX TZ string to `system.@system[0].timezone` (e.g. `<+0530>-5:30`), removes `zonename`, and reloads `/etc/init.d/system`.
+- Nothing is written when it already matches.
+- `dst` carries `enable`, `offset` (seconds) and the next `start`/`end` as Unix times (Observed: London site → last Sundays of March and October 2027, 01:00 UTC).
+- They become POSIX `Mm.w.d/time` rules, e.g.
+- `<+00>0<+01>-1,M3.5.0/1,M10.5.0`.
+- A transition on one of the last 7 days of a month is taken as "last" (Inferred: the UI offers First to Fourth and Last).
+- Rules that are not "Nth weekday of the month" (some years in Chile or Israel) are approximated until the controller sends the next period.
+- Out-of-range `dst` values are ignored (standard offset only).
+- A SET without `dst` keeps the daylight-saving rules already on the AP.
+- Saving the site's time settings sends a live SET with `timeSetting` and `dst`.
+- NTP and the clock are left alone.
+- `OMADA_CAP_TIMEZONE=false` turns it off (Validated: lab, 6.3.0.111, India → `<+0530>-5:30`, London with Auto DST → rules above; London/Sydney/New York rules match tzdata for 2026–2029).
+
+### IP Settings
+
+Status: 🟡 Opt-in
+
+- Device Config → IP Settings sends SET key `lanSetting` (`connType` 0 static / 1 DHCP, `ipAddr`, `netMask`, `gateway`, `preferredDNS`, `alternateDNS`, `useFallBack`, `fallBackIp`, `fallBackMask`, `fallbackGateway`).
+- With `OMADA_CAP_IP_SETTINGS=true` it is applied to `network.<lan>` 2 s after SET_RESPONSE.
+- A detached watchdog restores the whole previous `/etc/config/network` (so other network edits made in that window are reverted too) after 180 s unless the agent opens a TCP connection to the controller from the new address.
+- The ECSP session is restarted so it binds to the new address.
+- After a rollback the controller still holds the bad setting and resends it on a full sync, so the agent skips a change it rolled back (until reboot).
+- DEVICE_NEGOTIATION reports the running `lanSetting`.
+- DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
+- While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
+- The 30 s delay is our choice (Inferred: real EAP timing unknown).
+- If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only).
+- Changing only the fallback address swaps it at once (Inferred: unit tests only).
+- Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting). (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
+
+### SSH
+
+Status: ⏸️ Not applied by design
+
+- Site Network Config → SSH sends SET key `ssh` (`sshenable`, `sshserverPort`, `layer3Access`).
+- The agent accepts it without changing dropbear: the controller default is SSH off, which would lock users out of OpenWrt's main admin path on the first config push.
+- Open an issue if you need the controller to manage SSH.
+
+### Rogue AP / interference scan
+
+Status: 🟡
+
+- `rogueApScan` runs `iw dev <ap> scan ap-force` per band in the background.
+- The next inform carries `rogueApList` (`mac`, `ssid`, `rid`, `ch`, `sec`, `bcn`, `signal`, `pm`, using the controller's security and phy-mode codes; own BSSIDs left out).
+- Sent once: a repeated list makes the controller log `monitorScanStatusImageEnum is null`.
+  - Validated: lab, Statistics → Interference Detection lists both bands.
+- `rogueApGlobal`/`rogueApSetting` are passive.
+- No periodic background scan, no `bandWidth`.
+
+### Mesh
+
+Status: 🚧
+
+- Not implemented.
+
+### Switch profile
+
+Status: 🚧
+
+- Not implemented.
+
+### Gateway profile
+
+Status: 🚧
+
+- Not implemented.
+
+### OLT profile
+
+Status: 🚧
+
+- Not implemented.
 
 ## Parked work
 
 Known gaps deliberately not being worked on now, and why.
 
-| Item | Why it is parked | What would unblock it |
-| --- | --- | --- |
-| Guest logout (portal logout domain) | The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied). What a real EAP does when a guest opens it (redirect, record removal, `EVENT_PORTAL_AUTH`) is Unknown. | Observe it on a real EAP, then map it to openNDS deauthentication (est. 2 h). |
-| Client steering (`usteer`) for Load Balance and Band Steering | Load Balance only advertises 802.11k/v; nothing moves clients. `usteer` would: nudge clients off a weak AP, fill the 802.11k neighbour list from other APs running it, and could back Band Steering (`bandSteerMode`). It only knows APs that run `usteer`, so a real EAP is not in its lists, and polite 802.11v moves need the full `wpad` package (`wpad-basic` lacks it). Whether it is needed at all is Unknown until the home roaming test. | The home roaming test (below) shows clients staying on a far AP with 802.11r on. Then add it as an opt-in: install `usteer` and full `wpad`, map Load Balance and Band Steering (est. half a day). |
-| Switch and other device profiles | The agent reports itself as an AP in several places (`device: "ap"`). A device-neutral refactor is the groundwork for switch profiles; it changes nothing visible for an AP. | A concrete switch target to test against (est. one day for the refactor). |
-| 160 MHz and DFS under country IN | wireless-regdb gives India `DFS-UNSET`, so hostapd cannot do radar detection and disables the radio; DFS channels and 160 MHz stay hidden (Validated: lab AP, OpenWrt 25.12). Patching the local regulatory database was declined. | A DFS region for IN in upstream wireless-regdb. |
-| Periodic rogue AP scan | Controller 6.3.0.111 stores an unsolicited `rogueApList` as rogue APs only on cloud-based controllers; software and hardware controllers ignore it (Observed). Scanning also costs off-channel time. | A local controller that shows the results. |
-| Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`) | SSID editor → Advanced → Conditional SSID Broadcast Control: pauses the SSID while the AP's uplink gateway or the internet is unreachable and resumes it afterwards, with an Up Delay and a Down Delay (10–300 s, default 30). The SSID item carries `ssidCondCtrl` {`ssidCtrlEnable`, `uplinkTrackType`, `upDelayTime`, `downDelayTime`}; the lab controller does not offer the option for the agent, so it is always sent off (Observed). Inferred: the controller offers it only to APs reporting a newer `ssid` component than the agent does, and raising that version would also claim other SSID features. The agent ignores the item. OpenWrt can do it (turn the SSID off with a marker, as for the WLAN schedule), but the check must keep running while the controller is unreachable, which the schedule's tick does not. Unknown: what an EAP checks for "uplink" and "internet", and the `uplinkTrackType` codes. | Test it on a real EAP (see below), then build it as an opt-in (est. half a day) and only then raise the reported `ssid` component version. |
-| Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`) | SSID editor → Advanced → Prohibit Wi-Fi Sharing: stops connected clients from sharing the Wi-Fi onward to other devices. The SSID item carries `prohibitWifiShare` (Observed: always `false` in the lab). Inferred: the controller treats the agent's reported `ssid` component version as supporting it, and shows the option where the controller edition allows it, so turning it on would report success while the agent ignores it (a known gap in "advertise only what works"). How an EAP enforces it (for example by dropping traffic whose TTL shows it was forwarded by a client) is Unknown. | Test it on a real EAP (see below), then build the same on OpenWrt (est. 1–2 h if it is TTL-based), or refuse the option while it is unsupported (est. 20 min). |
-| SET keys not seen yet | Keys the agent does not know are refused with a local error, after the known keys in the same SET are applied. Settings not used in the lab yet (for example SSID rate limits, band steering, roaming, ACL, mesh, reboot schedule, device account) may send such keys. | Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture). |
+- [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
+- [Client steering (`usteer`) for Load Balance and Band Steering](#client-steering-usteer-for-load-balance-and-band-steering)
+- [Switch and other device profiles](#switch-and-other-device-profiles)
+- [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
+- [Periodic rogue AP scan](#periodic-rogue-ap-scan)
+- [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
+- [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
+- [SET keys not seen yet](#set-keys-not-seen-yet)
+
+### Guest logout (portal logout domain)
+
+Why it is parked:
+
+- The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied).
+- What a real EAP does when a guest opens it (redirect, record removal, `EVENT_PORTAL_AUTH`) is Unknown.
+
+What would unblock it:
+
+- Observe it on a real EAP, then map it to openNDS deauthentication (est. 2 h).
+
+### Client steering (`usteer`) for Load Balance and Band Steering
+
+Why it is parked:
+
+- Load Balance only advertises 802.11k/v.
+- Nothing moves clients.
+- `usteer` would: nudge clients off a weak AP, fill the 802.11k neighbour list from other APs running it, and could back Band Steering (`bandSteerMode`).
+- It only knows APs that run `usteer`, so a real EAP is not in its lists, and polite 802.11v moves need the full `wpad` package (`wpad-basic` lacks it).
+- Whether it is needed at all is Unknown until the home roaming test.
+
+What would unblock it:
+
+- The home roaming test (below) shows clients staying on a far AP with 802.11r on.
+- Then add it as an opt-in: install `usteer` and full `wpad`, map Load Balance and Band Steering (est. half a day).
+
+### Switch and other device profiles
+
+Why it is parked:
+
+- The agent reports itself as an AP in several places (`device: "ap"`).
+- A device-neutral refactor is the groundwork for switch profiles.
+- It changes nothing visible for an AP.
+
+What would unblock it:
+
+- A concrete switch target to test against (est. one day for the refactor).
+
+### 160 MHz and DFS under country IN
+
+Why it is parked:
+
+- Wireless-regdb gives India `DFS-UNSET`, so hostapd cannot do radar detection and disables the radio.
+- DFS channels and 160 MHz stay hidden (Validated: lab AP, OpenWrt 25.12).
+- Patching the local regulatory database was declined.
+
+What would unblock it:
+
+- A DFS region for IN in upstream wireless-regdb.
+
+### Periodic rogue AP scan
+
+Why it is parked:
+
+- Controller 6.3.0.111 stores an unsolicited `rogueApList` as rogue APs only on cloud-based controllers.
+- Software and hardware controllers ignore it (Observed).
+- Scanning also costs off-channel time.
+
+What would unblock it:
+
+- A local controller that shows the results.
+
+### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
+
+Why it is parked:
+
+- SSID editor → Advanced → Conditional SSID Broadcast Control: pauses the SSID while the AP's uplink gateway or the internet is unreachable and resumes it afterwards, with an Up Delay and a Down Delay (10–300 s, default 30).
+- The SSID item carries `ssidCondCtrl` {`ssidCtrlEnable`, `uplinkTrackType`, `upDelayTime`, `downDelayTime`}.
+- The lab controller does not offer the option for the agent, so it is always sent off (Observed).
+  - Inferred: the controller offers it only to APs reporting a newer `ssid` component than the agent does, and raising that version would also claim other SSID features.
+- The agent ignores the item.
+- OpenWrt can do it (turn the SSID off with a marker, as for the WLAN schedule), but the check must keep running while the controller is unreachable, which the schedule's tick does not.
+  - Unknown: what an EAP checks for "uplink" and "internet", and the `uplinkTrackType` codes.
+
+What would unblock it:
+
+- Test it on a real EAP (see below), then build it as an opt-in (est. half a day) and only then raise the reported `ssid` component version.
+
+### Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)
+
+Why it is parked:
+
+- SSID editor → Advanced → Prohibit Wi-Fi Sharing: stops connected clients from sharing the Wi-Fi onward to other devices.
+- The SSID item carries `prohibitWifiShare` (Observed: always `false` in the lab).
+  - Inferred: the controller treats the agent's reported `ssid` component version as supporting it, and shows the option where the controller edition allows it, so turning it on would report success while the agent ignores it (a known gap in "advertise only what works").
+- How an EAP enforces it (for example by dropping traffic whose TTL shows it was forwarded by a client) is Unknown.
+
+What would unblock it:
+
+- Test it on a real EAP (see below), then build the same on OpenWrt (est. 1–2 h if it is TTL-based), or refuse the option while it is unsupported (est. 20 min).
+
+### SET keys not seen yet
+
+Why it is parked:
+
+- Keys the agent does not know are refused with a local error, after the known keys in the same SET are applied.
+- Settings not used in the lab yet (for example SSID rate limits, band steering, roaming, ACL, mesh, reboot schedule, device account) may send such keys.
+
+What would unblock it:
+
+- Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture).
 
 ## Waiting for a real EAP or switch
 
 These need a real Omada EAP or switch, or a second AP, next to the agent. Run
 them on a lab controller, never a production one.
 
-| Test | What to check |
-| --- | --- |
-| Portal logout | On a real EAP, open the controller's logout domain as an authorised guest: where does it redirect, is the guest record removed, is `EVENT_PORTAL_AUTH` sent? (est. 10 min) |
-| Management VLAN | Set a management VLAN on the AP and confirm it stays reachable from the controller, and that a bad VLAN rolls back (est. 10 min) |
-| Fixed-IP reservation | Reserve a fixed IP for the AP in the controller and confirm the AP gets it over DHCP (est. 10 min) |
-| MAC filter on a real client | Put a phone's MAC in a group on a Deny List: is the phone dropped and refused? Then switch to an Allow List with only that phone: does it connect while other devices are refused? (est. 10 min) |
-| 802.11r roaming | With two OpenWrt APs, then an OpenWrt AP and a real EAP, on one 802.11r SSID: does a client roam with FT authentication (`logread` shows `FT`) rather than a full handshake, for both WPA2-PSK and WPA2-PSK/WPA3-SAE? A full handshake between the EAP and the agent means the EAP's key holders differ from ours. Also check plain WPA-PSK and PMF Mandatory. Then, with Load Balance on, walk away from one AP and stand next to the other: does the phone move by itself, or stay on the far AP until the signal drops out? Staying means a steering daemon (`usteer`, see Parked work) is needed (est. 40 min) |
-| LLDP neighbours | With the AP cabled to an Omada switch: do the switch's chassis ID, port and capabilities show for the AP in the controller, do they clear after LLDP Off, and which chassis ID does the switch see for the AP? (est. 10 min) |
-| WLAN schedule while the controller is down | Link a time range to an SSID on a real EAP, stop the controller, and cross a range edge: does the EAP still turn the SSID off or on? The agent checks the schedule only while connected (est. 20 min) |
-| 802.11 Rate Control on the air | With a Wi-Fi sniffer (monitor mode), check that beacons and data stay at or above the minimum rate, that "Send Beacons at 1 Mbps" (2.4 GHz) and "Send Beacons at 6 Mbps" (5 GHz) send beacons at that rate, and compare the basic rates with a real EAP using the same settings; the agent's mapping of "require clients" and the management rate to basic rates is Inferred (est. 30 min) |
-| Rate Control with CCK off on a real EAP | With "Disable CCK Rates" ticked and 2.4 GHz management on, the slider shows 6 Mbps but the controller sends 5.5 Mbps as the management rate (Observed: lab, 6.3.0.112). The agent applies it, so 5.5 Mbps comes back as a basic rate. On a real EAP with the same settings, check its basic rates (sniffer or SSH): does it drop 5.5 Mbps? If so, the agent should too (est. 30 min) |
-| Prohibit Wi-Fi Sharing | On a real EAP with SSH on: record its firewall, bridge, traffic-control and kernel settings before and after turning the option on; then let a client share its connection as a hotspot and check whether a second device behind it gets internet, with the option on and off (est. 20 min) |
-| Conditional SSID Broadcast Control | On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays; capture what the EAP sends to check connectivity (est. 20 min) |
-| Lock to AP with the target AP offline | Adopt a second AP (a real EAP or a second OpenWrt agent) next to the Jio. Lock a phone to the second AP, so the Jio gets operation 6. Unplug the second AP and wait until the controller shows it Disconnected. Then force a full sync to the Jio. Does the full sync still carry operation 6 for the phone, and does the ban stay? If not, the agent lifts the ban until the lock is sent again, and the agent needs a fix. It does not know which AP a lock targets, so the fix needs a design first. Today this is Unknown (see Client operations) (est. 20 min) |
-| Radio mapping on other boards | On an OpenWrt board whose radio0 is 5 GHz, and on one with two 5 GHz radios: do the controller's band settings and SSIDs land on the right radio, does telemetry report each radio under its band, and does startup keep each 5 GHz radio's own Auto channels? The lab AP has radio0 = 2.4 GHz, so this is tested by unit tests only (est. 15 min) |
-| Portal radio id with an 802.11s mesh | The portal redirect sends `radioId` (0 = 2.4 GHz, 1 = 5 GHz, 3 = 6 GHz), which the splash script reads from `iw dev <clientif> info`. If that gives nothing, the script sends 0. Observed: lab Jio (openNDS 10.3.1, no mesh), `clientif` was `phy1-ap1` and the script's radio id function returned 1 for that 5 GHz interface. With mesh11sd, openNDS may pass `clientif` as the local interface, the mesh node MAC and the mesh interface (Inferred: openNDS `libopennds.sh`). Then `iw` fails and every portal client on a mesh node is reported as 2.4 GHz. Test: two OpenWrt APs with mesh11sd and openNDS on the gateway node. Connect a phone to the far node, open the portal and log `$clientif` in the splash script. If it has more than one word, the script should use the first word. Today this is Unknown (est. 2 h for the setup, 20 min for the fix) |
+- [Portal logout](#portal-logout)
+- [Management VLAN](#management-vlan)
+- [Fixed-IP reservation](#fixed-ip-reservation)
+- [MAC filter on a real client](#mac-filter-on-a-real-client)
+- [802.11r roaming](#80211r-roaming)
+- [LLDP neighbours](#lldp-neighbours)
+- [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down)
+- [802.11 Rate Control on the air](#80211-rate-control-on-the-air)
+- [Rate Control with CCK off on a real EAP](#rate-control-with-cck-off-on-a-real-eap)
+- [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing)
+- [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
+- [Lock to AP with the target AP offline](#lock-to-ap-with-the-target-ap-offline)
+- [Radio mapping on other boards](#radio-mapping-on-other-boards)
+- [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh)
+
+### Portal logout
+
+- On a real EAP, open the controller's logout domain as an authorised guest: where does it redirect, is the guest record removed, is `EVENT_PORTAL_AUTH` sent? (est. 10 min).
+
+### Management VLAN
+
+- Set a management VLAN on the AP and confirm it stays reachable from the controller, and that a bad VLAN rolls back (est. 10 min).
+
+### Fixed-IP reservation
+
+- Reserve a fixed IP for the AP in the controller and confirm the AP gets it over DHCP (est. 10 min).
+
+### MAC filter on a real client
+
+- Put a phone's MAC in a group on a Deny List: is the phone dropped and refused?
+- Then switch to an Allow List with only that phone: does it connect while other devices are refused? (est. 10 min).
+
+### 802.11r roaming
+
+- With two OpenWrt APs, then an OpenWrt AP and a real EAP, on one 802.11r SSID: does a client roam with FT authentication (`logread` shows `FT`) rather than a full handshake, for both WPA2-PSK and WPA2-PSK/WPA3-SAE?
+- A full handshake between the EAP and the agent means the EAP's key holders differ from ours.
+- Also check plain WPA-PSK and PMF Mandatory.
+- Then, with Load Balance on, walk away from one AP and stand next to the other: does the phone move by itself, or stay on the far AP until the signal drops out?
+- Staying means a steering daemon (`usteer`, see Parked work) is needed (est. 40 min).
+
+### LLDP neighbours
+
+- With the AP cabled to an Omada switch: do the switch's chassis ID, port and capabilities show for the AP in the controller, do they clear after LLDP Off, and which chassis ID does the switch see for the AP? (est. 10 min).
+
+### WLAN schedule while the controller is down
+
+- Link a time range to an SSID on a real EAP, stop the controller, and cross a range edge: does the EAP still turn the SSID off or on?
+- The agent checks the schedule only while connected (est. 20 min).
+
+### 802.11 Rate Control on the air
+
+- With a Wi-Fi sniffer (monitor mode), check that beacons and data stay at or above the minimum rate, that "Send Beacons at 1 Mbps" (2.4 GHz) and "Send Beacons at 6 Mbps" (5 GHz) send beacons at that rate, and compare the basic rates with a real EAP using the same settings.
+- The agent's mapping of "require clients" and the management rate to basic rates is Inferred (est. 30 min).
+
+### Rate Control with CCK off on a real EAP
+
+- With "Disable CCK Rates" ticked and 2.4 GHz management on, the slider shows 6 Mbps but the controller sends 5.5 Mbps as the management rate (Observed: lab, 6.3.0.112).
+- The agent applies it, so 5.5 Mbps comes back as a basic rate.
+- On a real EAP with the same settings, check its basic rates (sniffer or SSH): does it drop 5.5 Mbps?
+- If so, the agent should too (est. 30 min).
+
+### Prohibit Wi-Fi Sharing
+
+- On a real EAP with SSH on: record its firewall, bridge, traffic-control and kernel settings before and after turning the option on.
+- Then let a client share its connection as a hotspot and check whether a second device behind it gets internet, with the option on and off (est. 20 min).
+
+### Conditional SSID Broadcast Control
+
+- On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
+- Capture what the EAP sends to check connectivity (est. 20 min).
+
+### Lock to AP with the target AP offline
+
+- Adopt a second AP (a real EAP or a second OpenWrt agent) next to the Jio.
+- Lock a phone to the second AP, so the Jio gets operation 6.
+- Unplug the second AP and wait until the controller shows it Disconnected.
+- Then force a full sync to the Jio.
+- Does the full sync still carry operation 6 for the phone, and does the ban stay?
+- If not, the agent lifts the ban until the lock is sent again, and the agent needs a fix.
+- It does not know which AP a lock targets, so the fix needs a design first.
+- Today this is Unknown (see Client operations) (est. 20 min).
+
+### Radio mapping on other boards
+
+- On an OpenWrt board whose radio0 is 5 GHz, and on one with two 5 GHz radios: do the controller's band settings and SSIDs land on the right radio, does telemetry report each radio under its band, and does startup keep each 5 GHz radio's own Auto channels?
+- The lab AP has radio0 = 2.4 GHz, so this is tested by unit tests only (est. 15 min).
+
+### Portal radio id with an 802.11s mesh
+
+- The portal redirect sends `radioId` (0 = 2.4 GHz, 1 = 5 GHz, 3 = 6 GHz), which the splash script reads from `iw dev <clientif> info`.
+- If that gives nothing, the script sends 0.
+  - Observed: lab Jio (openNDS 10.3.1, no mesh), `clientif` was `phy1-ap1` and the script's radio id function returned 1 for that 5 GHz interface.
+- With mesh11sd, openNDS may pass `clientif` as the local interface, the mesh node MAC and the mesh interface (Inferred: openNDS `libopennds.sh`).
+- Then `iw` fails and every portal client on a mesh node is reported as 2.4 GHz.
+- Test: two OpenWrt APs with mesh11sd and openNDS on the gateway node.
+- Connect a phone to the far node, open the portal and log `$clientif` in the splash script.
+- If it has more than one word, the script should use the first word.
+- Today this is Unknown (est. 2 h for the setup, 20 min for the fix).
 
 ## Capability policy
 
