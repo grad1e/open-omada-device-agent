@@ -456,6 +456,7 @@ def build_uci_batch(
     wireless_state = wireless_state or {}
     radios = radio_sections_by_band(wireless_state)
     network_lines: list[str] = []
+    untouched = _untouched_ssid_sections(update, wireless_state)
     active_wlans = _active_wlans(update, capabilities)
     omitted_wlans = tuple(wlan for wlan in update.wlans if not any(wlan is kept for kept in active_wlans))
     vlan_ids = sorted(
@@ -489,8 +490,6 @@ def build_uci_batch(
                 hardware=capabilities.hardware_for(radio.band),
             )
         )
-    for band in update.wlan_bands:
-        lines.extend(_rate_control_lines(band, active_wlans, wireless_state, radios))
     radio_uapsd = _radio_uapsd(wireless_state)
     rebuilt = {_wlan_section(wlan) for wlan in active_wlans}
     for advanced in update.radio_advanced:
@@ -506,6 +505,9 @@ def build_uci_batch(
     removed = _removed_ssid_sections(update, rebuilt | omitted, wireless_state)
     for section in removed:
         lines.append(f"delete wireless.{section}")
+    kept = {name: band for name, band in untouched.items() if name not in removed}
+    for band in update.wlan_bands:
+        lines.extend(_rate_control_lines(band, active_wlans, wireless_state, radios, kept))
     if mac_filter_changed:
         # SSIDs this SET does not rebuild still follow the new MAC filter.
         for section, ssid_id, band in _managed_ssid_sections(wireless_state):
@@ -800,6 +802,35 @@ def active_wlans(
 _active_wlans = active_wlans
 
 
+def _untouched_ssid_sections(
+    update: ApplyDeviceConfigurationCommand,
+    wireless_state: WirelessState,
+) -> dict[str, RadioBand]:
+    """Agent SSID sections an incremental SET does not carry, with their band.
+
+    Empty on a full sync: its lists are complete, so every agent SSID it does
+    not carry is removed.
+    """
+    if update.wlan_lists_complete:
+        return {}
+    carried = {_wlan_section(wlan) for wlan in (*update.wlans, *update.wlans_off)}
+    bands = {f"openomada_{band.value}_": band for band in RadioBand}
+    result: dict[str, RadioBand] = {}
+    for name, options in wireless_state.items():
+        if (
+            name in carried
+            or options.get(".type") != "wifi-iface"
+            or options.get("openomada_managed") != "1"
+        ):
+            continue
+        # Longest prefix first, so 5g2 is not read as 5g.
+        for prefix in sorted(bands, key=len, reverse=True):
+            if name.startswith(prefix):
+                result[name] = bands[prefix]
+                break
+    return result
+
+
 def _ssid_slots(wlans: Sequence[WirelessNetwork], capabilities: PlatformCapabilities) -> int:
     return sum(2 if _owe_transition(wlan, capabilities) else 1 for wlan in wlans)
 
@@ -918,6 +949,7 @@ def _wlan_lines(
         _set("wireless", section, "network", network),
         _set("wireless", section, "ssid", wlan.name),
         _set("wireless", section, "hidden", "0" if wlan.broadcast is not False else "1"),
+        _set("wireless", section, RATE_CONTROL_SSID_OPTION, ",".join(str(code) for code in _rate_codes(wlan))),
     ]
     if wlan.client_isolation is not None:
         lines.append(_set("wireless", section, "isolate", "1" if wlan.client_isolation else "0"))
@@ -1207,6 +1239,23 @@ def _management_vlan_lines(
 # wifi-device option marking rate options the agent wrote, so it only removes
 # its own.
 RATE_CONTROL_OPTION = "openomada_rates"
+# Each agent SSID's own Rate Control as "rateCtl,manageRateCtl", so an
+# incremental SET that carries only other SSIDs can still work out the radio's rates.
+RATE_CONTROL_SSID_OPTION = "openomada_rate_ctl"
+
+
+def _stored_rate_control(value: str | None) -> RateControl | None:
+    """The Rate Control stored on an SSID section; None when missing or unreadable."""
+    if not value:
+        return None
+    try:
+        rate_ctl, manage = (int(part) for part in value.split(","))
+    except ValueError:
+        return None
+    control = RateControl.from_codes(rate_ctl, manage)
+    return None if control.unknown_bits else control
+
+
 _RATE_OPTIONS = ("supported_rates", "basic_rate", "beacon_rate")
 
 
@@ -1215,6 +1264,13 @@ def _band_rates(rate_control: RateControl, band: RadioBand) -> tuple[int, ...]:
     if band == RadioBand.TWO_G:
         return rate_control.rates
     return tuple(rate for rate in rate_control.rates if rate not in CCK_RATES)
+
+
+def _rate_codes(wlan: WirelessNetwork) -> tuple[int, int]:
+    control = wlan.rate_control
+    if control is None or not control.enabled:
+        return (0, 0)
+    return control.to_codes()
 
 
 def _rate_control_errors(wlan: WirelessNetwork) -> list[str]:
@@ -1242,20 +1298,49 @@ def _rate_control_lines(
     active_wlans: Sequence[WirelessNetwork],
     wireless_state: WirelessState,
     radios: Mapping[RadioBand, str],
+    untouched: Mapping[str, RadioBand] | None = None,
 ) -> tuple[str, ...]:
-    """Radio rate options for ``band``: hostapd sets rates per radio, not per SSID."""
-    wlans = [wlan for wlan in active_wlans if wlan.band == band]
-    sections = {_radio_section(wlan.band, wlan.radio_id, radios) for wlan in wlans}
-    if not sections and (band in radios or not radios):
+    """Radio rate options for ``band``: hostapd sets rates per radio, not per SSID.
+
+    ``untouched`` are agent SSIDs an incremental SET does not carry. Their
+    Rate Control comes from the ``openomada_rate_ctl`` option the agent wrote
+    when it built them. A radio with such an SSID that has no stored value
+    (built by an older agent version) keeps its rates until a full sync.
+    """
+    wanted_by_radio: dict[str, set[RateControl | None]] = {}
+    for wlan in active_wlans:
+        if wlan.band == band:
+            control = wlan.rate_control if wlan.rate_control is not None and wlan.rate_control.enabled else None
+            wanted_by_radio.setdefault(_radio_section(wlan.band, wlan.radio_id, radios), set()).add(control)
+    unknown: set[str] = set()
+    for name, ssid_band in (untouched or {}).items():
+        if ssid_band != band:
+            continue
+        options = wireless_state.get(name, {})
+        radio = options.get("device") or _radio_section(band, None, radios)
+        stored = _stored_rate_control(options.get(RATE_CONTROL_SSID_OPTION))
+        if stored is None:
+            unknown.add(radio)
+            continue
+        wanted_by_radio.setdefault(radio, set()).add(stored if stored.enabled else None)
+    sections = set(wanted_by_radio)
+    if not sections and not unknown and (band in radios or not radios):
         # No SSIDs left on the band: still clear the rates the agent set.
         sections = {_radio_section(band, None, radios)}
     lines: list[str] = []
     for section in sorted(sections):
-        on_radio = [wlan for wlan in wlans if _radio_section(wlan.band, wlan.radio_id, radios) == section]
-        wanted = {
-            wlan.rate_control if wlan.rate_control is not None and wlan.rate_control.enabled else None
-            for wlan in on_radio
-        }
+        wanted = wanted_by_radio.get(section, set())
+        if section in unknown:
+            owned = wireless_state.get(section, {}).get(RATE_CONTROL_OPTION) == "1"
+            if owned or any(control is not None for control in wanted):
+                # Only warn when the result could differ: the radio has agent
+                # rates, or an SSID in this SET asks for some.
+                log.warning(
+                    "An SSID on %s has no stored 802.11 Rate Control (built by an older agent version); "
+                    "the radio keeps its rates until the next full sync (Force Provision)",
+                    section,
+                )
+            continue
         control = next(iter(wanted)) if len(wanted) == 1 else None
         if len(wanted) > 1:
             log.warning(

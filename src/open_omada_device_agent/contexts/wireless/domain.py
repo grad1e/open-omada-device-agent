@@ -179,6 +179,29 @@ class RateControl:
         )
 
 
+    def to_codes(self) -> tuple[int, int]:
+        """``(rateCtl, manageRateCtl)`` for this control, as ``from_codes`` reads them.
+
+        Codes ``from_codes`` normalizes (more than one management rate bit)
+        come back normalized.
+        """
+        rate_ctl = _rate_bits(self.rates)
+        if self.enabled:
+            rate_ctl |= RATE_CONTROL_ENABLE
+        if self.require_minimum:
+            rate_ctl |= RATE_CONTROL_REQUIRE
+        if self.beacon_1mbps:
+            rate_ctl |= RATE_CONTROL_BEACON_1M
+        manage = 0
+        if self.management_rate is not None:
+            manage = _rate_bits((self.management_rate,)) | RATE_CONTROL_ENABLE
+        return rate_ctl, manage
+
+
+def _rate_bits(rates: tuple[int, ...]) -> int:
+    return sum(1 << RATE_CONTROL_RATES.index(rate) for rate in set(rates) if rate in RATE_CONTROL_RATES)
+
+
 def _rates(code: int) -> tuple[int, ...]:
     return tuple(sorted(rate for bit, rate in enumerate(RATE_CONTROL_RATES) if code >> bit & 1))
 
