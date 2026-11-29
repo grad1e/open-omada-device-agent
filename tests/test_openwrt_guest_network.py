@@ -8,8 +8,8 @@ from open_omada_device_agent.adapters.outbound.openwrt.bootstrap import (
     OpenWrtBootstrapConfig,
     OpenWrtStartupBootstrap,
 )
-from open_omada_device_agent.openwrt import CommandResult
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 ROUTE = ("ip", "-4", "route", "show", "default")
 ADDRS = ("ip", "-4", "-o", "addr", "show")

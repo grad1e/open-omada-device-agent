@@ -1,2 +1,1 @@
-"""ECSP anti-corruption layer public API."""
-from .protocol import *  # noqa: F403
+"""ECSP anti-corruption layer. Import from the submodules."""

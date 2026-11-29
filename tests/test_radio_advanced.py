@@ -11,7 +11,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.uci import (
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.capabilities import ap_components_v2
 from open_omada_device_agent.contexts.wireless.domain import ClientLimit, RadioBand
-from open_omada_device_agent.openwrt import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
 
 UCI_SHOW = """wireless.radio0=wifi-device
 wireless.radio0.band='2g'

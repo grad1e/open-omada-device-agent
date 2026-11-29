@@ -202,6 +202,10 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Removed the top-level re-export modules (`openwrt`, `ecsp`, `domain`,
+  `ap_config`, `telemetry` and others). Import each name from the module
+  that defines it. `docs/architecture.md` lists where each one moved. No
+  behavior change.
 - `scripts/deploy-openwrt.sh` needs `--host`; the default install path is
   `/root/open-omada-device-agent`. It checks host keys against your
   `known_hosts` (saving a new AP's key) instead of a throwaway file that

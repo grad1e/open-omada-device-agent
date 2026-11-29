@@ -3,11 +3,12 @@ from dataclasses import dataclass
 
 import pytest
 
-from open_omada_device_agent.domain import RadioBand, WirelessClientState
+from open_omada_device_agent.contexts.clients.domain import WirelessClientState
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
 from open_omada_device_agent.contexts.clients.domain import ClientRadioBand
-from open_omada_device_agent.openwrt import CommandResult
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
-from open_omada_device_agent.telemetry import (
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
     OpenWrtWirelessInterface,
     OpenWrtWirelessTelemetry,
     collect_openwrt_wireless_clients,
@@ -380,7 +381,12 @@ def test_inform_projection_includes_wireless_telemetry():
 
 
 def test_inform_projection_accepts_merged_dhcp_and_hostapd_clients(tmp_path):
-    from open_omada_device_agent.client_tracking import client_stats_payload, clients_from_dhcp_leases, load_dnsmasq_leases, merge_wireless_client_states
+    from open_omada_device_agent.adapters.outbound.openwrt.client_observations import (
+        client_stats_payload,
+        clients_from_dhcp_leases,
+        load_dnsmasq_leases,
+        merge_wireless_client_states,
+    )
     from open_omada_device_agent.projections.inform import InformAssembler, LanObservation
     lease_file = tmp_path / "leases"
     lease_file.write_text("1000 aa:bb:cc:dd:ee:ff 192.0.2.10 phone *\n", encoding="utf-8")

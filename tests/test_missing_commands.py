@@ -9,9 +9,9 @@ from dataclasses import replace
 
 import pytest
 
-from open_omada_device_agent.ap_config import parse_config_body
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.bootstrap import AgentSettings, build_runtime
-from open_omada_device_agent.openwrt import SubprocessRunner
+from open_omada_device_agent.adapters.outbound.openwrt.uci import SubprocessRunner
 
 MISSING = ("uci", "ubus", "wifi", "nft", "iw", "hostapd_cli", "lldpcli")
 

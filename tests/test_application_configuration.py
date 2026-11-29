@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 
 from open_omada_device_agent.application.configuration import ApplyDeviceConfiguration
-from open_omada_device_agent.domain import AccessPointConfigUpdate, LedConfig, RadioBand, RadioConfig
+from open_omada_device_agent.contexts.device.domain import LedConfig
+from open_omada_device_agent.contexts.wireless.domain import RadioBand, RadioConfig
+from open_omada_device_agent.application.commands import ApplyDeviceConfigurationCommand
 
 
 @dataclass
@@ -31,7 +33,7 @@ def test_apply_configuration_selects_ports_by_configuration_intent():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -55,7 +57,7 @@ def test_apply_configuration_stops_after_failed_adapter():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -76,7 +78,7 @@ def test_apply_configuration_requires_lab_flag_for_ack_only_keys():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -96,7 +98,7 @@ def test_apply_configuration_accepts_passive_keys_without_lab_flag():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -116,7 +118,7 @@ def test_apply_configuration_applies_supported_domains_before_ack_only_failure()
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -140,7 +142,7 @@ def test_apply_configuration_propagates_successful_partial_adapter_warning():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -162,7 +164,7 @@ def test_apply_configuration_accepts_ack_only_keys_when_lab_flag_is_enabled():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -184,7 +186,7 @@ def test_apply_configuration_applies_supported_domains_before_unsupported_key_fa
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -207,7 +209,7 @@ def test_apply_configuration_reports_unsupported_keys_alone():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -229,7 +231,7 @@ def test_apply_configuration_reports_adapter_failure_and_unsupported_keys():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -262,7 +264,7 @@ def test_apply_configuration_preflight_error_stops_before_any_port_runs():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -286,7 +288,7 @@ def test_apply_configuration_runs_ports_when_preflight_passes():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -307,7 +309,7 @@ def test_apply_configuration_reports_ack_only_and_unsupported_keys_once():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -334,7 +336,7 @@ def test_apply_configuration_reports_soft_error_and_unsupported_keys():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -360,7 +362,7 @@ def test_apply_configuration_reports_changes_made_by_the_failed_adapter():
     )
 
     result = use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,
@@ -384,7 +386,7 @@ def test_full_sync_without_client_keys_still_reaches_command_ports():
     )
 
     use_case.execute(
-        AccessPointConfigUpdate(
+        ApplyDeviceConfigurationCommand(
             sequence_id=1,
             config_version=2,
             config_version_inc=None,

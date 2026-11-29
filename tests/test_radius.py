@@ -3,7 +3,8 @@ import struct
 
 import pytest
 
-from open_omada_device_agent.domain import PortalClientState, SecretValue
+from open_omada_device_agent.contexts.portal.domain import PortalClientState
+from open_omada_device_agent.shared.domain import SecretValue
 from open_omada_device_agent.portal import PortalSessionManager
 from open_omada_device_agent.radius import (
     ACCESS_ACCEPT,

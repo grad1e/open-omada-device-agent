@@ -2,11 +2,15 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from open_omada_device_agent.ap_config import parse_config_body
-from open_omada_device_agent.domain import RadioBand
-import open_omada_device_agent.openwrt as openwrt
-from open_omada_device_agent.openwrt import CommandResult, OpenWrtUciAdapter, build_uci_batch
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+import open_omada_device_agent.adapters.outbound.openwrt.uci as openwrt
+from open_omada_device_agent.adapters.outbound.openwrt.uci import (
+    CommandResult,
+    OpenWrtUciAdapter,
+    build_uci_batch,
+)
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 
 @dataclass

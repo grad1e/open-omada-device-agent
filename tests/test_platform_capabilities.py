@@ -1,7 +1,7 @@
 import pytest
 
-from open_omada_device_agent.domain import RadioBand
-from open_omada_device_agent.platform_capabilities import (
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+from open_omada_device_agent.adapters.outbound.openwrt.capabilities import (
     capability_summary,
     detect_platform_capabilities,
 )

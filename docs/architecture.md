@@ -1,8 +1,7 @@
 # Architecture
 
-The agent uses bounded contexts with ports and adapters. The migration is
-incremental: stable top-level modules remain as compatibility façades, and new
-code imports context APIs or adapter packages directly.
+The agent uses bounded contexts with ports and adapters. Each class has one
+import path: the module that defines it. There are no re-export modules.
 
 ## Bounded contexts
 
@@ -164,14 +163,29 @@ Add its wire identifier/DTO under `adapters.inbound.ecsp`, map it to a typed
 application command, add a handler invoking a use case, and advertise the
 component only after its behavior is implemented.
 
-## Compatibility façades
+## Import paths
 
-`domain.py`, `ecsp.py`, `crypto.py`, `ap_config.py`, `openwrt.py`, and
-`session_state.py` re-export relocated APIs. They keep external imports and
-existing characterization tests working during the migration. New internal code
-must not use them. Concrete OpenWrt UCI, capability detection, telemetry, client
-observations, device commands, and portal enforcement live under
-`adapters.outbound.openwrt`. The façades contain no duplicate implementation.
+Import a name from the module that defines it. The old top-level re-export
+modules (`domain.py`, `ecsp.py`, `crypto.py`, `ap_config.py`, `openwrt.py`,
+`telemetry.py`, `device_commands.py`, `platform_capabilities.py`,
+`client_tracking.py`, `portal_enforcement.py`, `portal_runtime.py`) are gone,
+and `tests/test_architecture.py` stops them from coming back. The package
+`__init__.py` files of `adapters.inbound.ecsp` and `adapters.outbound.openwrt`
+re-export nothing.
+
+| Old path | Module now |
+| --- | --- |
+| `ecsp` | `adapters.inbound.ecsp.protocol` |
+| `crypto` | `adapters.inbound.ecsp.crypto` |
+| `ap_config` | `adapters.inbound.ecsp.mappers.configuration` |
+| `openwrt` | `adapters.outbound.openwrt.uci` |
+| `telemetry`, `device_commands`, `portal_enforcement`, `portal_runtime` | same name under `adapters.outbound.openwrt` |
+| `client_tracking` | `adapters.outbound.openwrt.client_observations` |
+| `platform_capabilities` | `adapters.outbound.openwrt.capabilities`; `PlatformCapabilities` is in `application.contracts` |
+| `domain` | the `domain.py` of each context under `contexts/`, and `shared.domain` |
+
+`session_state.py` stays. It is not a re-export: it fills in the state file,
+MAC and controller host from `config`. Only its tests use it today.
 
 ## Incremental projection debt
 

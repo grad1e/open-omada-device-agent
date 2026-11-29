@@ -15,8 +15,8 @@ from open_omada_device_agent.contexts.portal.domain import (
     PortalConfiguration,
     PortalFreePolicy,
 )
-from open_omada_device_agent.openwrt import CommandResult
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.adapters.outbound.openwrt.uci import CommandResult
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 
 # A safe AP: openNDS on a guest bridge, uplink on another device.

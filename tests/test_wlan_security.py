@@ -4,10 +4,10 @@ import pytest
 from open_omada_device_agent.adapters.outbound.openwrt.capabilities import (
     detect_platform_capabilities,
 )
-from open_omada_device_agent.ap_config import parse_config_body
-from open_omada_device_agent.domain import RadioBand
-from open_omada_device_agent.openwrt import build_uci_batch, validate_update
-from open_omada_device_agent.platform_capabilities import PlatformCapabilities
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, validate_update
+from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 FT_KEY = "00112233445566778899aabbccddeeff"  # made up
 

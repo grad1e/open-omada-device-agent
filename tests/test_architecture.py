@@ -4,11 +4,13 @@ from pathlib import Path
 
 PACKAGE = Path("src/open_omada_device_agent")
 ROOT = "open_omada_device_agent"
-COMPATIBILITY_FACADES = {
+# Removed re-export modules. Each name has one import path: its defining module.
+REMOVED_FACADES = {
     "ap_config", "client_tracking", "crypto", "device_commands", "domain", "ecsp",
     "openwrt", "platform_capabilities", "portal_enforcement", "portal_runtime",
-    "session_state", "telemetry",
+    "telemetry",
 }
+COMPATIBILITY_FACADES = REMOVED_FACADES | {"session_state"}
 
 
 def _module_name(path: Path) -> str:
@@ -116,5 +118,19 @@ def test_new_architecture_modules_do_not_use_old_facades():
         for path in _python_files(root)
         for imported in _imports(path)
         if imported.startswith(f"{ROOT}.") and imported.split(".")[1] in COMPATIBILITY_FACADES
+    ]
+    assert violations == []
+
+
+def test_removed_facades_stay_removed():
+    assert [name for name in sorted(REMOVED_FACADES) if (PACKAGE / f"{name}.py").exists()] == []
+
+
+def test_no_star_reexports():
+    violations = [
+        str(path)
+        for path in _python_files(PACKAGE)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)
     ]
     assert violations == []

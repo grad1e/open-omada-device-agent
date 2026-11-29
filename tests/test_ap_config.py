@@ -1,12 +1,12 @@
 import pytest
 
-from open_omada_device_agent.ap_config import parse_config_body, parse_set_request
-from open_omada_device_agent.domain import (
-    ClientOperationCode,
-    RadioBand,
-    validate_ssid_name,
-    validate_vlan_id,
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import (
+    parse_config_body,
+    parse_set_request,
 )
+from open_omada_device_agent.contexts.clients.domain import ClientOperationCode
+from open_omada_device_agent.contexts.networking.domain import validate_vlan_id
+from open_omada_device_agent.contexts.wireless.domain import RadioBand, validate_ssid_name
 
 
 def test_parse_radio_wlan_vlan_and_portal_config_from_set_body():
