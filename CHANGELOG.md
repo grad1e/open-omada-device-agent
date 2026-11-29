@@ -476,9 +476,9 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
-- `docs/configuration.md`: `OMADA_DEVICE_NAME` is optional and not shown anywhere. The controller
-  lists the AP by its MAC, and portal clients see the controller's login page,
-  not the openNDS gateway name (Observed: lab portal test, 6.3.0.112).
+- `docs/configuration.md`: `OMADA_DEVICE_NAME` is optional. Controller 6.3 lists
+  the AP by its MAC, and portal clients see the controller's login page, not
+  the openNDS gateway name (Observed: lab portal test, 6.3.0.112).
 - `docs/install-openwrt.md`: name `snmpd-ssl` (apk) and `snmpd` (opkg), and
   correct the JIDU6101 random-MAC note: `OMADA_DEVICE_MAC` keeps the AP's
   identity, the `br-lan` pin is for DHCP reservations, and neither fixes the
