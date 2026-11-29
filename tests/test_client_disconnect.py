@@ -160,3 +160,43 @@ def test_client_actions_component_is_reported_only_when_on():
 
     assert ap_components_v2(_caps())["clientAct"] == "1.1"
     assert "clientAct" not in ap_components_v2(_caps(supports_client_operations=False))
+
+
+class _FailingDelete(_Hostapd):
+    def __init__(self, clients, fail_on):
+        super().__init__(clients)
+        self.fail_on = fail_on
+
+    def run(self, args, *, input_text=None):
+        args = tuple(args)
+        if args[:3] == ("ubus", "call", f"hostapd.{self.fail_on}") and args[3] == "del_client":
+            self.calls.append(args)
+            return CommandResult(4, "", "Command failed: Not found")
+        return super().run(args, input_text=input_text)
+
+
+def test_client_on_two_interfaces_is_dropped_from_both():
+    runner = _Hostapd({"phy0-ap2": [MAC], "phy1-ap2": [MAC]})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert result.applied and result.changed
+    assert runner.deleted_from() == ["hostapd.phy0-ap2", "hostapd.phy1-ap2"]
+
+
+def test_failure_after_one_drop_still_reports_the_change():
+    runner = _FailingDelete({"phy0-ap2": [MAC], "phy1-ap2": [MAC]}, fail_on="phy1-ap2")
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert not result.applied
+    assert result.changed
+    assert "Not found" in result.error
+
+
+def test_failure_on_the_only_interface_reports_no_change():
+    runner = _FailingDelete({"phy1-ap2": [MAC]}, fail_on="phy1-ap2")
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
+
+    assert not result.applied and not result.changed

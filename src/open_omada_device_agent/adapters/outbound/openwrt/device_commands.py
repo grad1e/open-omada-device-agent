@@ -334,14 +334,18 @@ class OpenWrtClientControlAdapter:
             {"addr": mac, "reason": 5, "deauth": True, "ban_time": 0},
             separators=(",", ":"),
         )
+        changed = False
         for iface in interfaces:
             result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "del_client", payload])
             if result.returncode != 0:
+                # Keep changed when an earlier interface already dropped the client.
                 return DeviceCommandResult(
                     applied=False,
+                    changed=changed,
                     error=(result.stderr or result.stdout or "ubus hostapd del_client failed").strip(),
                 )
-        return DeviceCommandResult(applied=True, changed=True)
+            changed = True
+        return DeviceCommandResult(applied=True, changed=changed)
 
     def _hostapd_interfaces_with_client(self, mac: str) -> tuple[str, ...] | DeviceCommandResult:
         """The hostapd interfaces (every SSID and band) that have this client."""
