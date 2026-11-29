@@ -478,9 +478,13 @@ Status: 🟡
 - Devices → AP → Force Provision sends one (Validated: it brought back two SSIDs an older agent version had removed).
 - Each SSID item is logged with its index, name, `operation` and field names, never the values.
 - On an incremental add, the per-radio SSID limit also counts the agent SSIDs the SET does not carry (an OWE SSID takes two slots).
-- An SSID that does not fit is left out with a warning, and an edit to an existing SSID that no longer fits keeps the SSID as it was (Inferred: tests only; Unknown whether the controller lets you add more than the AP's `supportSsidNum`).
-- Known gap: the checks before apply (`validate_update`) and the portal setup (`portal_runtime`) count only the SSIDs in the SET, not the ones already on the AP.
-- So if a portal SSID is left out for the limit, openNDS may still be set up for it (Inferred: code review, not seen in the lab; not fixed because the controller is not known to send more SSIDs than the AP allows).
+- Observed (lab, 6.3.0.112): the controller lets you add more SSIDs than the AP's `supportSsidNum`. It counted an OWE SSID, a plain SSID and a third plain SSID as 4 and allowed them, but the AP needs 5 slots.
+- An add or edit that does not fit is refused: the SET gets a failed response that names the SSID, band, limit and slots used, and nothing on the AP changes (Inferred: tests only; not yet checked in the lab).
+  - The count includes the agent SSIDs the SET does not carry, and an OWE SSID takes two slots.
+  - An edit to an existing SSID that now needs more slots (for example turning on OWE) is refused the same way.
+- A full sync that lists more SSIDs than fit is refused too, except on a band where the AP has no agent SSID yet. There the SSIDs that fit are applied and the rest are left out with a warning, because refusing would leave that band with no working SSID.
+- The portal setup runs after the SSID step, so a refused portal SSID does not set up openNDS (Inferred: test).
+- Inferred: the controller keeps showing the refused SSID until you delete it there.
   - Unknown: whether 6.3.0.111 and older behave the same.
 
 ### WLAN schedule
