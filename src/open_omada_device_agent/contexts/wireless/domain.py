@@ -94,6 +94,8 @@ class RadioAdvancedConfig:
     dtim_period: int | None = None
     # Beacon interval in ms (``beaconInterval``): enabled when the mode is Custom.
     beacon_interval: ClientLimit | None = None
+    # Airtime Fairness (``airtimeFairness``).
+    airtime_fairness: bool | None = None
 
 @dataclass(frozen=True)
 class WirelessSecurity:

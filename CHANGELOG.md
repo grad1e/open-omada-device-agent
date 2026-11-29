@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Airtime Fairness. The option under Management Frame Control in the site
+  settings now reaches the radio as `airtime_mode` 1. Off removes it. The
+  radio restarts briefly when it changes.
 - Beacon Interval. A Custom value set under Management Frame Control in the
   site settings now reaches the radio as `beacon_int`. Auto removes it. The
   radio restarts briefly when the value changes. RTS Threshold and

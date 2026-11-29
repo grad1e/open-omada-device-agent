@@ -554,9 +554,13 @@ Status: 🟡
   - Observed: lab, 6.3.0.112. Custom 200 arrived as mode 1 with `beaconInterval` 200. Auto arrived as mode 0 with 300.
   - Validated: lab, Custom 250 reaches `beacon_int=250` in `/var/run/hostapd-phy0.conf`, and Auto removes it again. The radio restarts for about 10 seconds when the value changes.
 - RTS Threshold (`rtsThreshold`, 1 to 2347, where 2347 means off) is not applied.
-  - Observed: lab. The MediaTek driver refuses it. netifd logs `command failed: Not supported (-95)` and the driver value stays off (`-1`) with `rts` set to 1400.
+  - Observed: lab. With `rts` set to 1400 and after a manual `iw phy phy0 set rts 1400` (exit code 0), the driver value in `/sys/kernel/debug/ieee80211/phy0/rts_threshold` stayed `-1` (off). The MediaTek driver seems to ignore it (Inferred). The `command failed: Not supported (-95)` line in the netifd log is not about RTS: it also appears on radio restarts that set nothing.
 - Fragmentation (`fragThreshold`) is not applied. The controller UI has no field for it and always sends 2346 (Observed: lab).
-- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, airtime fairness, probe response, rates) are accepted without local changes.
+- Airtime Fairness (`airtimeFairness`, true or false) sets `airtime_mode` to 1 on the radio (hostapd shares airtime between stations by weight, equal by default), with the marker `openomada_airtime_mode`. Off removes the option only when the marker is there.
+  - Observed: lab, 6.3.0.112. The controller sent `airtimeFairness` true for 2.4 GHz and false for 5 GHz.
+  - Validated: lab, on reaches `airtime_mode=1` in `/var/run/hostapd-phy0.conf` (5 GHz unchanged) and off removes it. The radio restarts briefly when it changes.
+  - Unknown: how much the setting changes real throughput. It was not measured.
+- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, probe response, rates) are accepted without local changes.
 
 ### Network Check
 
