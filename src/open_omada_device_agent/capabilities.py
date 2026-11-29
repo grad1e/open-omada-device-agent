@@ -62,7 +62,11 @@ def ap_components_v2(
         # controller logs AP_CLIENT_OPERATION as unsupported and sends nothing
         # (Observed: lab server.log). Name and version 1.1 Inferred from the
         # controller's component table. Block/unblock ban the MAC in hostapd
-        # on every interface (client_block.py); Lock to AP is refused.
+        # on every interface (client_block.py). The controller also treats
+        # clientAct 1.1 as Lock to AP support and then sends LOCK_TO_AP_BLOCK
+        # (6) and LOCK_TO_AP_UNBLOCK (7) to the APs the client is not locked
+        # to (Inferred: controller code); those use the same hostapd bans.
+        # LOCK_ALLOW (10) is still refused.
         components["clientAct"] = "1.1"
     if capabilities.supports_wlan_config:
         # EAP650 versions in Controller 6.3.0.111: per-radio Maximum Associated

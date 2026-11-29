@@ -40,7 +40,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | MAC filtering, rate control | 🧪 | Set on the AP; not checked with a real client or on the air yet |
 | Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
-| Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP is not done yet |
+| Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP keeps the client off the other APs (not yet checked with two APs) |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
 | IP Settings | ✅ | Optional; rolls back if the controller can't be reached from the new address |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |

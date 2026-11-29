@@ -17,6 +17,11 @@ Limits (from OpenWrt 25.12 hostapd ``src/ap/ubus.c``):
   33 minutes) and re-apply every 10 minutes.
 - ``del_client`` always sends a deauthentication to the MAC, then sets the
   ban. ``ban_time`` 0 removes a ban.
+
+Lock to AP uses the same bans. The controller sends LOCK_TO_AP_BLOCK (6) to
+every AP the client is not locked to, and LOCK_TO_AP_UNBLOCK (7) when the lock
+ends. The list keeps the two reasons apart, so a MAC stays banned while it is
+blocked or locked, and ending one does not lift the other.
 """
 from __future__ import annotations
 
@@ -48,6 +53,12 @@ UBUS_CALL_TIMEOUT = "5"
 # The same deauthentication reason Reconnect uses.
 _DEAUTH_REASON = 5
 
+BLOCK = "block"
+LOCK = "lock"
+_REASONS = (BLOCK, LOCK)
+# State file key for each reason. Version 1 files only have "blocked".
+_STATE_KEYS = {BLOCK: "blocked", LOCK: "locked"}
+
 
 class HostapdClientBlocklist:
     """The blocked MACs, saved to a file and applied to all hostapd interfaces."""
@@ -65,38 +76,55 @@ class HostapdClientBlocklist:
         self._clock = clock
         self._refresh_seconds = refresh_seconds
         self._lock = threading.Lock()
-        self._blocked: set[str] = self._load()
+        self._entries: dict[str, set[str]] = self._load()
         # None forces a full re-apply on the first sync: after a restart we
         # cannot know how long the bans hostapd still holds have left.
         self._last_refresh: float | None = None
 
     @property
     def blocked(self) -> frozenset[str]:
+        """MACs blocked from the controller (not counting Lock to AP)."""
         with self._lock:
-            return frozenset(self._blocked)
+            return frozenset(self._entries[BLOCK])
 
-    def block(self, mac: str) -> tuple[bool, str]:
-        """Add ``mac`` and ban it everywhere. Returns (changed, error)."""
+    @property
+    def locked(self) -> frozenset[str]:
+        """MACs banned here because they are locked to another AP."""
         with self._lock:
-            added = mac not in self._blocked
+            return frozenset(self._entries[LOCK])
+
+    def block(self, mac: str, reason: str = BLOCK) -> tuple[bool, str]:
+        """Add ``mac`` for ``reason`` and ban it everywhere. Returns (changed, error)."""
+        with self._lock:
+            added = mac not in self._entries[reason]
             if added:
-                error = self._save(self._blocked | {mac})
+                entries = self._copy()
+                entries[reason].add(mac)
+                error = self._save(entries)
                 if error:
                     return False, error
-                self._blocked.add(mac)
+                self._entries = entries
             # A failed interface is retried by the next sync.
             banned = [self._ban(iface, mac, BAN_TIME_MS) for iface in self._interfaces()]
             return added or any(banned), ""
 
-    def unblock(self, mac: str) -> tuple[bool, str]:
-        """Remove ``mac`` and lift its ban. Returns (changed, error)."""
+    def unblock(self, mac: str, reason: str = BLOCK) -> tuple[bool, str]:
+        """Remove ``mac`` for ``reason``; lift its ban if no reason is left.
+
+        Returns (changed, error).
+        """
         with self._lock:
-            removed = mac in self._blocked
+            removed = mac in self._entries[reason]
             if removed:
-                error = self._save(self._blocked - {mac})
+                entries = self._copy()
+                entries[reason].discard(mac)
+                error = self._save(entries)
                 if error:
                     return False, error
-                self._blocked.discard(mac)
+                self._entries = entries
+            if mac in self._banned():
+                # Still blocked or locked for the other reason.
+                return removed, ""
             lifted = False
             for iface in self._interfaces():
                 # del_client also deauthenticates; only call it where the
@@ -133,9 +161,10 @@ class HostapdClientBlocklist:
             if not _valid_object_suffix(iface):
                 return
             with self._lock:
-                if not self._blocked:
+                macs = self._banned()
+                if not macs:
                     return
-                banned = sum(self._ban(iface, mac, BAN_TIME_MS) for mac in sorted(self._blocked))
+                banned = sum(self._ban(iface, mac, BAN_TIME_MS) for mac in sorted(macs))
             if banned:
                 log.info("applied client block on new hostapd.%s (%d MAC)", iface, banned)
         except Exception:  # noqa: BLE001 - a background watch must not stop
@@ -192,13 +221,20 @@ class HostapdClientBlocklist:
             thread.start()
         return threads
 
+    def _banned(self) -> set[str]:
+        return self._entries[BLOCK] | self._entries[LOCK]
+
+    def _copy(self) -> dict[str, set[str]]:
+        return {reason: set(macs) for reason, macs in self._entries.items()}
+
     def _sync_locked(self) -> None:
-        if not self._blocked:
+        macs = self._banned()
+        if not macs:
             return
         now = self._clock()
         full = self._last_refresh is None or now - self._last_refresh >= self._refresh_seconds
         for iface in self._interfaces():
-            missing = self._blocked if full else self._blocked - (self._bans(iface) or set())
+            missing = macs if full else macs - (self._bans(iface) or set())
             for mac in sorted(missing):
                 self._ban(iface, mac, BAN_TIME_MS)
             if missing and not full:
@@ -255,14 +291,15 @@ class HostapdClientBlocklist:
             return False
         return True
 
-    def _load(self) -> set[str]:
+    def _load(self) -> dict[str, set[str]]:
+        entries: dict[str, set[str]] = {reason: set() for reason in _REASONS}
         try:
             data = json.loads(self._state_file.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return set()
+            return entries
         except OSError as exc:
             log.warning("cannot read client block file %s: %s", self._state_file, exc)
-            return set()
+            return entries
         except ValueError as exc:
             # Keep the broken file, so the next Block does not overwrite it.
             aside = self._state_file.with_name(self._state_file.name + ".bad")
@@ -273,16 +310,23 @@ class HostapdClientBlocklist:
                 os.replace(self._state_file, aside)
             except OSError:
                 pass
-            return set()
-        raw = data.get("blocked") if isinstance(data, dict) else None
-        if not isinstance(raw, list):
-            return set()
-        macs = {str(mac).lower() for mac in raw}
-        # A broadcast ban would make hostapd refuse every client.
-        return {mac for mac in macs if _MAC.fullmatch(mac) and is_unicast_mac(mac)}
+            return entries
+        if not isinstance(data, dict):
+            return entries
+        for reason, key in _STATE_KEYS.items():
+            raw = data.get(key)
+            if not isinstance(raw, list):
+                continue
+            macs = {str(mac).lower() for mac in raw}
+            # A broadcast ban would make hostapd refuse every client.
+            entries[reason] = {mac for mac in macs if _MAC.fullmatch(mac) and is_unicast_mac(mac)}
+        return entries
 
-    def _save(self, blocked: set[str]) -> str:
-        text = json.dumps({"version": 1, "blocked": sorted(blocked)}, indent=2) + "\n"
+    def _save(self, entries: dict[str, set[str]]) -> str:
+        data: dict[str, object] = {"version": 2}
+        for reason, key in _STATE_KEYS.items():
+            data[key] = sorted(entries[reason])
+        text = json.dumps(data, indent=2) + "\n"
         tmp = self._state_file.with_name(self._state_file.name + ".tmp")
         try:
             if self._state_file.parent != Path():

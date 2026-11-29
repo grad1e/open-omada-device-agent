@@ -13,7 +13,7 @@ from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.clients.domain import ClientOperationCode, ClientRateConfig
 from ....shared.domain import MacAddress
-from .client_block import HostapdClientBlocklist, is_unicast_mac
+from .client_block import BLOCK, LOCK, HostapdClientBlocklist, is_unicast_mac
 from .nftables import replace_table_script
 from .uci import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
@@ -231,10 +231,7 @@ class OpenWrtClientControlAdapter:
                 ClientOperationCode.PORTAL_UNAUTH,
             }:
                 needs_hostapd = True
-            elif code in {
-                ClientOperationCode.BLOCK,
-                ClientOperationCode.UNBLOCK,
-            }:
+            elif code in _BAN_CODES:
                 needs_block = True
                 try:
                     if not is_unicast_mac(MacAddress(operation.client_mac).value):
@@ -323,6 +320,11 @@ class OpenWrtClientControlAdapter:
                 result = self._set_client_block(mac, blocked=True)
             elif code is ClientOperationCode.UNBLOCK:
                 result = self._set_client_block(mac, blocked=False)
+            elif code is ClientOperationCode.LOCK_TO_AP_BLOCK:
+                # The client is locked to another AP: keep it off this one.
+                result = self._set_client_block(mac, blocked=True, reason=LOCK)
+            elif code is ClientOperationCode.LOCK_TO_AP_UNBLOCK:
+                result = self._set_client_block(mac, blocked=False, reason=LOCK)
             else:
                 continue
             changed = changed or result.changed
@@ -482,15 +484,21 @@ class OpenWrtClientControlAdapter:
         for direction in ("-s", "-d"):
             self._runner.run(["conntrack", "-D", direction, client_ip])
 
-    def _set_client_block(self, mac: str, *, blocked: bool) -> DeviceCommandResult:
+    def _set_client_block(
+        self, mac: str, *, blocked: bool, reason: str = BLOCK
+    ) -> DeviceCommandResult:
         if self._blocklist is None:
             self._blocklist = HostapdClientBlocklist(config.CLIENT_BLOCK_STATE_FILE, self._runner)
         changed, error = (
-            self._blocklist.block(mac) if blocked else self._blocklist.unblock(mac)
+            self._blocklist.block(mac, reason)
+            if blocked
+            else self._blocklist.unblock(mac, reason)
         )
         if error:
             return DeviceCommandResult(applied=False, error=error)
-        if not self._block_interface:
+        # Lock to AP only keeps the client off this AP's Wi-Fi. The optional
+        # nftables rule drops all its traffic, which is for Block only.
+        if reason != BLOCK or not self._block_interface:
             return DeviceCommandResult(applied=True, changed=changed)
         result = self._set_client_block_nft(mac, blocked=blocked)
         return DeviceCommandResult(
@@ -539,6 +547,16 @@ class OpenWrtClientControlAdapter:
                 error=(loaded.stderr or loaded.stdout or "nft client table load failed").strip(),
             )
         return DeviceCommandResult(applied=True, changed=True)
+
+
+_BAN_CODES = frozenset(
+    {
+        ClientOperationCode.BLOCK,
+        ClientOperationCode.UNBLOCK,
+        ClientOperationCode.LOCK_TO_AP_BLOCK,
+        ClientOperationCode.LOCK_TO_AP_UNBLOCK,
+    }
+)
 
 
 def build_client_block_nftables_rules(interface: str) -> str:
