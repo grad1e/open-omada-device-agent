@@ -135,9 +135,6 @@ class OpenNdsPortalAdapter:
         self._runner = runner or SubprocessRunner()
         self._controller_host = controller_host
 
-    def _uplink(self) -> str | None:
-        return uplink_device(self._runner, self._controller_host())
-
     def uplink_capture_error(self) -> str | None:
         """Why openNDS must not run here, or None when its gateway is safe."""
         # Unset means openNDS falls back to its built-in default, br-lan
