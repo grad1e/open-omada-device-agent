@@ -47,18 +47,20 @@ def _text_error(config: SnmpConfig) -> str | None:
     The snmpd init script writes one directive per line, with the community
     and the user name as bare words. A line break would start a new directive
     and a space would add a word (Inferred from the snmpd.conf format).
+    Only the strings that get written are checked: a community is not written
+    while v1/v2c is off, nor the SNMPv3 user while v3 is off.
     """
-    secrets = {
-        "community": config.community,
-        "SNMPv3 password": config.v3_password,
-        "SNMPv3 privacy password": config.v3_privacy_password,
-    }
-    texts = {
-        "location": config.location,
-        "contact": config.contact,
-        "SNMPv3 username": config.v3_username,
-        **{name: secret.reveal() for name, secret in secrets.items() if secret is not None},
-    }
+    secrets = {}
+    texts = {"location": config.location, "contact": config.contact}
+    if config.v1v2c_enabled:
+        secrets["community"] = config.community
+    if config.v3_enabled:
+        texts["SNMPv3 username"] = config.v3_username
+        if config.v3_security_level >= 1:
+            secrets["SNMPv3 password"] = config.v3_password
+        if config.v3_security_level >= 2:
+            secrets["SNMPv3 privacy password"] = config.v3_privacy_password
+    texts.update({name: secret.reveal() for name, secret in secrets.items() if secret is not None})
     for name, value in texts.items():
         if _has_control(value):
             return f"SNMP {name} contains a line break or control character"
