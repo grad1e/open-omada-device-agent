@@ -371,3 +371,25 @@ def test_apply_configuration_reports_changes_made_by_the_failed_adapter():
     assert result.applied is False
     assert result.changed is True
     assert result.error == "refused"
+
+
+def test_full_sync_without_client_keys_still_reaches_command_ports():
+    # A full sync with no Lock to AP has no clientOperation key; the client
+    # port must still run so it can drop locks that ended.
+    commands = RecordingPort()
+    use_case = ApplyDeviceConfiguration(
+        capability_detector=object,
+        platform_ports=(),
+        command_ports=(commands,),
+    )
+
+    use_case.execute(
+        AccessPointConfigUpdate(
+            sequence_id=1,
+            config_version=2,
+            config_version_inc=None,
+            client_operations_complete=True,
+        )
+    )
+
+    assert len(commands.calls) == 1

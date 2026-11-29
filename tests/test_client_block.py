@@ -601,12 +601,122 @@ def test_lock_does_not_touch_the_nftables_block_rule(tmp_path):
     assert not any(args[0] == "nft" for args in hostapd.calls)
 
 
-def test_lock_allow_is_still_refused(tmp_path):
-    adapter, _ = _adapter(_Hostapd(), tmp_path)
+def test_lock_allow_lifts_a_lock_ban_here(tmp_path):
+    # LOCK_ALLOW (10) goes to the AP the client is locked to.
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
 
-    assert "client operation LOCK_ALLOW (10) is not implemented" in adapter.validate_update(
-        _op(10), _caps()
+    assert adapter.validate_update(_op(10), _caps()) == ()
+    result = adapter.reconcile(_op(10), _caps())
+
+    assert result.applied and result.changed
+    assert blocklist.locked == frozenset()
+    assert not any(hostapd.bans.values())
+
+
+# A full sync (configVersion) lists every current lock for this AP as
+# operation 6 and never sends 7. With no lock it has no clientOperation key.
+
+
+def _full_sync(*ops):
+    body = {"configVersion": 42}
+    if ops:
+        body["clientOperation"] = [
+            {"clientMac": mac.upper().replace(":", "-"), "operation": code} for code, mac in ops
+        ]
+    return parse_config_body(body)
+
+
+def test_full_sync_without_client_operation_drops_every_lock(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+    adapter.reconcile(_op(0, mac=OTHER), _caps())
+
+    update = _full_sync()
+    assert update.client_operations_complete
+    result = adapter.reconcile(update, _caps())
+
+    assert result.applied and result.changed
+    assert blocklist.locked == frozenset()
+    assert blocklist.blocked == {OTHER}
+    assert all(bans == {OTHER} for bans in hostapd.bans.values())
+
+
+def test_full_sync_keeps_listed_locks_and_drops_the_rest(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+    adapter.reconcile(_op(6, mac=OTHER), _caps())
+
+    result = adapter.reconcile(_full_sync((6, MAC)), _caps())
+
+    assert result.applied and result.changed
+    assert blocklist.locked == {MAC}
+    assert all(bans == {MAC} for bans in hostapd.bans.values())
+
+
+def test_full_sync_keeps_a_blocked_client_banned_when_its_lock_ends(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(0), _caps())
+    adapter.reconcile(_op(6), _caps())
+
+    adapter.reconcile(_full_sync((0, MAC)), _caps())
+
+    assert blocklist.locked == frozenset()
+    assert blocklist.blocked == {MAC}
+    assert all(MAC in bans for bans in hostapd.bans.values())
+
+
+def test_full_sync_with_lock_allow_for_this_ap_drops_the_lock(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+
+    result = adapter.reconcile(_full_sync((10, MAC)), _caps())
+
+    assert result.applied
+    assert blocklist.locked == frozenset()
+
+
+def test_incremental_set_drops_no_lock(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+
+    update = parse_config_body(
+        {
+            "configVersionInc": 1,
+            "clientOperation": [{"clientMac": OTHER.upper().replace(":", "-"), "operation": 6}],
+        }
     )
+    assert not update.client_operations_complete
+    adapter.reconcile(update, _caps())
+
+    assert blocklist.locked == {MAC, OTHER}
+
+
+def test_full_sync_without_client_actions_or_ubus_drops_nothing(tmp_path):
+    hostapd = _Hostapd()
+    adapter, blocklist = _adapter(hostapd, tmp_path)
+    adapter.reconcile(_op(6), _caps())
+
+    for caps in (_caps(supports_client_operations=False), _caps(has_ubus=False)):
+        result = adapter.reconcile(_full_sync(), caps)
+        assert result.applied and not result.changed
+    assert blocklist.locked == {MAC}
+
+
+def test_full_sync_with_nothing_locked_is_not_a_change(tmp_path):
+    hostapd = _Hostapd()
+    adapter, _ = _adapter(hostapd, tmp_path)
+
+    result = adapter.reconcile(_full_sync(), _caps())
+
+    assert result.applied and not result.changed
+    assert hostapd.del_clients() == []
 
 
 def test_lock_of_a_broadcast_mac_is_refused(tmp_path):

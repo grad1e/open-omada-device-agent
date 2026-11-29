@@ -66,7 +66,8 @@ def ap_components_v2(
         # clientAct 1.1 as Lock to AP support and then sends LOCK_TO_AP_BLOCK
         # (6) and LOCK_TO_AP_UNBLOCK (7) to the APs the client is not locked
         # to (Inferred: controller code); those use the same hostapd bans.
-        # LOCK_ALLOW (10) is still refused.
+        # LOCK_ALLOW (10) lifts any Lock to AP ban here. The controller code
+        # can send it to the AP a client is locked to; the lab has not seen it.
         components["clientAct"] = "1.1"
     if capabilities.supports_wlan_config:
         # EAP650 versions in Controller 6.3.0.111: per-radio Maximum Associated

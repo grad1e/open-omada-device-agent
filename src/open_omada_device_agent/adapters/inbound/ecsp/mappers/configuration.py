@@ -219,6 +219,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         wifi_control_led=wifi_control_led,
         client_configs=client_configs,
         client_operations=tuple(client_operations),
+        client_operations_complete=full_sync,
         client_rate_config=client_rate_config,
         rogue_ap_scan=body.get("rogueApScan") is not None,
         network_checks=_parse_network_checks(body),
