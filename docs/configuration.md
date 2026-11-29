@@ -193,7 +193,7 @@ starting cleanly.
 | --- | --- | --- |
 | `OMADA_MANAGEMENT_VLAN_INTERFACE` | empty | UCI network interface to update for management VLAN |
 | `OMADA_MANAGEMENT_VLAN_DEVICE` | empty | Base OpenWrt device, for example `br-lan` |
-| `OMADA_HOSTAPD_UBUS_IFACE` | empty | hostapd ubus object suffix for reconnect/deauth, for example `wlan0` |
+| `OMADA_HOSTAPD_UBUS_IFACE` | empty | Leave empty. Reconnect and portal logout then find the client on any SSID and band. If set to a hostapd ubus object suffix, for example `phy1-ap0`, only that interface is used |
 | `OMADA_CLIENT_BLOCK_INTERFACE` | empty | Bridge/interface used by nftables client block rules |
 | `OMADA_CLIENT_RATE_LIMIT_INTERFACE` | empty | Bridge/interface used by nftables per-client rate-limit rules |
 | `OMADA_PORTAL_INTERFACE` | empty | Fallback nftables-only portal interface; unused when openNDS is installed |
