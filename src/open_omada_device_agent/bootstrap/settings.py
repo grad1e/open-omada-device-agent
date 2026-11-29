@@ -5,10 +5,6 @@ import os
 from .. import config
 from ..application.settings import AgentSettings as RuntimeAgentSettings
 
-# Names of the guest network the agent builds (OMADA_OPENWRT_BOOTSTRAP_GUEST).
-GUEST_NETWORK = "guest"
-GUEST_BRIDGE = "br-guest"
-
 
 class AgentSettings(RuntimeAgentSettings):
     @classmethod
@@ -68,11 +64,8 @@ class AgentSettings(RuntimeAgentSettings):
             openwrt_enable_wan_management=config.OPENWRT_ENABLE_WAN_MANAGEMENT,
             openwrt_wan_zone=config.OPENWRT_WAN_ZONE,
             wifi_country=config.WIFI_COUNTRY,
-            # With the guest network on, portal SSIDs and openNDS default to it.
-            opennds_interface=config.OPENNDS_INTERFACE
-            or (GUEST_BRIDGE if config.OPENWRT_BOOTSTRAP_GUEST else ""),
-            portal_network=config.PORTAL_NETWORK
-            or (GUEST_NETWORK if config.OPENWRT_BOOTSTRAP_GUEST else ""),
+            opennds_interface=config.OPENNDS_INTERFACE,
+            portal_network=config.PORTAL_NETWORK,
             openwrt_bootstrap_guest=config.OPENWRT_BOOTSTRAP_GUEST,
             openwrt_guest_ipaddr=config.OPENWRT_GUEST_IPADDR,
             lab_ack_control_plane_config=config.LAB_ACK_CONTROL_PLANE_CONFIG,

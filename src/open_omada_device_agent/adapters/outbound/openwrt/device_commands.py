@@ -312,7 +312,8 @@ class OpenWrtClientControlAdapter:
                 result = self._deauthenticate_portal_client(mac)
                 changed = changed or result.changed
                 if not result.applied:
-                    return DeviceCommandResult(applied=False, changed=changed, error=result.error)
+                    # Still drop it off Wi-Fi and carry on with the rest.
+                    log.warning("openNDS logout of %s failed: %s", mac, result.error)
             if code in {
                 ClientOperationCode.RECONNECT,
                 ClientOperationCode.PORTAL_UNAUTH,
