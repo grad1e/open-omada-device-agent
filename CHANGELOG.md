@@ -229,6 +229,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The agent no longer exits when a UDP datagram on the discovery port has the
+  wrong JSON types (for example a `type` that is not a number), or when the
+  controller sends PRE_ADOPT_REQUEST but the TCP connection or TLS handshake
+  to it then fails. Any host could send such a datagram. Both are now logged
+  and discovery carries on. An `adoptPort` outside 1-65535 is ignored.
 - On a host without OpenWrt tools (`OMADA_PLATFORM=generic`, for example a
   test agent on a laptop), the agent no longer drops its controller session
   every few seconds. A missing tool such as `uci` or `ubus` raised an error
