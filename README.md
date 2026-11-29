@@ -35,19 +35,20 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Setup | ✅ | Setup wizard (`scripts/setup-openwrt.sh`) or step-by-step guide |
 | Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection |
 | Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
-| SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected) |
+| SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected). Adding, editing or deleting one SSID changes only that one |
 | OWE (Enhanced Open) | 🧪 | An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one |
 | MAC filtering, rate control | 🧪 | Set on the AP; not checked with a real client or on the air yet |
 | Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
+| Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP is not done yet |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
 | IP Settings | ✅ | Optional; rolls back if the controller can't be reached from the new address |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
 | VLANs | 🧪 | Optional SSID and management VLANs; management VLAN not tested on a real network yet |
-| Captive portal | ✅ | On a separate guest network, with openNDS |
-| Portal guest logout | ⏳ | |
+| Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
+| Portal guest logout | ⏳ | The logout page a guest opens themselves. Unauthorize from the controller works |
 | Band steering | ⏳ | Load Balance only advertises 802.11k (and 802.11v with the full `wpad` package); nothing moves clients yet |
 | Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
 | Mesh | ⏳ | |
