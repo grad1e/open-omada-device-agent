@@ -556,6 +556,8 @@ All notable changes to this project are documented in this file.
   interface that uses DHCP (or any protocol but `static`). Before, an AP with
   a DHCP LAN got `192.168.1.1/24` written to it and a network and Wi-Fi
   reload at every agent start that found no `ipaddr`.
+- The client count of a radio (`wSettings_*.staNum`) is now the sum over its
+  SSIDs. With more than one SSID in use it was the count of the busiest SSID.
 
 ### Documentation
 
