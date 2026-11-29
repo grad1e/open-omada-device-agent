@@ -534,11 +534,13 @@ All notable changes to this project are documented in this file.
 - SNMP: Location, Contact, the community, the SNMPv3 user name and the
   passwords are refused when they hold a line break or control character, and
   the community and user name when they hold a space. snmpd's config has one
-  directive per line, so these could add or break a directive.
+  directive per line, so these could add or break a directive. Only the
+  strings of a part that is on are checked.
 - A portal URL the agent cannot read (a port that is not a number, an
   unclosed `[`) is now ignored. Before, it raised after the portal SSID was
   already written, so openNDS was not set up and every later full sync failed
-  the same way. Walled-garden entries that are not host names are skipped.
+  the same way. Walled-garden entries that are not plain host names (letters,
+  digits, `.`, `-`, `_`, `*`) are skipped and logged.
 - Client address snooping no longer stops for 5 seconds on a DHCP frame whose
   message-type option is empty. Any Wi-Fi client could send one.
 

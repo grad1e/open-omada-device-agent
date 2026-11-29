@@ -29,7 +29,7 @@ def test_controller_host_that_cannot_be_parsed_gives_no_redirect():
     assert policy.portal_redirect_url is None
 
 
-def test_walled_garden_takes_host_names_only():
+def test_walled_garden_takes_host_names_only(caplog):
     policy = opennds_portal_policy_from_free_policy(
         PortalFreePolicy(
             url_rules=(
@@ -37,8 +37,12 @@ def test_walled_garden_takes_host_names_only():
                 {"url": "bad host.example"},
                 {"url": "ok.example/path"},
                 {"url": "*.cdn.example"},
+                {"url": "café.example"},
             ),
         )
     )
 
     assert policy.walled_garden_fqdns == ("ok.example", "*.cdn.example")
+    # A skipped entry is logged, so a missing walled-garden host can be traced.
+    assert "café.example" in caplog.text
+    assert caplog.text.count("skipping") == 3
