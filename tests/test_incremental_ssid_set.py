@@ -2,7 +2,7 @@
 
 Observed (lab, Controller 6.3.0.112): add, edit and delete of one WLAN each
 send only that SSID per band, with operation 1, 3 and 2. Radio-wide settings
-that depend on every SSID (802.11 Rate Control)
+that depend on every SSID (802.11 Rate Control, the per-radio SSID limit)
 must still count the agent SSIDs the SET does not carry.
 """
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
@@ -124,6 +124,41 @@ def test_full_sync_ignores_stored_values():
     assert "delete wireless.radio0.openomada_rates" in batch
 
 
+def test_incremental_add_over_the_limit_is_left_out(caplog):
+    state = _state(*((index, "0,0", False) for index in range(1, 5)))
+
+    with caplog.at_level("WARNING"):
+        batch = build_uci_batch(_inc(_item(5, 1)), CAPS, wireless_state=state)
+
+    assert "set wireless.openomada_2g_5=wifi-iface" not in batch
+    assert "SSID limit is 4 per radio" in caplog.text
+    assert not any(f"delete wireless.openomada_2g_{index}" == line for index in range(1, 5) for line in batch)
+
+
+def test_owe_twin_takes_two_slots_in_the_limit():
+    state = _state((1, "0,0", True), (2, "0,0", False), (3, "0,0", False))
+
+    batch = build_uci_batch(_inc(_item(4, 1)), CAPS, wireless_state=state)
+
+    assert "set wireless.openomada_2g_4=wifi-iface" not in batch
+
+
+def test_incremental_add_within_the_limit_is_built():
+    state = _state((1, "0,0", False), (2, "0,0", False), (3, "0,0", False))
+
+    batch = build_uci_batch(_inc(_item(4, 1)), CAPS, wireless_state=state)
+
+    assert "set wireless.openomada_2g_4=wifi-iface" in batch
+
+
+def test_edit_of_an_existing_ssid_does_not_count_it_twice():
+    state = _state(*((index, "0,0", False) for index in range(1, 5)))
+
+    batch = build_uci_batch(_inc(_item(4, 3)), CAPS, wireless_state=state)
+
+    assert "set wireless.openomada_2g_4=wifi-iface" in batch
+
+
 def test_same_ssid_sent_off_and_on_is_kept():
     state = _state((1, "0,0", False), (2, "0,0", False))
 
@@ -144,6 +179,61 @@ def test_older_ssid_blocks_a_rate_change_on_its_radio_with_a_warning(caplog):
     assert _radio_rate_lines(batch) == []
     # The SSID itself is still built and stores its value for next time.
     assert f"set wireless.openomada_2g_2.openomada_rate_ctl='{STORED_24}'" in batch
+
+
+def test_5g2_sections_count_on_5g2_not_5g():
+    caps = PlatformCapabilities(
+        platform="openwrt",
+        has_uci=True,
+        radio_bands=(RadioBand.TWO_G, RadioBand.FIVE_G, RadioBand.FIVE_G2),
+        max_ssids=1,
+        supports_wlan_config=True,
+        supports_wpa2_psk=True,
+    )
+    state = parse_uci_show(
+        "wireless.radio1=wifi-device\nwireless.radio1.band='5g'\n"
+        "wireless.radio2=wifi-device\nwireless.radio2.band='5g'\n"
+        "wireless.openomada_5g2_1=wifi-iface\nwireless.openomada_5g2_1.device='radio2'\n"
+        "wireless.openomada_5g2_1.openomada_managed='1'\nwireless.openomada_5g2_1.openomada_rate_ctl='0,0'\n"
+    )
+    update = parse_config_body({"configVersionInc": 1, "ssid_5G": {"radioId": 1, "ssid": [_item(1, 1)]}})
+
+    batch = build_uci_batch(update, caps, wireless_state=state)
+
+    # The 5 GHz-2 SSID does not take the only 5 GHz slot.
+    assert "set wireless.openomada_5g_1=wifi-iface" in batch
+
+
+def test_edit_that_no_longer_fits_keeps_the_ssid_as_it_was(caplog):
+    # An OWE edit needs two slots; the radio has room for one.
+    state = _state(*((index, "0,0", False) for index in range(1, 5)))
+    owe = {**_item(4, 3), "securityMode": 9, "oweEnable": 1}
+    caps = PlatformCapabilities(
+        platform="openwrt",
+        has_uci=True,
+        radio_bands=(RadioBand.TWO_G, RadioBand.FIVE_G),
+        max_ssids=4,
+        supports_wlan_config=True,
+        supports_wpa2_psk=True,
+        supports_owe=True,
+    )
+
+    with caplog.at_level("WARNING"):
+        batch = build_uci_batch(_inc(owe), caps, wireless_state=state)
+
+    assert "delete wireless.openomada_2g_4" not in batch
+    assert "set wireless.openomada_2g_4=wifi-iface" not in batch
+    assert "other agent SSIDs already take 3 slots on 2g" in caplog.text
+    assert "left out openomada_2g_4 (kept as they were)" in caplog.text
+
+
+def test_new_ssid_over_the_limit_is_not_built():
+    state = _state(*((index, "0,0", False) for index in range(1, 5)))
+
+    batch = build_uci_batch(_inc(_item(5, 1)), CAPS, wireless_state=state)
+
+    # A delete of the missing section is harmless (uci batch returns 0).
+    assert not any(line.startswith("set wireless.openomada_2g_5") for line in batch)
 
 
 def test_older_ssid_without_rates_in_use_logs_no_warning(caplog):

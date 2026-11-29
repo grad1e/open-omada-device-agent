@@ -457,8 +457,25 @@ def build_uci_batch(
     radios = radio_sections_by_band(wireless_state)
     network_lines: list[str] = []
     untouched = _untouched_ssid_sections(update, wireless_state)
-    active_wlans = _active_wlans(update, capabilities)
+    existing_slots = _existing_slots(untouched, wireless_state)
+    active_wlans = _active_wlans(update, capabilities, existing_slots)
     omitted_wlans = tuple(wlan for wlan in update.wlans if not any(wlan is kept for kept in active_wlans))
+    # An incremental SSID edit that no longer fits keeps the SSID as it was
+    # rather than deleting a working SSID the controller still lists.
+    stale_wlans = tuple(
+        wlan for wlan in omitted_wlans if not update.wlan_lists_complete and _wlan_section(wlan) in wireless_state
+    )
+    if untouched and len(active_wlans) < len(_active_wlans(update, capabilities)):
+        for band in dict.fromkeys(wlan.band for wlan in omitted_wlans):
+            log.warning(
+                "SSID limit is %s per radio and other agent SSIDs already take %s slots on %s; "
+                "left out %s%s",
+                capabilities.max_ssids,
+                existing_slots.get(band, 0),
+                band.value,
+                ", ".join(_wlan_section(wlan) for wlan in omitted_wlans if wlan.band == band),
+                " (kept as they were)" if any(wlan.band == band for wlan in stale_wlans) else "",
+            )
     vlan_ids = sorted(
         {
             wlan.vlan.vlan_id
@@ -499,13 +516,15 @@ def build_uci_batch(
         lines.extend(_radio_advanced_lines(advanced, section, wireless_state, skip=rebuilt))
     for section in _default_sections(active_wlans, radios):
         lines.append(_set("wireless", section, "disabled", "1"))
+    stale = {_wlan_section(wlan): wlan.band for wlan in stale_wlans}
     for wlan in omitted_wlans:
-        lines.append(f"delete wireless.{_wlan_section(wlan)}")
-    omitted = {_wlan_section(wlan) for wlan in omitted_wlans}
-    removed = _removed_ssid_sections(update, rebuilt | omitted, wireless_state)
+        if _wlan_section(wlan) not in stale:
+            lines.append(f"delete wireless.{_wlan_section(wlan)}")
+    omitted = {_wlan_section(wlan) for wlan in omitted_wlans} - set(stale)
+    removed = _removed_ssid_sections(update, rebuilt | omitted | set(stale), wireless_state)
     for section in removed:
         lines.append(f"delete wireless.{section}")
-    kept = {name: band for name, band in untouched.items() if name not in removed}
+    kept = {name: band for name, band in {**untouched, **stale}.items() if name not in removed}
     for band in update.wlan_bands:
         lines.extend(_rate_control_lines(band, active_wlans, wireless_state, radios, kept))
     if mac_filter_changed:
@@ -774,6 +793,7 @@ def _capacity_warning(
 def active_wlans(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
+    existing: Mapping[RadioBand, int] | None = None,
 ) -> tuple[WirelessNetwork, ...]:
     """The SSIDs that fit in ``max_ssids`` on their radio, in the controller's order.
 
@@ -781,11 +801,13 @@ def active_wlans(
     and ``iw`` limits AP interfaces per radio. An OWE transition SSID takes
     two slots: it runs an open SSID and a hidden OWE one (the controller's own
     help says it counts as two SSID entries). On each radio, the first SSID
-    that does not fit and all after it are left out.
+    that does not fit and all after it are left out. ``existing`` counts the
+    slots already taken by agent SSIDs this SET does not carry (an incremental
+    SET lists only the SSIDs that changed).
     """
     limit = max(0, capabilities.max_ssids)
     active: list[WirelessNetwork] = []
-    used: dict[RadioBand, int] = {}
+    used: dict[RadioBand, int] = dict(existing or {})
     full: set[RadioBand] = set()
     for wlan in update.wlans:
         if wlan.band in full:
@@ -829,6 +851,15 @@ def _untouched_ssid_sections(
                 result[name] = bands[prefix]
                 break
     return result
+
+
+def _existing_slots(sections: Mapping[str, RadioBand], wireless_state: WirelessState) -> dict[RadioBand, int]:
+    """SSID slots the untouched sections take per band (an OWE transition SSID takes two)."""
+    used: dict[RadioBand, int] = {}
+    for name, band in sections.items():
+        twin = wireless_state.get(name, {}).get("owe_transition") == "1"
+        used[band] = used.get(band, 0) + (2 if twin else 1)
+    return used
 
 
 def _ssid_slots(wlans: Sequence[WirelessNetwork], capabilities: PlatformCapabilities) -> int:

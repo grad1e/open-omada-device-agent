@@ -205,6 +205,12 @@ All notable changes to this project are documented in this file.
   works out the radio's rates from all of them. An SSID built by an older
   agent version has no stored value, so its radio keeps its rates until the
   next full sync (Force Provision sends one).
+- An incremental add could go over the per-radio SSID limit, since only
+  the SSIDs in the SET were counted. The agent now counts the other agent
+  SSIDs too and leaves out an SSID that does not fit, with a warning. An
+  edit to an existing SSID that no longer fits (for example turning on OWE,
+  which takes two slots) keeps the SSID as it was instead of deleting it.
+
 - Adding a WLAN to the AP's WLAN group removed every other SSID from the AP.
   An incremental SET (`configVersionInc`) carries only the SSIDs that
   changed, each with an `operation` (1 add, 2 delete, 3 edit), but the agent
