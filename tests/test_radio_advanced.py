@@ -19,6 +19,7 @@ wireless.radio0.maxassoc='30'
 wireless.radio1=wifi-device
 wireless.radio1.band='5g'
 wireless.radio1.openomada_uapsd='0'
+wireless.radio1.openomada_dtim='2'
 wireless.radio1.rssi_reject_assoc_rssi='-75'
 wireless.openomada_2g_1=wifi-iface
 wireless.openomada_2g_1.device='radio0'
@@ -177,3 +178,32 @@ def test_components_follow_wlan_support():
     assert components["rssiFilter"] == "1.0"
     assert components["qos"] == "1.0"
     assert components["wlanAdv"] == "1.1"
+
+
+def test_batch_sets_dtim_on_the_radio_and_its_managed_ssids():
+    update = parse_config_body({"wirelessAdv_2G": {"radioId": 0, "dtimPeriod": 3}})
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert "set wireless.radio0.openomada_dtim='3'" in batch
+    assert "set wireless.openomada_2g_1.dtim_period='3'" in batch
+    assert not any("default_radio0.dtim_period" in line for line in batch)
+
+
+def test_dtim_outside_the_controller_range_is_ignored():
+    update = parse_config_body({"wirelessAdv_2G": {"radioId": 0, "dtimPeriod": 0}})
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert not any("dtim" in line for line in batch)
+
+
+def test_rebuilt_ssids_get_the_radio_dtim_setting_again():
+    update = parse_config_body(
+        {"ssid_5G": {"ssid": [{"ssidName": "lab", "ssidId": 7}]}}
+    )
+    section = _wlan_section(update.wlans[0])
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert f"set wireless.{section}.dtim_period='2'" in batch
