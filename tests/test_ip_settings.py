@@ -65,9 +65,9 @@ def test_mapper_reads_static_and_dhcp_modes():
         dns=("192.0.2.1",),
     )
     dhcp = parse_config_body(
-        {"lanSetting": {"connType": 1, "useFallBack": True, "fallBackIp": "192.168.0.254"}}
+        {"lanSetting": {"connType": 1, "useFallBack": True, "fallBackIp": "192.0.2.254"}}
     ).lan_ip
-    assert dhcp.mode == "dhcp" and dhcp.fallback_enabled and dhcp.fallback_ip == "192.168.0.254"
+    assert dhcp.mode == "dhcp" and dhcp.fallback_enabled and dhcp.fallback_ip == "192.0.2.254"
 
 
 def test_unknown_conn_type_leaves_the_address_alone():

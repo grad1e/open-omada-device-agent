@@ -153,11 +153,11 @@ def test_builds_opennds_policy_with_portal_url_from_free_policy():
         ),
         portal_configs=(),
         controller_host="192.0.2.1",
-        site_name="Pereque Mirim",
+        site_name="Example Site",
     )
 
     assert policy.portal_redirect_url == "https://mediabeach.com.br/portal/c00e9a43"
-    assert policy.site_name == "Pereque Mirim"
+    assert policy.site_name == "Example Site"
 
 
 def test_builds_opennds_policy_with_controller_entry_fallback():
@@ -178,14 +178,14 @@ def test_builds_openomada_redirect_themespec_with_omada_eap_parameters():
         portal_configs=(
             PortalConfiguration(
                 redirect_url="https://example.com/after-login",
-                site_id="ffff16a3ab739b57bd5247ec2ff8b",
-                site_name="Pereque Mirim",
-                ssid_list=("Ubatuba - Wifi Grátis",),
+                site_id="0123456789abcdef0123456789abc",
+                site_name="Example Site",
+                ssid_list=("Example - Guest Café",),
             ),
         ),
         controller_host="",
         device_mac="02:11:22:33:44:55",
-        site_id="ffff16a3ab739b57bd5247ec2ff8b",
+        site_id="0123456789abcdef0123456789abc",
     )
     script = build_openomada_redirect_themespec(policy)
 
@@ -212,20 +212,20 @@ def test_openomada_redirect_themespec_emits_tp_link_external_portal_url():
         portal_configs=(
             PortalConfiguration(
                 redirect_url="https://example.com/after-login",
-                site_id="ffff16a3ab739b57bd5247ec2ff8b",
-                site_name="Pereque Mirim",
-                ssid_list=("Ubatuba - Wifi Grátis",),
+                site_id="0123456789abcdef0123456789abc",
+                site_name="Example Site",
+                ssid_list=("Example - Guest Café",),
             ),
         ),
         controller_host="",
         device_mac="02:11:22:33:44:55",
-        site_id="ffff16a3ab739b57bd5247ec2ff8b",
+        site_id="0123456789abcdef0123456789abc",
     )
     script = "\n".join(
         (
             build_openomada_redirect_themespec(policy),
             "clientmac='aa:bb:cc:dd:ee:ff'",
-            "clientip='192.168.1.123'",
+            "clientip='192.0.2.123'",
             "clientif=''",
             "originurl='http%3A%2F%2Forigin.example%2Fpath'",
             "date() { printf '%s\\n' '1787784794'; }",
@@ -243,11 +243,11 @@ def test_openomada_redirect_themespec_emits_tp_link_external_portal_url():
 
     assert "https://mediabeach.com.br/portal/c00e9a43?x=1&amp;y=2" in result.stdout
     assert "clientMac=AA-BB-CC-DD-EE-FF" in result.stdout
-    assert "clientIp=192.168.1.123" in result.stdout
+    assert "clientIp=192.0.2.123" in result.stdout
     assert "t=1787784794" in result.stdout
-    assert "site=ffff16a3ab739b57bd5247ec2ff8b" in result.stdout
+    assert "site=0123456789abcdef0123456789abc" in result.stdout
     assert "apMac=02-11-22-33-44-55" in result.stdout
-    assert "ssidName=Ubatuba+-+Wifi+Gr%C3%A1tis" in result.stdout
+    assert "ssidName=Example+-+Guest+Caf%C3%A9" in result.stdout
     assert "radioId=0" in result.stdout
     assert "redirectUrl=https%3A%2F%2Fexample.com%2Fafter-login" in result.stdout
 
@@ -257,7 +257,7 @@ def test_openomada_redirect_themespec_decodes_iw_hex_escaped_ssid():
         free_policy=PortalFreePolicy(
             url_rules=({"url": "mediabeach.com.br/portal/c00e9a43"},)
         ),
-        portal_configs=(PortalConfiguration(site_name="Pereque Mirim"),),
+        portal_configs=(PortalConfiguration(site_name="Example Site"),),
         controller_host="",
         device_mac="02:11:22:33:44:55",
     )
@@ -267,7 +267,7 @@ def test_openomada_redirect_themespec_decodes_iw_hex_escaped_ssid():
             "_openomada_backslash_unescape() { printf '%s' \"$1\"; }",
             "iw() {",
             "    printf '%s\\n' 'Interface phy0-ap0'",
-            "    printf '%s\\n' '        ssid Ubatuba - Wifi Gr\\xc3\\xa1tis'",
+            "    printf '%s\\n' '        ssid Example - Guest Caf\\xc3\\xa9'",
             "    printf '%s\\n' '        channel 6 (2437 MHz), width: 20 MHz'",
             "}",
             "clientmac='aa:bb:cc:dd:ee:ff'",
@@ -284,7 +284,7 @@ def test_openomada_redirect_themespec_decodes_iw_hex_escaped_ssid():
         capture_output=True,
     )
 
-    assert "ssidName=Ubatuba+-+Wifi+Gr%C3%A1tis" in result.stdout
+    assert "ssidName=Example+-+Guest+Caf%C3%A9" in result.stdout
 
 
 def test_openomada_redirect_themespec_decodes_opennds_html_escaped_origin_url():
@@ -292,7 +292,7 @@ def test_openomada_redirect_themespec_decodes_opennds_html_escaped_origin_url():
         free_policy=PortalFreePolicy(
             url_rules=({"url": "mediabeach.com.br/portal/c00e9a43"},)
         ),
-        portal_configs=(PortalConfiguration(site_id="ffff16a3ab739b57bd5247ec2ff8b"),),
+        portal_configs=(PortalConfiguration(site_id="0123456789abcdef0123456789abc"),),
         controller_host="",
         device_mac="02:11:22:33:44:55",
     )
@@ -300,7 +300,7 @@ def test_openomada_redirect_themespec_decodes_opennds_html_escaped_origin_url():
         (
             build_openomada_redirect_themespec(policy),
             "clientmac='aa:bb:cc:dd:ee:ff'",
-            "clientip='192.168.1.123'",
+            "clientip='192.0.2.123'",
             "clientif=''",
             "originurl='http:&#47;&#47;connectivitycheck.gstatic.com&#47;generate_204'",
             "generate_splash_sequence",

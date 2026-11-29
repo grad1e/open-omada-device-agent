@@ -47,14 +47,14 @@ def _dhcp(op, message_type, *, chaddr=CLIENT, yiaddr="0.0.0.0", options=()):
     return fixed + opts + b"\xff"
 
 
-def _dhcp_request(hostname=b"Pad-6", requested="192.168.0.101"):
+def _dhcp_request(hostname=b"Example-Tablet", requested="192.0.2.101"):
     body = _dhcp(1, 3, options=((50, ipaddress.IPv4Address(requested).packed), (12, hostname)))
     return _eth(CLIENT, 0x0800, _ipv4_udp("0.0.0.0", "255.255.255.255", 68, 67, body))
 
 
 def _arp(sender_ip, sender_mac=CLIENT):
     payload = struct.pack("!HHBBH", 1, 0x0800, 6, 4, 1) + sender_mac
-    payload += ipaddress.IPv4Address(sender_ip).packed + b"\0" * 6 + ipaddress.IPv4Address("192.168.0.1").packed
+    payload += ipaddress.IPv4Address(sender_ip).packed + b"\0" * 6 + ipaddress.IPv4Address("192.0.2.1").packed
     return _eth(sender_mac, 0x0806, payload)
 
 
@@ -75,16 +75,16 @@ def _mdns_response(name, address):
 def test_dhcp_request_gives_name_and_requested_address():
     (obs,) = parse_frame(_dhcp_request())
 
-    assert (obs.mac, obs.ipv4, obs.hostname) == ("02:aa:bb:cc:dd:01", "192.168.0.101", "Pad-6")
+    assert (obs.mac, obs.ipv4, obs.hostname) == ("02:aa:bb:cc:dd:01", "192.0.2.101", "Example-Tablet")
 
 
 def test_dhcp_ack_gives_assigned_address_for_chaddr():
-    body = _dhcp(2, 5, yiaddr="192.168.0.120")
-    frame = _eth(ROUTER, 0x0800, _ipv4_udp("192.168.0.1", "255.255.255.255", 67, 68, body))
+    body = _dhcp(2, 5, yiaddr="192.0.2.120")
+    frame = _eth(ROUTER, 0x0800, _ipv4_udp("192.0.2.1", "255.255.255.255", 67, 68, body))
 
     (obs,) = parse_frame(frame)
 
-    assert (obs.mac, obs.ipv4, obs.hostname) == ("02:aa:bb:cc:dd:01", "192.168.0.120", None)
+    assert (obs.mac, obs.ipv4, obs.hostname) == ("02:aa:bb:cc:dd:01", "192.0.2.120", None)
 
 
 def test_dhcp_discover_without_name_is_ignored():
@@ -95,38 +95,38 @@ def test_dhcp_discover_without_name_is_ignored():
 
 
 def test_arp_gives_sender_address_and_skips_probes():
-    (obs,) = parse_frame(_arp("192.168.0.104"))
+    (obs,) = parse_frame(_arp("192.0.2.104"))
 
-    assert (obs.mac, obs.ipv4) == ("02:aa:bb:cc:dd:01", "192.168.0.104")
+    assert (obs.mac, obs.ipv4) == ("02:aa:bb:cc:dd:01", "192.0.2.104")
     assert parse_frame(_arp("0.0.0.0")) == ()
 
 
 def test_neighbour_discovery_gives_ipv6_but_dad_probes_do_not():
     ns = bytes([135, 0, 0, 0]) + b"\0" * 20
-    (obs,) = parse_frame(_eth(CLIENT, 0x86DD, _ipv6("fe80::1036:6b0b:53ce:e8c", 58, ns)))
+    (obs,) = parse_frame(_eth(CLIENT, 0x86DD, _ipv6("fe80::2", 58, ns)))
 
-    assert obs.ipv6 == ("fe80::1036:6b0b:53ce:e8c",)
+    assert obs.ipv6 == ("fe80::2",)
     assert parse_frame(_eth(CLIENT, 0x86DD, _ipv6("::", 58, ns))) == ()
 
 
 def test_mdns_name_only_for_the_senders_own_address():
-    own = _mdns_response("Living-Room-iPad.local", "192.168.0.50")
-    frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.50", "224.0.0.251", 5353, 5353, own))
+    own = _mdns_response("Example-Laptop.local", "192.0.2.50")
+    frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.50", "224.0.0.251", 5353, 5353, own))
     (obs,) = parse_frame(frame)
-    assert (obs.ipv4, obs.hostname) == ("192.168.0.50", "Living-Room-iPad")
+    assert (obs.ipv4, obs.hostname) == ("192.0.2.50", "Example-Laptop")
 
     # A record for someone else's address gives no name, only the sender's own address.
-    other = _mdns_response("Printer.local", "192.168.0.77")
-    frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.50", "224.0.0.251", 5353, 5353, other))
+    other = _mdns_response("Printer.local", "192.0.2.77")
+    frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.50", "224.0.0.251", 5353, 5353, other))
     (obs,) = parse_frame(frame)
-    assert (obs.ipv4, obs.hostname) == ("192.168.0.50", None)
+    assert (obs.ipv4, obs.hostname) == ("192.0.2.50", None)
 
 
 def test_mdns_query_gives_the_senders_own_addresses():
     query = struct.pack("!HHHHHH", 0, 0, 1, 0, 0, 0) + b"\x05_http\x04_tcp\x05local\x00" + b"\x00\x0c\x00\x01"
-    frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.50", "224.0.0.251", 5353, 5353, query))
+    frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.50", "224.0.0.251", 5353, 5353, query))
     (obs,) = parse_frame(frame)
-    assert (obs.mac, obs.ipv4, obs.hostname) == ("02:aa:bb:cc:dd:01", "192.168.0.50", None)
+    assert (obs.mac, obs.ipv4, obs.hostname) == ("02:aa:bb:cc:dd:01", "192.0.2.50", None)
 
     udp = struct.pack("!HHHH", 5353, 5353, 8 + len(query), 0) + query
     (obs,) = parse_frame(_eth(CLIENT, 0x86DD, _ipv6("fe80::7", 17, udp, dst_ip="ff02::fb")))
@@ -146,7 +146,7 @@ def test_mdns_over_ipv6():
     [
         b"\x00" * 10,
         _eth(CLIENT, 0x88CC, b"\0" * 40),
-        _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.5", "8.8.8.8", 5000, 53, b"\0" * 20)),
+        _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.5", "8.8.8.8", 5000, 53, b"\0" * 20)),
         _eth(CLIENT, 0x0800, _ipv4_udp("0.0.0.0", "255.255.255.255", 68, 67, b"\0" * 50)),
         _eth(CLIENT, 0x0800, _ipv4_udp("0.0.0.0", "224.0.0.251", 5353, 5353, b"\x00" * 12)),
     ],
@@ -169,15 +169,15 @@ class _Clock:
 def test_table_prefers_dhcp_over_arp_until_the_dhcp_value_is_old():
     clock = _Clock()
     table = ClientAddressTable(clock=clock)
-    table.observe(parse_frame(_dhcp_request(requested="192.168.0.101")))
-    table.observe(parse_frame(_arp("192.168.0.222")))
+    table.observe(parse_frame(_dhcp_request(requested="192.0.2.101")))
+    table.observe(parse_frame(_arp("192.0.2.222")))
 
     (client,) = table.clients()
-    assert (client.ipv4, client.hostname) == ("192.168.0.101", "Pad-6")
+    assert (client.ipv4, client.hostname) == ("192.0.2.101", "Example-Tablet")
 
     clock.now += 301
-    table.observe(parse_frame(_arp("192.168.0.222")))
-    assert table.clients()[0].ipv4 == "192.168.0.222"
+    table.observe(parse_frame(_arp("192.0.2.222")))
+    assert table.clients()[0].ipv4 == "192.0.2.222"
 
 
 def test_table_ages_out_addresses_before_names():
@@ -187,7 +187,7 @@ def test_table_ages_out_addresses_before_names():
 
     clock.now += 61
     (client,) = table.clients()
-    assert (client.ipv4, client.hostname) == (None, "Pad-6")
+    assert (client.ipv4, client.hostname) == (None, "Example-Tablet")
 
     clock.now += 600
     assert table.clients() == ()
@@ -199,7 +199,7 @@ def test_table_is_bounded():
     for index in range(3):
         clock.now += 1
         mac = bytes.fromhex(f"02aabbccdd0{index}")
-        table.observe(parse_frame(_arp(f"192.168.0.{10 + index}", sender_mac=mac)))
+        table.observe(parse_frame(_arp(f"192.0.2.{10 + index}", sender_mac=mac)))
 
     assert [client.mac for client in table.clients()] == ["02:aa:bb:cc:dd:01", "02:aa:bb:cc:dd:02"]
 
@@ -207,12 +207,12 @@ def test_table_is_bounded():
 def test_learned_details_only_enrich_associated_clients():
     table = ClientAddressTable()
     table.observe(parse_frame(_dhcp_request()))
-    table.observe(parse_frame(_arp("192.168.0.9", sender_mac=ROUTER)))
+    table.observe(parse_frame(_arp("192.0.2.9", sender_mac=ROUTER)))
     associated = (WirelessClientState(mac="02:aa:bb:cc:dd:01", rx_bytes=5),)
 
     (client,) = merge_associated_wireless_client_states(associated, table.clients())
 
-    assert (client.ipv4, client.hostname, client.rx_bytes) == ("192.168.0.101", "Pad-6", 5)
+    assert (client.ipv4, client.hostname, client.rx_bytes) == ("192.0.2.101", "Example-Tablet", 5)
 
 
 def test_snooper_off_never_opens_sockets():
@@ -262,14 +262,14 @@ def test_filter_passes_only_the_packets_the_parser_uses():
     mdns6 = struct.pack("!HHHH", 5353, 5353, 20, 0) + b"\0" * 12
     accepted = [
         _dhcp_request(),
-        _arp("192.168.0.104"),
+        _arp("192.0.2.104"),
         _eth(CLIENT, 0x86DD, _ipv6("fe80::1", 58, ns)),
         _eth(CLIENT, 0x86DD, _ipv6("fe80::1", 17, mdns6, dst_ip="ff02::fb")),
-        _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.5", "224.0.0.251", 5353, 5353, b"\0" * 12)),
+        _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.5", "224.0.0.251", 5353, 5353, b"\0" * 12)),
     ]
     rejected = [
-        _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.5", "8.8.8.8", 5000, 53, b"\0" * 20)),
-        _eth(CLIENT, 0x0800, _ipv4_udp("192.168.0.5", "1.1.1.1", 68, 67, b"\0", frag=5)),
+        _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.5", "8.8.8.8", 5000, 53, b"\0" * 20)),
+        _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.5", "1.1.1.1", 68, 67, b"\0", frag=5)),
         _eth(CLIENT, 0x86DD, _ipv6("fe80::1", 58, echo)),
         _eth(CLIENT, 0x86DD, _ipv6("fe80::1", 6, b"\0" * 20)),
         _eth(CLIENT, 0x88CC, b"\0" * 40),
