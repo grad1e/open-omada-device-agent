@@ -539,6 +539,8 @@ All notable changes to this project are documented in this file.
   unclosed `[`) is now ignored. Before, it raised after the portal SSID was
   already written, so openNDS was not set up and every later full sync failed
   the same way. Walled-garden entries that are not host names are skipped.
+- Client address snooping no longer stops for 5 seconds on a DHCP frame whose
+  message-type option is empty. Any Wi-Fi client could send one.
 
 ### Documentation
 

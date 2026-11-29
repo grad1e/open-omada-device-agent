@@ -148,7 +148,7 @@ def _parse_dhcp(body: bytes) -> tuple[Observation, ...]:
     if mac is None:
         return ()
     options = _dhcp_options(body[240:])
-    message_type = options.get(53, b"\x00")[0]
+    message_type = (options.get(53) or b"\x00")[0]
     ipv4 = None
     if op == 1 and message_type == 3:  # REQUEST
         ipv4 = _usable_ipv4(options.get(50, b"")) or _usable_ipv4(body[12:16])
