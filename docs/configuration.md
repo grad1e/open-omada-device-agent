@@ -378,6 +378,7 @@ It also keeps `.omada-client-blocks-<mac>.json`: the clients blocked from the
 controller. hostapd forgets its block list on `wifi reload` and each block
 ends after about 33 minutes. So the agent puts the list back on each SSID
 and band as soon as hostapd starts it (it watches `ubus listen
-ubus.object.add`), and checks every 30 seconds in case it missed one. This
+ubus.object.add`), and checks every 30 seconds in case it missed one, for
+example when a reload changes a running interface instead of restarting it. This
 also runs while the controller is away. Override the file with
 `OMADA_CLIENT_BLOCK_STATE_FILE`.
