@@ -581,6 +581,7 @@ Status: 🟡
 Status: 🟡
 
 - SYSTEM_NEGOTIATION carries `timeSetting` (`timeZone`, `date`, `time`, `ntpEnable`) and `dst` (`enable`, `start`, `end`, `offset`) at every connect.
+- On a managed reconnect SYSTEM_NEGOTIATION had no `configVersion` and no `sequenceId`. Its keys were `abnormalDetect`, `components_v2`, `controllerSetting`, `dst`, `informInterval`, `sideParams` and `timeSetting` (Observed: lab, 6.3.0.112). Unknown: whether a first adoption carries them.
 - `timeZone` is the site's standard UTC offset in minutes plus 720 (Observed: 1050 for UTC+05:30; the zone name is not sent).
 - The agent writes the offset as a POSIX TZ string to `system.@system[0].timezone` (e.g. `<+0530>-5:30`), removes `zonename`, and reloads `/etc/init.d/system`.
 - Nothing is written when it already matches.
