@@ -16,6 +16,8 @@ root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$root"
 
 [ -n "$(git status --porcelain -- src tests)" ] || exit 0
+# A branch made before scripts/check.sh existed has nothing to run.
+[ -x scripts/check.sh ] || exit 0
 
 if output=$(scripts/check.sh 2>&1); then
   exit 0
