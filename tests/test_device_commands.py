@@ -576,7 +576,7 @@ def test_openwrt_client_control_accepts_repeated_portal_login():
     assert result.changed is False
 
 
-def test_openwrt_client_control_keeps_changed_when_a_later_step_fails():
+def test_openwrt_client_control_keeps_changed_when_a_later_step_fails(tmp_path):
     # Rate limits load, then blocking a client fails: the result still says
     # the AP changed.
     class FailingBlockRunner(RecordingRunner):
@@ -596,8 +596,10 @@ def test_openwrt_client_control_keeps_changed_when_a_later_step_fails():
         }
     )
 
+    runner = FailingBlockRunner()
     result = OpenWrtClientControlAdapter(
-        FailingBlockRunner(),
+        runner,
+        blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
         hostapd_iface="wlan0",
         block_interface="br-guest",
         rate_limit_interface="wlan0",
@@ -608,7 +610,7 @@ def test_openwrt_client_control_keeps_changed_when_a_later_step_fails():
     assert "nft add failed" in result.error
 
 
-def test_openwrt_client_control_keeps_changed_when_block_table_was_created():
+def test_openwrt_client_control_keeps_changed_when_block_table_was_created(tmp_path):
     # The block table is created, then adding the client fails.
     class FailingAddRunner(RecordingRunner):
         def run(self, args, *, input_text=None):
@@ -619,8 +621,10 @@ def test_openwrt_client_control_keeps_changed_when_block_table_was_created():
 
     update = parse_config_body({"clientOperation": [{"clientMac": "02:aa:bb:cc:dd:02", "operation": 0}]})
 
+    runner = FailingAddRunner(client_table_exists=False)
     result = OpenWrtClientControlAdapter(
-        FailingAddRunner(client_table_exists=False),
+        runner,
+        blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
         hostapd_iface="wlan0",
         block_interface="br-guest",
     ).reconcile(update, _caps())
