@@ -10,6 +10,9 @@ python -m pip install -e '.[dev]'
 
 ## Tests
 
+Before every commit, run `scripts/check.sh`. It runs lint, the tests and
+`bash -n` on the scripts, the same as CI. To run only the tests:
+
 ```bash
 pytest
 ```

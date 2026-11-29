@@ -34,8 +34,5 @@ jobs:
       - name: Compile
         run: python -m compileall -q src tests agent.py
 
-      - name: Test
-        run: pytest
-
-      - name: Lint
-        run: ruff check .
+      - name: Lint, test and check shell scripts
+        run: bash scripts/check.sh

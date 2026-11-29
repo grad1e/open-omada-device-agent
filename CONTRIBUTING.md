@@ -41,9 +41,16 @@ Agents should follow [AGENTS.md](AGENTS.md).
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e '.[dev]'
-pytest
-ruff check .
 ```
+
+Before every commit, run:
+
+```bash
+scripts/check.sh
+```
+
+It runs `ruff check .`, `pytest -q` and `bash -n` on every script in
+`scripts/`, and exits non-zero if any fails. CI runs the same script.
 
 ## Testing on hardware
 
