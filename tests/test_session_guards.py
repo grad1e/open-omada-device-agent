@@ -1,0 +1,110 @@
+"""One bad message or telemetry fault must not end the managed session."""
+from types import SimpleNamespace
+
+import pytest
+
+import open_omada_device_agent.adoption_handlers as handlers
+from open_omada_device_agent.adapters.inbound.ecsp.protocol import MessageType, decode_frame
+from open_omada_device_agent.adoption_messages import CONFIG_ERROR
+from open_omada_device_agent.bootstrap import AgentSettings
+
+
+class _Socket:
+    def __init__(self):
+        self.sent = b""
+
+    def sendall(self, data):
+        self.sent += data
+
+
+class _FailingConfiguration:
+    def __init__(self, error):
+        self._error = error
+
+    def execute(self, _update):
+        raise self._error
+
+
+def _services(configuration=None):
+    return SimpleNamespace(configuration=configuration, settings=AgentSettings.from_environment())
+
+
+def _set_request(**body):
+    return {
+        "header": {"seq": 7, "type": int(MessageType.SET_REQUEST)},
+        "body": {"sequenceId": 3, "configVersion": 5, **body},
+    }
+
+
+def _send_set(request, *, configuration=None):
+    sock = _Socket()
+    result = handlers._send_set_response(
+        sock,
+        request,
+        controller_id="controller-id",
+        current_config_version=4,
+        dump_json=False,
+        services=_services(configuration),
+    )
+    return result, decode_frame(sock.sent)
+
+
+def test_set_with_a_value_of_the_wrong_json_type_is_answered_as_failed():
+    request = _set_request(ssid_2G={"ssid": [{"ssidName": "example", "vlanId": [1]}]})
+
+    (_version, sequence_id, errcode), response = _send_set(request)
+
+    assert (sequence_id, errcode) == (3, CONFIG_ERROR)
+    assert response["header"]["type"] == int(MessageType.SET_RESPONSE)
+    assert response["body"]["errcode"] == CONFIG_ERROR
+
+
+@pytest.mark.parametrize("error", [TypeError("boom"), RuntimeError("boom"), KeyError("boom")])
+def test_set_that_fails_while_applying_is_answered_as_failed(error):
+    request = _set_request(led={"enable": "on"})
+
+    (_version, _sequence_id, errcode), response = _send_set(
+        request, configuration=_FailingConfiguration(error)
+    )
+
+    assert errcode == CONFIG_ERROR
+    assert response["body"]["errcode"] == CONFIG_ERROR
+
+
+def test_portal_auth_that_fails_while_applying_is_answered_as_failed():
+    sock = _Socket()
+    request = {
+        "header": {"type": int(MessageType.EVENT_PORTAL_AUTH), "seq": 9},
+        "body": {"authedUsers": [{"mac": "02-AA-BB-CC-DD-01", "rst": 1, "ssid": "example", "rid": 1}]},
+    }
+
+    _sequence_id, errcode = handlers._handle_portal_auth_request(
+        sock,
+        request,
+        controller_id="controller-id",
+        dump_json=False,
+        services=_services(_FailingConfiguration(TypeError("boom"))),
+    )
+
+    assert errcode == CONFIG_ERROR
+    assert decode_frame(sock.sent)["body"] == {"err": CONFIG_ERROR}
+
+
+def test_inform_that_cannot_be_built_is_skipped(monkeypatch):
+    def broken(**_kwargs):
+        raise ValueError("bad telemetry")
+
+    monkeypatch.setattr(handlers, "_project_inform_body", broken)
+    sock = _Socket()
+
+    handlers._send_inform(
+        sock,
+        seq=1,
+        controller_id="controller-id",
+        started_at=0.0,
+        need_reply=False,
+        dump_json=False,
+        services=_services(),
+    )
+
+    assert sock.sent == b""
