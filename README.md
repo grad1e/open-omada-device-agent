@@ -36,7 +36,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection |
 | Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
 | SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected) |
-| OWE (Enhanced Open) | 🧪 | An open SSID plus a hidden OWE one (needs OpenWrt 25.12). A phone joins the OWE one; a device without OWE on the open one is not tested yet |
+| OWE (Enhanced Open) | 🧪 | An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one |
 | MAC filtering, rate control | 🧪 | Set on the AP; not checked with a real client or on the air yet |
 | Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
