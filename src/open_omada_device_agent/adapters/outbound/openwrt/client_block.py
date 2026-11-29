@@ -118,10 +118,10 @@ class HostapdClientBlocklist:
     def on_ubus_event(self, line: str) -> None:
         """Ban the list on a hostapd interface that just started. Never raises.
 
-        ``wifi down`` and ``wifi up`` remove and re-add every hostapd ubus
-        object, and the new one has no bans (Validated: lab). A ``wifi
-        reload`` that changes an SSID may do the same (Inferred), or may
-        change a running interface, which the 30 second check covers.
+        ``wifi down``/``wifi up`` and a reload after an SSID change from the
+        controller remove and re-add the hostapd ubus object, and the new
+        one has no bans (Validated: lab). Other reloads may change a running
+        interface instead (Unknown), which the 30 second check covers.
         ``ubus listen ubus.object.add`` prints one line per new object with
         its ``path``.
         """
