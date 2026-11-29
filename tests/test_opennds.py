@@ -4,11 +4,13 @@ from dataclasses import dataclass
 
 from open_omada_device_agent.adapters.outbound.openwrt.opennds import (
     OpenNdsPortalAdapter,
-    build_openomada_redirect_themespec,
     opennds_portal_policy_from_omada_config,
     opennds_portal_policy_from_free_policy,
     collect_opennds_clients,
     opennds_clients_from_json,
+)
+from open_omada_device_agent.adapters.outbound.openwrt.opennds_themespec import (
+    build_openomada_redirect_themespec,
 )
 from open_omada_device_agent.contexts.clients.domain import ClientPortalState
 from open_omada_device_agent.contexts.portal.domain import (
