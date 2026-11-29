@@ -208,6 +208,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- 802.11 Rate Control read rate bits 3–5 in the wrong order (11, 6, 9 Mbps
+  instead of 6, 9, 11 Mbps). "Disable CCK Rates" left 11 Mbps on and dropped
+  9 Mbps, and the default 5 GHz management rate (6 Mbps) was refused as
+  11 Mbps. The bits now follow the controller's speed order.
+- "Send Beacons at 6 Mbps" on 5 GHz now sets `beacon_rate` to 6 Mbps. Before,
+  it was ignored.
 - After the incremental SSID fix, adding, editing or deleting one WLAN set
   802.11 Rate Control from that SSID alone. Deleting one SSID could remove
   rates another SSID on the radio still wanted. Each agent SSID now stores

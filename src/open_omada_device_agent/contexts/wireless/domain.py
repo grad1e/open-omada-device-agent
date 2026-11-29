@@ -141,11 +141,16 @@ class CaptivePortalIntent:
 
 # 802.11 Rate Control (Observed: lab, Controller 6.3.0.111). Each SSID item
 # carries ``rateCtl`` and ``manageRateCtl``; 0 means off. Bits 0-11 are the
-# allowed legacy rates (kb/s, in this order), bit 16 turns the control on.
-# ``rateCtl`` bit 17 = "Require Clients to Use Rates at or Above the Minimum
-# Rate", bit 18 = "Send Beacons at 1 Mbps". ``manageRateCtl`` carries one
-# rate bit: the management (basic) rate.
-RATE_CONTROL_RATES = (1000, 2000, 5500, 11000, 6000, 9000, 12000, 18000, 24000, 36000, 48000, 54000)
+# allowed legacy rates (kb/s, in this order, slowest first), bit 16 turns the
+# control on. ``rateCtl`` bit 17 = "Require Clients to Use Rates at or Above
+# the Minimum Rate", bit 18 = "Send Beacons at 1 Mbps" on 2.4 GHz and "Send
+# Beacons at 6 Mbps" on 5 GHz. ``manageRateCtl`` carries one rate bit: the
+# management (basic) rate.
+# Bits 3-5 are 6, 9 and 11 Mbps (Validated: lab, 6.3.0.112): with "Disable CCK
+# Rates" and a 6 Mbps minimum the controller sends bits 3, 4 and 6-11, and the
+# 5 GHz management slider at 6 Mbps sends bit 3. The slider steps run in the
+# same order.
+RATE_CONTROL_RATES = (1000, 2000, 5500, 6000, 9000, 11000, 12000, 18000, 24000, 36000, 48000, 54000)
 RATE_CONTROL_ENABLE = 1 << 16
 RATE_CONTROL_REQUIRE = 1 << 17
 RATE_CONTROL_BEACON_1M = 1 << 18

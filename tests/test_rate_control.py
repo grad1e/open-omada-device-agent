@@ -84,14 +84,56 @@ def test_without_require_only_the_lowest_rate_is_basic():
     ]
 
 
-def test_cck_rates_and_1mbps_beacons_are_dropped_on_5ghz():
-    code = 0x40000 | 0x10000 | 0xFFF  # every rate, beacons at 1 Mbps
+def test_cck_rates_are_dropped_and_beacons_go_at_6mbps_on_5ghz():
+    # Bit 18 reads "Send Beacons at 6 Mbps" on 5 GHz (Observed: lab).
+    code = 0x40000 | 0x10000 | 0xFFF  # every rate, beacon bit set
     batch = build_uci_batch(parse_config_body(_body(_ssid(1, code), key="ssid_5G", radio_id=1)), _caps())
     lines = _rate_lines(batch, "radio1")
 
     assert "add_list wireless.radio1.supported_rates='1000'" not in lines
+    assert "add_list wireless.radio1.supported_rates='11000'" not in lines
     assert "add_list wireless.radio1.supported_rates='6000'" in lines
-    assert not any("beacon_rate=" in line for line in lines)
+    assert "set wireless.radio1.beacon_rate='60'" in lines
+
+
+def test_5ghz_without_beacon_bit_sets_no_beacon_rate():
+    batch = build_uci_batch(parse_config_body(_body(_ssid(1, MIN_36), key="ssid_5G", radio_id=1)), _caps())
+
+    assert not any("beacon_rate=" in line for line in _rate_lines(batch, "radio1"))
+
+
+# Observed codes (lab, Controller 6.3.0.112) that pin bits 3-5 to 6, 9, 11 Mbps.
+CCK_OFF_MIN_6 = 0x10FD8  # 2.4 GHz: "Disable CCK Rates", 6 Mbps minimum
+MANAGE_6_5GHZ = 0x10008  # 5 GHz management slider at 6 Mbps
+
+
+def test_bits_3_to_5_are_6_9_and_11_mbps():
+    control = RateControl.from_codes(CCK_OFF_MIN_6)
+
+    assert control.rates == (6000, 9000, 12000, 18000, 24000, 36000, 48000, 54000)
+    assert RateControl.from_codes(0x10008 | 0x10010 | 0x10020).rates == (6000, 9000, 11000)
+    assert RateControl.from_codes(CCK_OFF_MIN_6).to_codes() == (CCK_OFF_MIN_6, 0)
+
+
+def test_disable_cck_leaves_no_cck_rate_on_2ghz():
+    batch = build_uci_batch(parse_config_body(_body(_ssid(1, CCK_OFF_MIN_6))), _caps())
+    lines = _rate_lines(batch)
+
+    for cck in ("1000", "2000", "5500", "11000"):
+        assert f"add_list wireless.radio0.supported_rates='{cck}'" not in lines
+    assert "add_list wireless.radio0.supported_rates='9000'" in lines
+    assert "add_list wireless.radio0.basic_rate='6000'" in lines
+
+
+def test_5ghz_management_rate_6mbps_is_accepted():
+    # Before the fix, bit 3 read as 11 Mbps and this SET was refused (lab).
+    body = _body(_ssid(1, MIN_36, MANAGE_6_5GHZ), key="ssid_5G", radio_id=1)
+    update = parse_config_body({"configVersionInc": 1, **body})
+
+    result = OpenWrtUciAdapter(_Runner()).reconcile(update, _caps())
+
+    assert result.applied, result.error
+    assert update.wlans[0].rate_control.management_rate == 6000
 
 
 def test_rate_control_off_removes_only_agent_options():
