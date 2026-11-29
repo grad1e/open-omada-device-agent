@@ -41,6 +41,10 @@ WATCH_RETRY_SECONDS = 10.0
 # ubus listen ignores SIGPIPE, so a listener left behind by an agent that
 # died keeps running. A time limit ends it; the watch then starts a new one.
 LISTEN_SECONDS = 300
+# ubus waits 30 s by default for an interface that is going down, and the
+# caller holds the list lock meanwhile, which would delay the ban on a new
+# interface (Observed: lab, during wifi down/up).
+UBUS_CALL_TIMEOUT = "5"
 # The same deauthentication reason Reconnect uses.
 _DEAUTH_REASON = 5
 
@@ -218,7 +222,7 @@ class HostapdClientBlocklist:
 
     def _bans(self, iface: str) -> set[str] | None:
         """The banned MACs on ``iface``, or None if they cannot be read."""
-        result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "list_bans"])
+        result = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "list_bans"])
         if result.returncode != 0:
             return None
         try:
@@ -232,7 +236,7 @@ class HostapdClientBlocklist:
             {"addr": mac, "reason": _DEAUTH_REASON, "deauth": True, "ban_time": ban_time_ms},
             separators=(",", ":"),
         )
-        result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "del_client", payload])
+        result = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "del_client", payload])
         if result.returncode != 0:
             # The next sync tries again; an interface may be going down.
             log.warning(

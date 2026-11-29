@@ -31,6 +31,8 @@ class _Hostapd:
 
     def run(self, args, *, input_text=None):
         args = tuple(args)
+        if args[1:3] == ("-t", "5"):
+            args = args[:1] + args[3:]  # the call timeout does not matter here
         self.calls.append(args)
         if args == ("ubus", "list", "hostapd.*"):
             if not self.bans:
@@ -451,3 +453,19 @@ def test_ubus_listen_lines_runs_ubus_with_a_time_limit(tmp_path, monkeypatch):
 
     assert lines[0].split() == ["-t", str(client_block.LISTEN_SECONDS), "listen", "ubus.object.add"]
     assert '"path":"hostapd.phy0-ap0"' in lines[1]
+
+
+def test_ubus_calls_have_a_short_timeout(tmp_path):
+    seen = []
+
+    class Recorder(_Hostapd):
+        def run(self, args, *, input_text=None):
+            seen.append(tuple(args))
+            return super().run(args, input_text=input_text)
+
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", Recorder())
+    blocklist.block(MAC)
+    blocklist.unblock(MAC)
+
+    calls = [args for args in seen if "call" in args]
+    assert calls and all(args[:4] == ("ubus", "-t", "5", "call") for args in calls)
