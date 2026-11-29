@@ -527,6 +527,11 @@ All notable changes to this project are documented in this file.
 
 ### Documentation
 
+- The minimal openNDS UCI example in `docs/configuration.md` now guards
+  `br-guest`, not `br-lan`, and warns not to use the uplink bridge.
+- `.env.example` can now be copied as is. `OMADA_CONTROLLER_ID`,
+  `OMADA_SITE_ID` and `OMADA_CAP_WPA3_PSK` are commented out, because a
+  fake id or a forced `false` changed how the agent behaved.
 - `docs/protocol-status.md` is split into one section per feature, with one
   fact per bullet, so each fact can be edited on its own line. The tables now
   link to the sections. No facts were changed.
