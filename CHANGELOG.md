@@ -206,6 +206,9 @@ All notable changes to this project are documented in this file.
   still works as an override.
   The agent now also reports the `clientAct` component, without which the
   controller sent no client actions at all.
+  The controller then also sends Block, Unblock and Lock to AP. Block and
+  Unblock still need `OMADA_CLIENT_BLOCK_INTERFACE` and fail with an error
+  without it. Lock to AP fails as not implemented.
 - `OMADA_MAX_SSIDS` now counts SSIDs per radio, as it is reported to the
   controller (`supportSsidNum`) and as `iw` limits them. It used to count
   all bands together, so 2 SSIDs on each of two bands already filled the

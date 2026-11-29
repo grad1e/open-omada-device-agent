@@ -61,7 +61,8 @@ def ap_components_v2(
         # block) only to an AP that lists ``clientAct``; without it the
         # controller logs AP_CLIENT_OPERATION as unsupported and sends nothing
         # (Observed: lab server.log). Name and version 1.1 Inferred from the
-        # controller's component table.
+        # controller's component table. Block/unblock still need
+        # OMADA_CLIENT_BLOCK_INTERFACE and are refused with an error without it.
         components["clientAct"] = "1.1"
     if capabilities.supports_wlan_config:
         # EAP650 versions in Controller 6.3.0.111: per-radio Maximum Associated
