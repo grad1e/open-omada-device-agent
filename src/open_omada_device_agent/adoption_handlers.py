@@ -137,9 +137,23 @@ def _send_set_response(
         # while applying. Report the SET as failed and keep the session.
         errcode = CONFIG_ERROR
         log.exception("Unexpected error while handling SET_REQUEST")
-    response_body = _set_response_body(
-        request, current_config_version=current_config_version, errcode=errcode
-    )
+    try:
+        response_body = _set_response_body(
+            request, current_config_version=current_config_version, errcode=errcode
+        )
+    except RuntimeError as exc:
+        # For example an incremental SET before any config version is known
+        # (an adoption whose first full sync failed). Answer it as failed
+        # instead of ending the agent.
+        log.error("Cannot build the SET_RESPONSE: %s", exc)
+        errcode = CONFIG_ERROR
+        try:
+            response_body = _set_response_body(
+                request, current_config_version=current_config_version, errcode=errcode
+            )
+        except RuntimeError:
+            # No sequenceId to answer with, so nothing can be sent.
+            return int(current_config_version or 0), 0, CONFIG_ERROR
     response = build_message(
         mac=services.settings.mac,
         msg_type=MessageType.SET_RESPONSE,
