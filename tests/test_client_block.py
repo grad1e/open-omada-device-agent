@@ -290,3 +290,48 @@ def test_reconnect_does_not_lift_a_block(tmp_path):
     adapter.reconcile(_op(2), _caps())
 
     assert MAC in hostapd.bans["phy0-ap0"]
+
+
+def test_unreadable_state_file_is_kept_aside(tmp_path):
+    (tmp_path / "blocks.json").write_text("not json")
+    HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd())
+    assert (tmp_path / "blocks.json.bad").read_text() == "not json"
+
+
+def test_state_file_broadcast_mac_is_ignored(tmp_path):
+    (tmp_path / "blocks.json").write_text(
+        json.dumps({"version": 1, "blocked": ["ff:ff:ff:ff:ff:ff", MAC]})
+    )
+    assert HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd()).blocked == {MAC}
+
+
+def test_unblock_lifts_ban_when_list_bans_fails(tmp_path):
+    class NoListBans(_Hostapd):
+        def run(self, args, *, input_text=None):
+            if tuple(args[3:4]) == ("list_bans",):
+                self.calls.append(tuple(args))
+                return CommandResult(4, "", "Command failed: Unknown error")
+            return super().run(args, input_text=input_text)
+
+    hostapd = NoListBans()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    blocklist.block(MAC)
+
+    blocklist.unblock(MAC)
+
+    assert not any(MAC in bans for bans in hostapd.bans.values())
+
+
+def test_block_reports_no_change_when_every_ban_fails_for_known_mac(tmp_path):
+    hostapd = _Hostapd()
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
+    blocklist.block(MAC)
+    hostapd.failing = set(IFACES)
+
+    assert blocklist.block(MAC) == (False, "")
+
+
+def test_adapter_reads_no_block_file_until_used(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    OpenWrtClientControlAdapter(_Hostapd(), block_interface="")
+    assert list(tmp_path.iterdir()) == []

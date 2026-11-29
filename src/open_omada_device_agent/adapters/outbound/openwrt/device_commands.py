@@ -160,9 +160,8 @@ class OpenWrtClientControlAdapter:
         blocklist: HostapdClientBlocklist | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
-        self._blocklist = blocklist or HostapdClientBlocklist(
-            config.CLIENT_BLOCK_STATE_FILE, self._runner
-        )
+        # Built on first use, so creating the adapter reads no files.
+        self._blocklist = blocklist
         self._hostapd_iface = (
             config.HOSTAPD_UBUS_IFACE if hostapd_iface is None else hostapd_iface
         )
@@ -469,6 +468,8 @@ class OpenWrtClientControlAdapter:
             self._runner.run(["conntrack", "-D", direction, client_ip])
 
     def _set_client_block(self, mac: str, *, blocked: bool) -> DeviceCommandResult:
+        if self._blocklist is None:
+            self._blocklist = HostapdClientBlocklist(config.CLIENT_BLOCK_STATE_FILE, self._runner)
         changed, error = (
             self._blocklist.block(mac) if blocked else self._blocklist.unblock(mac)
         )

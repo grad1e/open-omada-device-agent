@@ -71,10 +71,9 @@ class HostapdClientBlocklist:
                 if error:
                     return False, error
                 self._blocked.add(mac)
-            interfaces = self._interfaces()
-            for iface in interfaces:
-                self._ban(iface, mac, BAN_TIME_MS)
-            return added or bool(interfaces), ""
+            # A failed interface is retried by the next sync.
+            banned = [self._ban(iface, mac, BAN_TIME_MS) for iface in self._interfaces()]
+            return added or any(banned), ""
 
     def unblock(self, mac: str) -> tuple[bool, str]:
         """Remove ``mac`` and lift its ban. Returns (changed, error)."""
@@ -88,8 +87,10 @@ class HostapdClientBlocklist:
             lifted = False
             for iface in self._interfaces():
                 # del_client also deauthenticates; only call it where the
-                # MAC is banned, so a connected client is left alone.
-                if mac in self._bans(iface):
+                # MAC is banned, so a connected client is left alone. If
+                # list_bans fails, lift it anyway: sync never lifts bans.
+                bans = self._bans(iface)
+                if bans is None or mac in bans:
                     lifted = self._ban(iface, mac, 0) or lifted
             return removed or lifted, ""
 
@@ -117,7 +118,7 @@ class HostapdClientBlocklist:
         now = self._clock()
         full = self._last_refresh is None or now - self._last_refresh >= self._refresh_seconds
         for iface in self._interfaces():
-            missing = self._blocked if full else self._blocked - self._bans(iface)
+            missing = self._blocked if full else self._blocked - (self._bans(iface) or set())
             for mac in sorted(missing):
                 self._ban(iface, mac, BAN_TIME_MS)
             if missing and not full:
@@ -142,14 +143,15 @@ class HostapdClientBlocklist:
                 names.append(name[8:])
         return tuple(names)
 
-    def _bans(self, iface: str) -> set[str]:
+    def _bans(self, iface: str) -> set[str] | None:
+        """The banned MACs on ``iface``, or None if they cannot be read."""
         result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "list_bans"])
         if result.returncode != 0:
-            return set()
+            return None
         try:
             clients = json.loads(result.stdout or "{}").get("clients") or []
         except (ValueError, AttributeError):
-            return set()
+            return None
         return {str(item).lower() for item in clients if isinstance(item, str)}
 
     def _ban(self, iface: str, mac: str, ban_time_ms: int) -> bool:
@@ -174,13 +176,26 @@ class HostapdClientBlocklist:
             data = json.loads(self._state_file.read_text(encoding="utf-8"))
         except FileNotFoundError:
             return set()
-        except (OSError, ValueError) as exc:
-            log.warning("ignoring unreadable client block file %s: %s", self._state_file, exc)
+        except OSError as exc:
+            log.warning("cannot read client block file %s: %s", self._state_file, exc)
+            return set()
+        except ValueError as exc:
+            # Keep the broken file, so the next Block does not overwrite it.
+            aside = self._state_file.with_name(self._state_file.name + ".bad")
+            log.warning(
+                "unreadable client block file %s (%s); moved to %s", self._state_file, exc, aside
+            )
+            try:
+                os.replace(self._state_file, aside)
+            except OSError:
+                pass
             return set()
         raw = data.get("blocked") if isinstance(data, dict) else None
         if not isinstance(raw, list):
             return set()
-        return {str(mac).lower() for mac in raw if _MAC.fullmatch(str(mac).lower())}
+        macs = {str(mac).lower() for mac in raw}
+        # A broadcast ban would make hostapd refuse every client.
+        return {mac for mac in macs if _MAC.fullmatch(mac) and is_unicast_mac(mac)}
 
     def _save(self, blocked: set[str]) -> str:
         text = json.dumps({"version": 1, "blocked": sorted(blocked)}, indent=2) + "\n"
