@@ -229,6 +229,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A small SET that arrives before the agent knows the config version no
+  longer ends the agent. This can happen after an adoption whose first full
+  sync failed, for example when a site has more SSIDs than fit. The agent now
+  answers the SET as failed with `configVersion` 0, so the controller sends a
+  full sync.
 - An SSID that does not fit the per-radio SSID limit now fails the SET. The
   controller lets you add more SSIDs than the AP can hold (an OWE SSID takes
   two slots). Before, the agent left the extra SSID out with a warning and

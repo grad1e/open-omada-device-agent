@@ -16,6 +16,7 @@ from open_omada_device_agent.adoption_handlers import (
     _send_get_response,
     _send_device_notify,
     _send_notify_reply,
+    _send_set_response,
 )
 from open_omada_device_agent.adoption_messages import (
     CONFIG_ERROR,
@@ -611,3 +612,43 @@ def test_negotiation_reports_lan_setting_only_when_managed():
 
     assert managed["lanSetting"] == report
     assert "lanSetting" not in unmanaged
+
+
+def test_incremental_set_with_unknown_config_version_is_answered_as_failed():
+    # An adoption whose first full sync failed saves no version. The next
+    # small SET must get a failed answer, not end the agent.
+    sock = RecordingSocket()
+    configuration = RecordingConfiguration()
+    request = {
+        "header": {"seq": 90, "type": int(MessageType.SET_REQUEST)},
+        "body": {"sequenceId": 16, "configVersionInc": 1},
+    }
+
+    version, sequence_id, errcode = _send_set_response(
+        sock,
+        request,
+        controller_id="controller-id",
+        current_config_version=None,
+        dump_json=False,
+        services=_recording_services(configuration),
+    )
+
+    assert (version, sequence_id, errcode) == (0, 16, 1)
+    assert decode_frame(sock.sent)["body"] == {"sequenceId": 16, "errcode": 1, "configVersion": 0}
+
+
+def test_set_without_sequence_id_sends_nothing_and_does_not_raise():
+    sock = RecordingSocket()
+    request = {"header": {"seq": 91, "type": int(MessageType.SET_REQUEST)}, "body": {"configVersionInc": 1}}
+
+    _, _, errcode = _send_set_response(
+        sock,
+        request,
+        controller_id="controller-id",
+        current_config_version=5,
+        dump_json=False,
+        services=_recording_services(RecordingConfiguration()),
+    )
+
+    assert errcode == 1
+    assert sock.sent == b""

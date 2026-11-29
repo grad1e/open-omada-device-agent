@@ -123,16 +123,21 @@ def _set_response_body(
     if absolute_version is not None:
         applied_version = int(absolute_version)
     elif version_inc is not None:
-        if current_config_version is None:
+        if current_config_version is None and errcode != CONFIG_OK:
+            # A failed SET never moves the version. With none known, report 0
+            # so the controller sees a mismatch and sends a full sync.
+            applied_version = 0
+        elif current_config_version is None:
             raise RuntimeError(
                 "SET_REQUEST uses configVersionInc but the local config version is unknown"
             )
-        increment = int(version_inc)
-        if increment < 0:
-            raise RuntimeError(
-                f"SET_REQUEST has invalid negative configVersionInc={increment}"
-            )
-        applied_version = int(current_config_version) + increment
+        else:
+            increment = int(version_inc)
+            if increment < 0:
+                raise RuntimeError(
+                    f"SET_REQUEST has invalid negative configVersionInc={increment}"
+                )
+            applied_version = int(current_config_version) + increment
     elif current_config_version is not None:
         # One-off commands such as ``rogueApScan`` carry no version: they
         # leave the configuration version unchanged.
