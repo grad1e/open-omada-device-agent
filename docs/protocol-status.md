@@ -560,7 +560,12 @@ Status: 🟡
   - Observed: lab, 6.3.0.112. The controller sent `airtimeFairness` true for 2.4 GHz and false for 5 GHz.
   - Validated: lab, on reaches `airtime_mode=1` in `/var/run/hostapd-phy0.conf` (5 GHz unchanged) and off removes it. The radio restarts briefly when it changes.
   - Unknown: how much the setting changes real throughput. It was not measured.
-- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, probe response, rates) are accepted without local changes.
+- Probe Response Threshold (`probeRespMode` 0 = off, 1 = Auto, 2 = Custom; `probeRespThres` -95 to 0 dBm) sets `rssi_ignore_probe_request` on the radio in Custom mode, with the marker `openomada_rssi_ignore_probe_request`. Off and Auto remove the option only when the marker is there. hostapd then ignores probe requests weaker than the threshold.
+  - Observed: lab, 6.3.0.112. Custom -80 arrived as mode 2 with `probeRespThres` -80. Auto arrived as mode 1 with -95. Off arrived as mode 0 with -95.
+  - Validated: lab, Custom -80 reaches `rssi_ignore_probe_request=-80` in `/var/run/hostapd-phy0.conf` (5 GHz keeps OpenWrt's default of 0), and off removes it. The radio restarts briefly when it changes.
+  - Inferred: the controller's Auto threshold is not known, so Auto is handled like off.
+- Probe Response Maximum Retransmission (`maxProbeRespTimes`, 0 to 3) is not applied. Observed: lab, the controller sends it (2 arrived for 2 and 1 is the default). No matching OpenWrt or hostapd option was found in `hostapd.sh` or `mac80211.sh` on the lab AP.
+- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, rates) are accepted without local changes.
 
 ### Network Check
 
