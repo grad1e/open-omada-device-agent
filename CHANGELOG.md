@@ -543,6 +543,11 @@ All notable changes to this project are documented in this file.
   digits, `.`, `-`, `_`, `*`) are skipped and logged.
 - Client address snooping no longer stops for 5 seconds on a DHCP frame whose
   message-type option is empty. Any Wi-Fi client could send one.
+- A `default_<radio>` wireless section that is the AP's own uplink (mode
+  `sta`, `mesh` or anything but `ap`) is no longer disabled when the
+  controller sends an SSID for that radio. Before, a repeater or mesh node
+  with its uplink in that section lost its network on the first SSID. The
+  stock OpenWrt AP SSID in that section is still turned off.
 
 ### Documentation
 

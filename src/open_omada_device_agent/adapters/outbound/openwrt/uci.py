@@ -487,6 +487,13 @@ def build_uci_batch(
             radio_uapsd[section] = advanced.uapsd
         lines.extend(_radio_advanced_lines(advanced, section, wireless_state, skip=rebuilt))
     for section in _default_sections(active_wlans, radios):
+        mode = wireless_state.get(section, {}).get("mode", "ap")
+        if mode != "ap":
+            # A client or mesh interface in this section is the AP's own
+            # uplink (a repeater or mesh node). Turning it off would cut the
+            # AP off its network, so only the stock AP SSID is disabled.
+            log.info("Keeping wireless.%s enabled: mode %s is not an access point SSID", section, mode)
+            continue
         lines.append(_set("wireless", section, "disabled", "1"))
     stale = {_wlan_section(wlan): wlan.band for wlan in stale_wlans}
     for wlan in omitted_wlans:
