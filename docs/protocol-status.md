@@ -545,10 +545,10 @@ Status: 🟡
 - `loadBalance_*` → UCI `maxassoc` (hostapd `iface_max_num_sta`), `rssi_*` → `rssi_reject_assoc_rssi`, `qosConfig_*.uapsdEnable` → `uapsd` on agent-managed SSIDs.
 - Disabled limits remove the option.
   - Validated: lab, values reach `/var/run/hostapd-phy0.conf` and are removed again.
-- DTIM Period (`wirelessAdv_*` `dtimPeriod`, 1 to 255) sets `dtim_period` on the managed SSIDs of that radio. The agent keeps the value on the radio as `openomada_dtim` and sets it again when SSIDs are rebuilt. A value outside 1 to 255 is ignored.
+- DTIM Period (`wirelessAdv_*` `dtimPeriod`, 1 to 255) sets `dtim_period` on the managed SSIDs of that radio. The agent keeps the value on the radio as `openomada_dtim` and sets it again when SSIDs are rebuilt. A value outside 1 to 255 is ignored and the current value stays.
   - Observed: lab, 6.3.0.112. The setting is on the site page, Wireless Features, Management Frame Control, per band. The controller sent `dtimPeriod` 3 for 2.4 GHz and 1 for 5 GHz, in the same SET as `beaconInterval` 300, `beaconIntvMode` 0 (Inferred: Auto), `rtsThreshold` 2347 and `fragThreshold` 2346.
   - Validated: lab, DTIM 4 reaches `wireless.openomada_2g_1.dtim_period` and `/var/run/hostapd-phy0.conf`, and the radios stay up.
-  - The first full sync after an agent restart does not carry `wirelessAdv_*`. The value is applied at the next SET that does.
+  - Observed: lab. The reconnect sync after an agent restart carried no `wirelessAdv_*`, so nothing was applied until the next SET with it. A full sync with a config change did carry it.
   - The controller lists Management Frame Control as Incompatible for this AP, yet it still sent the SET.
 - Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, beacon interval, RTS, fragmentation, probe response, rates) are accepted without local changes.
 

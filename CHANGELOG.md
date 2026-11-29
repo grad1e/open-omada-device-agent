@@ -8,7 +8,9 @@ All notable changes to this project are documented in this file.
 
 - DTIM Period. The value set under Management Frame Control in the site
   settings now reaches the AP as `dtim_period` on the managed SSIDs of each
-  radio. Before, it was accepted and ignored.
+  radio. Before, it was accepted and ignored. OpenWrt's own default is 2, and
+  the controller's is 1, so managed SSIDs change to 1 at the next SET that
+  carries the setting.
 - Lock to AP. When a client is locked to other APs, the controller sends
   LOCK_TO_AP_BLOCK to this AP, and the agent bans the client on every SSID
   and band, the same way as Block. LOCK_TO_AP_UNBLOCK lifts it. Block and
