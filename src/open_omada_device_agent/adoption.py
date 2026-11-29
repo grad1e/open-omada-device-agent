@@ -388,10 +388,20 @@ def run_v2_adoption(
                 message, _ = recv_tcp_message(sock)
             except socket.timeout:
                 continue
-            _log_message("RX/TCP", message, dump_json=dump_json)
+            except ValueError as exc:
+                # A bad length or body: the stream cannot be trusted any more.
+                raise ConnectionError(f"malformed ECSP frame: {exc}") from exc
 
             header = message.get("header") or {}
-            msg_type = int(header.get("type", -1))
+            try:
+                if not isinstance(header, dict):
+                    raise ValueError("header is not an object")
+                msg_type = int(header.get("type", -1))
+            except (TypeError, ValueError) as exc:
+                log.warning("Ignoring ECSP message with a bad header: %s", exc)
+                continue
+            _log_message("RX/TCP", message, dump_json=dump_json)
+
             if msg_type == int(MessageType.SET_REQUEST):
                 applied_config_version, applied_sequence_id, set_errcode = _send_set_response(
                     sock,
