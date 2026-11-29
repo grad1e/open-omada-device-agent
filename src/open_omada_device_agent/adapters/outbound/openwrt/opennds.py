@@ -1,6 +1,7 @@
 """openNDS integration for captive portal state observations."""
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -131,9 +132,13 @@ class OpenNdsPortalAdapter:
         runner: CommandRunner | None = None,
         *,
         controller_host: Callable[[], str | None] = lambda: None,
+        applied: dict[str, str] | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._controller_host = controller_host
+        # What the last successful apply() wrote, kept by the caller across
+        # adapter instances so an unchanged policy does not restart openNDS.
+        self._applied = applied if applied is not None else {}
 
     def uplink_capture_error(self) -> str | None:
         """Why openNDS must not run here, or None when its gateway is safe."""
@@ -182,10 +187,17 @@ class OpenNdsPortalAdapter:
             ]
             for rule in policy.preauthenticated_user_rules
         )
+        themespec = build_openomada_redirect_themespec(policy) if policy.portal_redirect_url else ""
+        # Every full sync carries the portal policy. Restarting openNDS logs
+        # the guests out (Inferred), so do it only when something changed.
+        fingerprint = hashlib.sha256(repr((commands, themespec)).encode()).hexdigest()
+        if self._applied.get("policy") == fingerprint and self._is_running():
+            return OpenNdsPortalResult(applied=True, changed=False)
+        self._applied.pop("policy", None)
         if policy.portal_redirect_url:
             write_result = self._runner.run(
                 ["tee", OPENOMADA_THEMESPEC_PATH],
-                input_text=build_openomada_redirect_themespec(policy),
+                input_text=themespec,
             )
             if write_result.returncode != 0:
                 return OpenNdsPortalResult(
@@ -230,7 +242,11 @@ class OpenNdsPortalAdapter:
                     applied=False,
                     error=(result.stderr or result.stdout or f"{command[0]} failed").strip(),
                 )
+        self._applied["policy"] = fingerprint
         return OpenNdsPortalResult(applied=True, changed=True)
+
+    def _is_running(self) -> bool:
+        return self._runner.run(["ndsctl", "status"]).returncode == 0
 
 
     def ensure_running(self) -> OpenNdsPortalResult:
