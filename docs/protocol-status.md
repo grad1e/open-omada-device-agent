@@ -419,7 +419,7 @@ Status: 🟡
 
 Status: 🟡
 
-- OpenNDS enforcement, free-policy walled garden, TP-Link EAP External Portal query redirects, `clientConfig.unauth`, and client-state reporting are available on OpenWrt.
+- openNDS enforcement, free-policy walled garden, TP-Link EAP External Portal query redirects, `clientConfig.unauth`, and client-state reporting are available on OpenWrt.
 - Hosted portal UI and Controller `/hotspot/extPortal/auth` submission are external to the agent.
 
 #### Guest network
@@ -559,7 +559,7 @@ Status: 🟡
 - The v3 level/mode fields and privacy password are sent only when the AP lists component `service` >= `1.1` (`ApImage.supportSnmpV3Plus`).
 - Otherwise only `v3Username`/`v3Password` arrive, so the agent advertises `service` `1.1` with `snmp`.
 - Applied to `/etc/config/snmpd` (read-only access).
-- Snmpd is stopped when both versions are off (Validated: lab, 6.3.0.111, `snmpget` v2c and v3 authPriv SHA/AES).
+- snmpd is stopped when both versions are off (Validated: lab, 6.3.0.111, `snmpget` v2c and v3 authPriv SHA/AES).
 
 ### LLDP
 
@@ -569,7 +569,7 @@ Status: 🟡
 - SET key `lldp` is `{"enable": 1|0}`.
 - The controller resolves the per-AP and site settings itself.
 - On: `lldpd.config` gets `enable_lldp=1`, CDP/FDP/SONMP/EDP off, `interface` = the LAN bridge's wired ports, and the package's placeholder LLDP-MED `lldp_location` is removed.
-- Lldpd is enabled and restarted.
+- lldpd is enabled and restarted.
 - The chassis ID is a LAN port's MAC (subtype MAC), so on devices whose ports have random MACs it is not the device MAC.
 - Off: lldpd is stopped and disabled.
 - While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
@@ -585,8 +585,7 @@ Status: 🟡
 - The agent writes the offset as a POSIX TZ string to `system.@system[0].timezone` (e.g. `<+0530>-5:30`), removes `zonename`, and reloads `/etc/init.d/system`.
 - Nothing is written when it already matches.
 - `dst` carries `enable`, `offset` (seconds) and the next `start`/`end` as Unix times (Observed: London site → last Sundays of March and October 2027, 01:00 UTC).
-- They become POSIX `Mm.w.d/time` rules, e.g.
-- `<+00>0<+01>-1,M3.5.0/1,M10.5.0`.
+- They become POSIX `Mm.w.d/time` rules, e.g. `<+00>0<+01>-1,M3.5.0/1,M10.5.0`.
 - A transition on one of the last 7 days of a month is taken as "last" (Inferred: the UI offers First to Fourth and Last).
 - Rules that are not "Nth weekday of the month" (some years in Chile or Israel) are approximated until the controller sends the next period.
 - Out-of-range `dst` values are ignored (standard offset only).
@@ -610,7 +609,8 @@ Status: 🟡 Opt-in
 - The 30 s delay is our choice (Inferred: real EAP timing unknown).
 - If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only).
 - Changing only the fallback address swaps it at once (Inferred: unit tests only).
-- Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting). (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
+- Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting).
+- (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
 
 ### SSH
 
@@ -710,7 +710,7 @@ What would unblock it:
 
 Why it is parked:
 
-- Wireless-regdb gives India `DFS-UNSET`, so hostapd cannot do radar detection and disables the radio.
+- wireless-regdb gives India `DFS-UNSET`, so hostapd cannot do radar detection and disables the radio.
 - DFS channels and 160 MHz stay hidden (Validated: lab AP, OpenWrt 25.12).
 - Patching the local regulatory database was declined.
 
