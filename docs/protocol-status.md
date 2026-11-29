@@ -262,7 +262,7 @@ Status: 🟡
 Status: 🟡
 
 - Opt-in UCI network interface mapping.
-- Dynamic VLAN/Option82 remain rejected unless implemented.
+- Dynamic VLAN, Option 82 and RADIUS for an SSID are always refused, whatever `OMADA_CAP_DYNAMIC_VLAN`, `OMADA_CAP_OPTION82` and `OMADA_CAP_RADIUS` say. Nothing applies them yet.
 
 ### Management VLAN config
 

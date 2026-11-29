@@ -346,18 +346,14 @@ def validate_update(
             errors.append(f"SSID band {wlan.band.value} is not supported")
         if wlan.vlan.vlan_id is not None and not capabilities.supports_ssid_vlan:
             errors.append("SSID VLAN requested but platform capability is disabled")
-        if (
-            wlan.vlan.dynamic_vlan_mode is not None
-            and wlan.vlan.dynamic_vlan_mode != 0
-            and not capabilities.supports_dynamic_vlan
-        ):
-            errors.append("dynamic VLAN requested but platform capability is disabled")
-        if (
-            wlan.vlan.dhcp_option82 is not None
-            and wlan.vlan.dhcp_option82.enabled
-            and not capabilities.supports_option82
-        ):
-            errors.append("DHCP Option 82 requested but platform capability is disabled")
+        # Dynamic VLAN, Option 82 and RADIUS are refused whatever their
+        # OMADA_CAP_* switch says: nothing writes them yet, and accepting
+        # them would tell the controller a setting works that is not applied.
+        # The change that adds one of them removes its refusal here.
+        if wlan.vlan.dynamic_vlan_mode is not None and wlan.vlan.dynamic_vlan_mode != 0:
+            errors.append("dynamic VLAN is not implemented")
+        if wlan.vlan.dhcp_option82 is not None and wlan.vlan.dhcp_option82.enabled:
+            errors.append("DHCP Option 82 is not implemented")
         if wlan.portal.enabled and not capabilities.supports_portal:
             errors.append("portal WLAN requested but platform capability is disabled")
         errors.extend(_security_mode_errors(wlan, capabilities))
@@ -370,8 +366,8 @@ def validate_update(
             wlan.security.radius_auth is not None
             or wlan.security.radius_accounting is not None
             or wlan.security.radius_mac_auth is not None
-        ) and not capabilities.supports_radius:
-            errors.append("RADIUS WLAN requested but RADIUS capability is disabled")
+        ):
+            errors.append("RADIUS for an SSID is not implemented")
     if update.radio_advanced and not capabilities.supports_wlan_config:
         errors.append("platform does not support WLAN configuration")
     for advanced in update.radio_advanced:
