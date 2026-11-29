@@ -171,11 +171,11 @@ where lab-only manual setup belongs.
 | `OMADA_OPENWRT_BOOTSTRAP_LAN` | `true` | Ensure the LAN bridge can exist even with only Wi-Fi ports |
 | `OMADA_OPENWRT_LAN_INTERFACE` | `lan` | UCI network interface used by Omada WLANs |
 | `OMADA_OPENWRT_LAN_BRIDGE` | `br-lan` | UCI bridge device used by OpenWrt AP interfaces and openNDS |
-| `OMADA_OPENWRT_LAN_IPADDR` | `192.168.1.1/24` | LAN address used only when the bootstrap must create a missing LAN interface |
+| `OMADA_OPENWRT_LAN_IPADDR` | `192.168.1.1/24` | LAN address for a static LAN interface that has none, for example one the bootstrap just created. Never written to a DHCP LAN |
 | `OMADA_OPENWRT_BOOTSTRAP_OPENNDS` | `true` | Enable and start openNDS when installed |
 | `OMADA_OPENNDS_GATEWAY_PORT` | `2050` | openNDS local gateway port |
 | `OMADA_OPENNDS_GATEWAY_NAME` | device name | openNDS gateway name. Empty uses `OMADA_DEVICE_NAME`. It shows in `ndsctl status`, not to portal clients (Observed: lab, 6.3.0.112) |
-| `OMADA_OPENNDS_INTERFACE` | `OMADA_OPENWRT_LAN_BRIDGE` | Bridge openNDS guards. The agent refuses to start openNDS on the bridge that carries the default route (or, without one, the route to the controller) |
+| `OMADA_OPENNDS_INTERFACE` | `OMADA_OPENWRT_LAN_BRIDGE` | Bridge openNDS guards. The agent refuses to start openNDS on the bridge that carries the default route or the route to the controller |
 | `OMADA_PORTAL_NETWORK` | empty | UCI network that portal SSIDs join, for example `guest`; empty keeps them on `lan` |
 | `OMADA_OPENWRT_BOOTSTRAP_GUEST` | `false` | Build a routed guest network for portal SSIDs at start (see "Captive portal on OpenWrt"). It changes the firewall, so it is off unless you or the setup wizard turn it on. Once the network exists, portal SSIDs and openNDS use `guest` and `br-guest` unless `OMADA_PORTAL_NETWORK` and `OMADA_OPENNDS_INTERFACE` say otherwise |
 | `OMADA_OPENWRT_GUEST_IPADDR` | `10.77.0.1/24` | AP address and subnet of that guest network, /24 or shorter. Used only when the agent creates the network |
