@@ -531,6 +531,10 @@ All notable changes to this project are documented in this file.
 - An SSID name with a line break or other control character is refused, as
   the Wi-Fi key already was. An 802.11r mobility domain or key that ends in a
   line break is refused too; the check let a trailing line break through.
+- SNMP: Location, Contact, the community, the SNMPv3 user name and the
+  passwords are refused when they hold a line break or control character, and
+  the community and user name when they hold a space. snmpd's config has one
+  directive per line, so these could add or break a directive.
 
 ### Documentation
 
