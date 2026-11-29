@@ -321,21 +321,6 @@ def test_openwrt_client_control_blocks_client_with_bridge_nftables(tmp_path):
     )
 
 
-def test_openwrt_client_control_rejects_lock_allow_operation():
-    update = parse_config_body(
-        {"clientOperation": [{"clientMac": "aa:bb:cc:dd:ee:ff", "operation": 10}]}
-    )
-
-    result = OpenWrtClientControlAdapter(
-        RecordingRunner(),
-        hostapd_iface="wlan0",
-        block_interface="br-guest",
-    ).reconcile(update, _caps())
-
-    assert result.applied is False
-    assert "LOCK_ALLOW" in result.error
-
-
 def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables():
     update = parse_config_body(
         {

@@ -276,6 +276,7 @@ class OpenWrtClientControlAdapter:
         if (
             not update.client_configs
             and not update.client_operations
+            and not update.client_operations_complete
             and update.client_rate_config is None
         ):
             return DeviceCommandResult(applied=True, changed=False)
@@ -329,13 +330,53 @@ class OpenWrtClientControlAdapter:
             elif code is ClientOperationCode.LOCK_TO_AP_BLOCK:
                 # The client is locked to another AP: keep it off this one.
                 result = self._set_client_block(mac, blocked=True, reason=LOCK)
-            elif code is ClientOperationCode.LOCK_TO_AP_UNBLOCK:
+            elif code in {
+                ClientOperationCode.LOCK_TO_AP_UNBLOCK,
+                ClientOperationCode.LOCK_ALLOW,
+            }:
+                # LOCK_ALLOW: the client is locked to this AP, so it must not
+                # be banned here for Lock to AP.
                 result = self._set_client_block(mac, blocked=False, reason=LOCK)
             else:
                 continue
             changed = changed or result.changed
             if not result.applied:
                 return DeviceCommandResult(applied=False, changed=changed, error=result.error)
+        if update.client_operations_complete:
+            result = self._drop_stale_locks(update, capabilities)
+            changed = changed or result.changed
+            if not result.applied:
+                return DeviceCommandResult(applied=False, changed=changed, error=result.error)
+        return DeviceCommandResult(applied=True, changed=changed)
+
+    def _drop_stale_locks(
+        self,
+        update: ApplyDeviceConfigurationCommand,
+        capabilities: PlatformCapabilities,
+    ) -> DeviceCommandResult:
+        """Lift Lock to AP bans that a full sync no longer lists.
+
+        An AP that is offline when a lock ends gets no LOCK_TO_AP_UNBLOCK
+        (7). When it reconnects, the controller sends a full sync instead
+        (Observed: lab, 6.3.0.112). A full sync lists every current lock for
+        this AP as LOCK_TO_AP_BLOCK (6) and never sends 7, so a locked MAC it
+        leaves out is no longer locked. Block entries are left alone.
+        """
+        if not capabilities.supports_client_operations or not capabilities.has_ubus:
+            return DeviceCommandResult(applied=True, changed=False)
+        listed = set()
+        for operation in update.client_operations:
+            if operation.operation_code is ClientOperationCode.LOCK_TO_AP_BLOCK:
+                listed.add(MacAddress(operation.client_mac).value)
+        stale = sorted(self._client_blocklist().locked - listed)
+        changed = False
+        for mac in stale:
+            result = self._set_client_block(mac, blocked=False, reason=LOCK)
+            changed = changed or result.changed
+            if not result.applied:
+                return DeviceCommandResult(applied=False, changed=changed, error=result.error)
+        if stale:
+            log.info("full sync: dropped %d Lock to AP ban(s) the controller no longer lists", len(stale))
         return DeviceCommandResult(applied=True, changed=changed)
 
     def _apply_client_rate_limits(
@@ -490,15 +531,17 @@ class OpenWrtClientControlAdapter:
         for direction in ("-s", "-d"):
             self._runner.run(["conntrack", "-D", direction, client_ip])
 
+    def _client_blocklist(self) -> HostapdClientBlocklist:
+        if self._blocklist is None:
+            self._blocklist = HostapdClientBlocklist(config.CLIENT_BLOCK_STATE_FILE, self._runner)
+        return self._blocklist
+
     def _set_client_block(
         self, mac: str, *, blocked: bool, reason: str = BLOCK
     ) -> DeviceCommandResult:
-        if self._blocklist is None:
-            self._blocklist = HostapdClientBlocklist(config.CLIENT_BLOCK_STATE_FILE, self._runner)
+        blocklist = self._client_blocklist()
         changed, error = (
-            self._blocklist.block(mac, reason)
-            if blocked
-            else self._blocklist.unblock(mac, reason)
+            blocklist.block(mac, reason) if blocked else blocklist.unblock(mac, reason)
         )
         if error:
             return DeviceCommandResult(applied=False, error=error)
@@ -561,6 +604,7 @@ _BAN_CODES = frozenset(
         ClientOperationCode.UNBLOCK,
         ClientOperationCode.LOCK_TO_AP_BLOCK,
         ClientOperationCode.LOCK_TO_AP_UNBLOCK,
+        ClientOperationCode.LOCK_ALLOW,
     }
 )
 

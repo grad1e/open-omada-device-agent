@@ -35,6 +35,11 @@ class ApplyDeviceConfigurationCommand:
     wifi_control_led: WifiControlLedConfig | None = None
     client_configs: tuple[ClientAuthConfig, ...] = ()
     client_operations: tuple[ClientControlOperation, ...] = ()
+    # True only on a full sync (configVersion). Then client_operations lists
+    # every current Lock to AP for this AP, and the controller leaves the key
+    # out when there is none (Inferred: controller 6.3.0.112 code; Observed:
+    # lab, a full sync with no lock had no clientOperation).
+    client_operations_complete: bool = False
     client_rate_config: ClientRateConfig | None = None
     rogue_ap_scan: bool = False
     network_checks: tuple[NetworkCheckRequest, ...] = ()
