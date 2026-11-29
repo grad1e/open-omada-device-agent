@@ -118,6 +118,7 @@ Tests do not cover the controller. For behavior changes, check on a lab
 controller and AP: deploy, watch for `INFORM_RESPONSE` in the agent log, look
 for `ERROR`/`Exception` in the controller's `server.log`, and confirm the
 effect on the AP (`uci`, `iw`, `ip`). Never test on a production controller.
+Step by step: [docs/lab-testing.md](docs/lab-testing.md).
 
 ## Long tasks and handoffs
 

@@ -32,6 +32,11 @@ The current tests cover:
 ruff check .
 ```
 
+## Test on a lab AP
+
+Tests do not cover the controller. To check a behavior change on a lab AP and
+controller, see [Testing a change on a lab AP](lab-testing.md).
+
 ## Run from source
 
 ```bash

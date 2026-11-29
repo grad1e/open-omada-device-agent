@@ -14,6 +14,7 @@
 | [Protocol status](protocol-status.md) | Implemented and planned message families |
 | [Research methodology](research-methodology.md) | Evidence model and clean-room documentation rules |
 | [Development](development.md) | Tests, style, and contributor workflow |
+| [Lab testing](lab-testing.md) | Checking a change on a lab AP and controller |
 
 ## Scope
 
