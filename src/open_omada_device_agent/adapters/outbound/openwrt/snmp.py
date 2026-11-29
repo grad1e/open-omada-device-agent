@@ -24,7 +24,7 @@ from ....contexts.device.domain import (
     SNMP_PRIVACY_MODES,
     SnmpConfig,
 )
-from .uci import uci_quote
+from .uci_syntax import uci_quote
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 
 log = logging.getLogger("open_omada.snmp")

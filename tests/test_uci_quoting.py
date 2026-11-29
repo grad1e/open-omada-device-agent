@@ -3,7 +3,8 @@ import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.snmp import build_snmp_batch, parse_snmpd_show
-from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, uci_quote
+from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.uci_syntax import uci_quote
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
 

@@ -8,7 +8,8 @@ from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import 
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
 from open_omada_device_agent.adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
 from open_omada_device_agent.adapters.outbound.openwrt.uci import validate_update
-from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, parse_uci_show
+from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.uci_syntax import parse_uci_show
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 CAPS = PlatformCapabilities(

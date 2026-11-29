@@ -5,9 +5,9 @@ from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import 
 )
 from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     OpenWrtUciAdapter,
-    _radio_htmode,
     build_uci_batch,
 )
+from open_omada_device_agent.adapters.outbound.openwrt.uci_radio import _radio_htmode
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.wireless.domain import (
     RadioBand,

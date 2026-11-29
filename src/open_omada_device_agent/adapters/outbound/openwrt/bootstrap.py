@@ -10,7 +10,8 @@ from dataclasses import dataclass
 
 from ....application.contracts import PlatformCapabilities
 from .opennds import uplink_capture_message, uplink_device
-from .uci import assign_radio_bands, uci_quote, usable_channels
+from .uci_radio import assign_radio_bands, usable_channels
+from .uci_syntax import uci_quote
 from .command_runner import CommandRunner, SubprocessRunner
 
 

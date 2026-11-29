@@ -33,7 +33,9 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
 - `src/open_omada_device_agent/adapters/inbound/ecsp/` — controller messages
   to domain objects (`mappers/configuration.py` parses SET bodies).
 - `src/open_omada_device_agent/adapters/outbound/openwrt/` — applies config to
-  OpenWrt (`uci.py` wireless, `ip_settings.py`, `snmp.py`, `opennds.py`, ...).
+  OpenWrt (`uci.py` wireless, split into `uci_radio.py`, `uci_security.py`,
+  `uci_rates.py` and others; `command_runner.py` runs commands;
+  `ip_settings.py`, `snmp.py`, `opennds.py`, ...).
 - `src/open_omada_device_agent/contexts/` — domain models per area.
 - `src/open_omada_device_agent/application/` — use cases and ports.
 - `src/open_omada_device_agent/adoption.py`, `discovery.py` — the ECSP session.
