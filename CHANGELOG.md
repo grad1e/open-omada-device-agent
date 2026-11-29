@@ -234,11 +234,12 @@ All notable changes to this project are documented in this file.
   two slots). Before, the agent left the extra SSID out with a warning and
   answered success, so the controller listed an SSID the AP did not
   broadcast. Now the SET gets a failed response that names the SSID, the
-  band, the limit and the slots used, and the AP is not changed. This also
-  covers an edit that needs more slots. The count includes the SSIDs the SET
-  does not carry. A full sync with too many SSIDs on a band that has no agent
-  SSID yet still applies the SSIDs that fit, so that band is not left empty.
-  A refused portal SSID no longer sets up openNDS.
+  band, the limit and the slots used. An incremental add or edit that does
+  not fit changes nothing on the AP. The count includes the SSIDs the SET
+  does not carry. A full sync with too many SSIDs still applies everything
+  that fits (radios, the other SSIDs and the rest of the settings) and then
+  fails the SET, so one extra SSID in the controller no longer stops every
+  full sync. A refused portal SSID no longer sets up openNDS.
 - A controller message that arrives in pieces is now read whole. The managed
   session reads with a 0.5 second timeout, and a timeout in the middle of a
   frame threw away the bytes already read, so the next read took message

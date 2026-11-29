@@ -257,7 +257,9 @@ def test_full_sync_over_the_limit_on_an_empty_band_applies_what_fits(caplog):
 
     assert result.applied is True
     assert result.changed is True
-    assert result.error == ""
+    # Applied, but the SET still fails so the controller sees the left-out SSID.
+    assert "SSID 'corp' does not fit" in result.error
+    assert "secret-passphrase" not in result.error
     assert "controller requested 2 SSIDs" in caplog.text
     calls = _without_state_reads(runner.calls)
     batch = calls[0][1] or ""

@@ -143,30 +143,84 @@ def test_limit_is_per_radio():
     assert OpenWrtUciAdapter(runner).reconcile(update, CAPS).applied is True
 
 
-def test_full_sync_over_the_limit_is_refused_when_the_band_has_ssids():
+def _full(*items):
+    return parse_config_body({"configVersion": 3, "ssid_2G": {"radioId": 0, "ssid": list(items)}})
+
+
+def test_full_sync_over_the_limit_applies_what_fits_and_still_fails():
+    # Observed in the lab: refusing the whole full sync left every setting
+    # out of date, and the controller marked every feature failed.
     runner = Runner(_show((1, False)))
-    items = [_item(index, f"s{index}") for index in range(1, 6)]
-    update = parse_config_body({"configVersion": 3, "ssid_2G": {"radioId": 0, "ssid": items}})
+    update = _full(*(_item(index, f"s{index}") for index in range(1, 6)))
 
     result = OpenWrtUciAdapter(runner).reconcile(update, CAPS)
 
-    assert result.applied is False
-    assert "SSID 's5' does not fit" in result.error
-    assert runner.writes() == []
-
-
-def test_full_sync_over_the_limit_on_a_band_without_ssids_applies_what_fits(caplog):
-    runner = Runner(_show())
-    items = [_item(index, f"s{index}") for index in range(1, 6)]
-    update = parse_config_body({"configVersion": 3, "ssid_2G": {"radioId": 0, "ssid": items}})
-
-    with caplog.at_level("WARNING"):
-        result = OpenWrtUciAdapter(runner).reconcile(update, CAPS)
-
     assert result.applied is True
+    assert result.changed is True
+    assert "SSID 's5' does not fit" in result.error
     batch = next(text for _, text in runner.writes() if text)
     assert "set wireless.openomada_2g_4=wifi-iface" in batch
     assert "set wireless.openomada_2g_5=wifi-iface" not in batch
+
+
+def test_full_sync_over_the_limit_on_a_band_without_ssids_applies_what_fits():
+    runner = Runner(_show())
+    update = _full(*(_item(index, f"s{index}") for index in range(1, 6)))
+
+    result = OpenWrtUciAdapter(runner).reconcile(update, CAPS)
+
+    assert result.applied is True
+    assert "SSID 's5' does not fit" in result.error
+    batch = next(text for _, text in runner.writes() if text)
+    assert "set wireless.openomada_2g_4=wifi-iface" in batch
+    assert "set wireless.openomada_2g_5=wifi-iface" not in batch
+
+
+def test_full_sync_names_every_ssid_after_the_first_that_does_not_fit():
+    # The OWE SSID needs 2 of the last 1 free slot; the plain one after it
+    # would fit by count, but active_wlans leaves out everything after the
+    # first SSID that does not fit, so the error must name both.
+    runner = Runner(_show())
+    update = _full(
+        _item(1, "a"),
+        _item(2, "b"),
+        _item(3, "c"),
+        _item(4, "Enhanced", securityMode=9, oweEnable=1),
+        _item(5, "d"),
+    )
+
+    result = OpenWrtUciAdapter(runner).reconcile(update, CAPS)
+
+    assert "SSID 'Enhanced' does not fit" in result.error
+    assert "SSID 'd' does not fit" in result.error
+    batch = next(text for _, text in runner.writes() if text)
+    assert "set wireless.openomada_2g_5=wifi-iface" not in batch
+
+
+def test_full_sync_within_the_limit_has_no_error():
+    runner = Runner(_show((1, False)))
+
+    result = OpenWrtUciAdapter(runner).reconcile(_full(_item(1, "s1"), _item(2, "s2")), CAPS)
+
+    assert result.applied is True
+    assert result.error == ""
+
+
+def test_over_limit_full_sync_fails_the_set_after_the_other_ports_ran():
+    runner = Runner(_show((1, False)))
+    other = PortalPort()
+    use_case = ApplyDeviceConfiguration(
+        capability_detector=lambda: CAPS,
+        platform_ports=(OpenWrtUciAdapter(runner), other),
+        command_ports=(),
+    )
+
+    result = use_case.execute(_full(*(_item(index, f"s{index}") for index in range(1, 6))))
+
+    assert result.applied is False
+    assert result.changed is True
+    assert "SSID 's5' does not fit" in result.error
+    assert other.calls == 1
 
 
 class PortalPort:
