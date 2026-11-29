@@ -8,21 +8,23 @@ from open_omada_device_agent.adapters.outbound.openwrt.device_profile import (
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.application.configuration import ApplyConfigurationResult
 from open_omada_device_agent.bootstrap import AgentSettings, build_runtime
-from open_omada_device_agent.adoption import (
-    CONFIG_ERROR,
+from open_omada_device_agent.adoption_handlers import (
     _apply_config_update,
-    _describe_config_update,
-    _device_negotiation_body,
-    _get_response_body,
     _handle_portal_auth_request,
     _handle_managed_get_request,
-    _project_inform_body,
-    _notify_reply_body,
-    _preconnect_body,
     _send_forget_response,
     _send_get_response,
     _send_device_notify,
     _send_notify_reply,
+)
+from open_omada_device_agent.adoption_messages import (
+    CONFIG_ERROR,
+    _describe_config_update,
+    _device_negotiation_body,
+    _get_response_body,
+    _project_inform_body,
+    _notify_reply_body,
+    _preconnect_body,
     _set_response_body,
 )
 from open_omada_device_agent.discovery import build_discovery

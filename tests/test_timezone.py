@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from open_omada_device_agent import adoption
+from open_omada_device_agent import adoption_handlers
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import (
     parse_config_body,
     parse_time_zone,
@@ -168,7 +168,7 @@ def test_negotiation_applies_the_time_zone_and_never_raises(caplog):
         return ApplyConfigurationResult(False, error="boom")
 
     services = SimpleNamespace(configuration=SimpleNamespace(execute=execute))
-    adoption._apply_site_time_zone(_body(1050), services=services)
+    adoption_handlers._apply_site_time_zone(_body(1050), services=services)
     assert seen[0].utc_offset_minutes == 330
     assert "boom" in caplog.text
 
@@ -176,8 +176,8 @@ def test_negotiation_applies_the_time_zone_and_never_raises(caplog):
         raise RuntimeError("uci missing")
 
     services.configuration.execute = crash
-    adoption._apply_site_time_zone(_body(1050), services=services)  # logged, not raised
-    adoption._apply_site_time_zone({}, services=services)  # nothing to apply
+    adoption_handlers._apply_site_time_zone(_body(1050), services=services)  # logged, not raised
+    adoption_handlers._apply_site_time_zone({}, services=services)  # nothing to apply
 
 
 def test_out_of_range_dst_is_ignored_not_raised():
