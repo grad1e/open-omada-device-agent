@@ -546,7 +546,7 @@ Status: 🟡
 - Disabled limits remove the option.
   - Validated: lab, values reach `/var/run/hostapd-phy0.conf` and are removed again.
 - DTIM Period (`wirelessAdv_*` `dtimPeriod`, 1 to 255) sets `dtim_period` on the managed SSIDs of that radio. The agent keeps the value on the radio as `openomada_dtim` and sets it again when SSIDs are rebuilt. A value outside 1 to 255 is ignored and the current value stays.
-  - Observed: lab, 6.3.0.112. The setting is on the site page, Wireless Features, Management Frame Control, per band. The controller sent `dtimPeriod` 3 for 2.4 GHz and 1 for 5 GHz, in the same SET as `beaconInterval` 300, `beaconIntvMode` 0 (Inferred: Auto), `rtsThreshold` 2347 and `fragThreshold` 2346.
+  - Observed: lab, 6.3.0.112. The setting is on the site page, Wireless Features, Management Frame Control, per band. The section is collapsed until you click its title. The controller sent `dtimPeriod` 3 for 2.4 GHz and 1 for 5 GHz, in the same SET as `beaconInterval` 300, `beaconIntvMode` 0 (Inferred: Auto), `rtsThreshold` 2347 and `fragThreshold` 2346.
   - Validated: lab, DTIM 4 reaches `wireless.openomada_2g_1.dtim_period` and `/var/run/hostapd-phy0.conf`, and the radios stay up.
   - Observed: lab. The reconnect sync after an agent restart carried no `wirelessAdv_*`, so nothing was applied until the next SET with it. A full sync with a config change did carry it.
   - The controller lists Management Frame Control as Incompatible for this AP, yet it still sent the SET.
@@ -556,6 +556,7 @@ Status: 🟡
 - RTS Threshold (`rtsThreshold`, 1 to 2347, where 2347 means off) is not applied.
   - Observed: lab. With `rts` set to 1400 and after a manual `iw phy phy0 set rts 1400` (exit code 0), the driver value in `/sys/kernel/debug/ieee80211/phy0/rts_threshold` stayed `-1` (off). The MediaTek driver seems to ignore it (Inferred). The `command failed: Not supported (-95)` line in the netifd log is not about RTS: it also appears on radio restarts that set nothing.
 - Fragmentation (`fragThreshold`) is not applied. The controller UI has no field for it and always sends 2346 (Observed: lab).
+  - Observed: controller 6.3.0.112 jar and web code. The site settings form model and the internal web API carry `fragmentationThreshold2g`, `5g` and `6g` (256 to 2346). The public Open API does not. The page shows no control for it.
 - Airtime Fairness (`airtimeFairness`, true or false) sets `airtime_mode` to 1 on the radio (hostapd shares airtime between stations by weight, equal by default), with the marker `openomada_airtime_mode`. Off removes the option only when the marker is there.
   - Observed: lab, 6.3.0.112. The controller sent `airtimeFairness` true for 2.4 GHz and false for 5 GHz.
   - Validated: lab, on reaches `airtime_mode=1` in `/var/run/hostapd-phy0.conf` (5 GHz unchanged) and off removes it. The radio restarts briefly when it changes.
@@ -565,7 +566,10 @@ Status: 🟡
   - Validated: lab, Custom -80 reaches `rssi_ignore_probe_request=-80` in `/var/run/hostapd-phy0.conf` (5 GHz keeps OpenWrt's default of 0), and off removes it. The radio restarts briefly when it changes.
   - Inferred: the controller's Auto threshold is not known, so Auto is handled like off.
 - Probe Response Maximum Retransmission (`maxProbeRespTimes`, 0 to 3) is not applied. Observed: lab, the controller sends it (2 arrived for 2 and 1 is the default). No matching OpenWrt or hostapd option was found in `hostapd.sh` or `mac80211.sh` on the lab AP.
-- Other `qosConfig_*` WMM/EDCA fields and the other `wirelessAdv_*` fields (OFDMA, rates) are accepted without local changes.
+- The per-rate switches (`rate1` to `rate54`, `bRate1` to `bRate54`) and `mcsIndex` are not applied.
+  - Observed: controller 6.3.0.112 web code. None of these names appears in it, so no screen sets them. The SSID Rate Control feature uses the different SSID keys `rateCtl` and `manageRateCtl`, so the two do not overlap.
+- OFDMA (`ofdma`) is not applied. The agent hides the controller's OFDMA checkbox and reports OFDMA as on for Wi-Fi 6 radios, so the key is not expected. OpenWrt has no switch for it.
+- Other `qosConfig_*` WMM/EDCA fields are accepted without local changes.
 
 ### Network Check
 
