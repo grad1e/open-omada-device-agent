@@ -96,6 +96,8 @@ class RadioAdvancedConfig:
     beacon_interval: ClientLimit | None = None
     # Airtime Fairness (``airtimeFairness``).
     airtime_fairness: bool | None = None
+    # Probe Response Threshold in dBm (``probeRespThres``): enabled in Custom mode.
+    probe_response_threshold: ClientLimit | None = None
 
 @dataclass(frozen=True)
 class WirelessSecurity:

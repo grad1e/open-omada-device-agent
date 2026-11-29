@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Probe Response Threshold. A Custom value set under Management Frame Control
+  in the site settings now reaches the radio as `rssi_ignore_probe_request`, so
+  the AP ignores probe requests weaker than it. Off and Auto remove it. The
+  radio restarts briefly when it changes. The maximum probe response
+  retransmission is still not applied: OpenWrt has no matching option.
 - Airtime Fairness. The option under Management Frame Control in the site
   settings now reaches the radio as `airtime_mode` 1. Off removes it. The
   radio restarts briefly when it changes.

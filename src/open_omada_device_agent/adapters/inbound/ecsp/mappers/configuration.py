@@ -547,6 +547,7 @@ def _parse_radio_advanced(body: Mapping[str, Any]) -> tuple[RadioAdvancedConfig,
                 dtim_period=_optional_int(advanced.get("dtimPeriod")),
                 beacon_interval=_beacon_interval(advanced),
                 airtime_fairness=_optional_bool(advanced.get("airtimeFairness")),
+                probe_response_threshold=_probe_response_threshold(advanced),
             )
         )
     return tuple(configs)
@@ -558,6 +559,14 @@ def _beacon_interval(advanced: Mapping[str, Any]) -> ClientLimit | None:
     if mode is None:
         return None
     return ClientLimit(enabled=mode == 1, value=_optional_int(advanced.get("beaconInterval")))
+
+
+def _probe_response_threshold(advanced: Mapping[str, Any]) -> ClientLimit | None:
+    """Probe Response Threshold: ``probeRespMode`` 0 off, 1 Auto, 2 Custom (dBm)."""
+    mode = _optional_int(advanced.get("probeRespMode"))
+    if mode is None:
+        return None
+    return ClientLimit(enabled=mode == 2, value=_optional_int(advanced.get("probeRespThres")))
 
 
 def _client_limit(data: Mapping[str, Any], value_key: str) -> ClientLimit | None:

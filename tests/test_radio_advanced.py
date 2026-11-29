@@ -339,3 +339,55 @@ def test_airtime_fairness_off_removes_only_what_the_agent_set():
     assert "delete wireless.radio0.openomada_airtime_mode" in batch
     # A mode set by hand on 5 GHz is not the agent's to remove.
     assert not any("radio1" in line for line in batch)
+
+
+def test_custom_probe_response_threshold_sets_rssi_ignore_probe_request():
+    update = parse_config_body(
+        {
+            "wirelessAdv_2G": {"radioId": 0, "probeRespMode": 2, "probeRespThres": -80},
+            "wirelessAdv_5G": {"radioId": 1, "probeRespMode": 0, "probeRespThres": -95},
+        }
+    )
+
+    by_band = {advanced.band: advanced for advanced in update.radio_advanced}
+    assert by_band[RadioBand.TWO_G].probe_response_threshold == ClientLimit(enabled=True, value=-80)
+    assert by_band[RadioBand.FIVE_G].probe_response_threshold == ClientLimit(enabled=False, value=-95)
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert "set wireless.radio0.rssi_ignore_probe_request='-80'" in batch
+    assert "set wireless.radio0.openomada_rssi_ignore_probe_request='1'" in batch
+    assert not any("radio1" in line and "probe" in line for line in batch)
+
+
+def test_auto_probe_response_threshold_removes_only_what_the_agent_set():
+    state = parse_uci_show(
+        "wireless.radio0=wifi-device\n"
+        "wireless.radio0.rssi_ignore_probe_request='-80'\n"
+        "wireless.radio0.openomada_rssi_ignore_probe_request='1'\n"
+        "wireless.radio1=wifi-device\n"
+        "wireless.radio1.rssi_ignore_probe_request='-70'\n"
+    )
+    update = parse_config_body(
+        {
+            "wirelessAdv_2G": {"radioId": 0, "probeRespMode": 1, "probeRespThres": -95},
+            "wirelessAdv_5G": {"radioId": 1, "probeRespMode": 0, "probeRespThres": -95},
+        }
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=state)
+
+    assert "delete wireless.radio0.rssi_ignore_probe_request" in batch
+    assert "delete wireless.radio0.openomada_rssi_ignore_probe_request" in batch
+    # A value set by hand on 5 GHz is not the agent's to remove.
+    assert not any("radio1" in line for line in batch)
+
+
+def test_probe_response_threshold_outside_the_controller_range_is_ignored():
+    update = parse_config_body(
+        {"wirelessAdv_2G": {"radioId": 0, "probeRespMode": 2, "probeRespThres": -120}}
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert not any("rssi_ignore_probe_request" in line for line in batch)

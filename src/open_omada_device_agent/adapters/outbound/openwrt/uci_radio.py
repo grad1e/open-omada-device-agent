@@ -23,6 +23,7 @@ DTIM_RANGE = range(1, 256)
 # setting off removes only what the agent set.
 BEACON_RANGE = range(40, 501)
 AIRTIME_MODE = range(1, 2)
+PROBE_THRESHOLD_RANGE = range(-95, 1)
 
 
 def valid_dtim(value: int | None) -> bool:
@@ -63,6 +64,19 @@ def _radio_advanced_lines(
     if beacon is not None:
         lines.extend(
             _owned_option_lines(section, current, "beacon_int", beacon.enabled, beacon.value, BEACON_RANGE)
+        )
+    probe = advanced.probe_response_threshold
+    if probe is not None:
+        # hostapd ignores probe requests weaker than this signal (dBm).
+        lines.extend(
+            _owned_option_lines(
+                section,
+                current,
+                "rssi_ignore_probe_request",
+                probe.enabled,
+                probe.value,
+                PROBE_THRESHOLD_RANGE,
+            )
         )
     if advanced.airtime_fairness is not None:
         # hostapd airtime_mode 1 shares airtime between stations by weight, equal by default.
