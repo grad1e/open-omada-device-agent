@@ -535,6 +535,10 @@ All notable changes to this project are documented in this file.
   passwords are refused when they hold a line break or control character, and
   the community and user name when they hold a space. snmpd's config has one
   directive per line, so these could add or break a directive.
+- A portal URL the agent cannot read (a port that is not a number, an
+  unclosed `[`) is now ignored. Before, it raised after the portal SSID was
+  already written, so openNDS was not set up and every later full sync failed
+  the same way. Walled-garden entries that are not host names are skipped.
 
 ### Documentation
 

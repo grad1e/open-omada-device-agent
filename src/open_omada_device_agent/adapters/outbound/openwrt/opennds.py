@@ -7,7 +7,7 @@ import ipaddress
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 from .... import config
 from ....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
@@ -374,14 +374,16 @@ def _allow_portal_host(
     """
     if not redirect_url:
         return fqdns, preauth_rules
-    parsed = urlparse(redirect_url)
-    host = parsed.hostname
-    if not host:
+    parsed = _parse_url(redirect_url)
+    host = parsed.hostname if parsed is not None else None
+    if parsed is None or not host:
         return fqdns, preauth_rules
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
         ipaddress.ip_address(host)
     except ValueError:
+        if not _HOSTNAME.fullmatch(host):
+            return fqdns, preauth_rules
         return tuple(dict.fromkeys((*fqdns, host))), preauth_rules
     rule = f"allow tcp port {port} to {host}"
     return fqdns, tuple(dict.fromkeys((*preauth_rules, rule)))
@@ -418,9 +420,9 @@ def _portal_redirect_url(
     host = (controller_host or "").strip()
     if not host:
         return None
-    parsed = urlparse(host if "://" in host else f"//{host}")
-    hostname = parsed.hostname
-    if not hostname:
+    parsed = _parse_url(host if "://" in host else f"//{host}")
+    hostname = parsed.hostname if parsed is not None else None
+    if parsed is None or not hostname:
         return None
     scheme = parsed.scheme or "http"
     port = parsed.port or (8843 if scheme == "https" else 8088)
@@ -489,13 +491,33 @@ def _normal_portal_url(
     raw = str(value).strip()
     if not raw:
         return None
-    parsed = urlparse(raw if "://" in raw else f"https://{raw}")
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    parsed = _parse_url(raw if "://" in raw else f"https://{raw}")
+    if parsed is None or parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
     path = parsed.path or ""
     if require_portal_path and "portal" not in path.lower():
         return None
     return parsed.geturl()
+
+
+# Letters, digits, dot, hyphen and underscore, plus "*" for a wildcard entry.
+# Anything else (a space, a quote, shell characters) is not a host name.
+_HOSTNAME = re.compile(r"[A-Za-z0-9*_.-]{1,253}")
+
+
+def _parse_url(text: str) -> ParseResult | None:
+    """``urlparse`` that returns None for text it cannot read.
+
+    ``urlparse`` raises ValueError for an unclosed IPv6 bracket, and reading
+    ``.port`` raises it for a port that is not a number from 0 to 65535. The
+    text comes from the controller, so neither may stop the SET.
+    """
+    try:
+        parsed = urlparse(text)
+        _ = parsed.port  # reading it checks it
+    except ValueError:
+        return None
+    return parsed
 
 
 def _iter_rules(rules: tuple[Mapping[str, Any], ...]) -> tuple[Mapping[str, Any], ...]:
@@ -517,14 +539,16 @@ def _host_from_rule(rule: Mapping[str, Any]) -> str | None:
     value = str(raw).strip()
     if not value:
         return None
-    parsed = urlparse(value if "://" in value else f"//{value}")
+    parsed = _parse_url(value if "://" in value else f"//{value}")
+    if parsed is None:
+        return None
     host = (parsed.hostname or "").strip(".").lower()
     if not host:
         return None
     try:
         ipaddress.ip_address(host)
     except ValueError:
-        return host
+        return host if _HOSTNAME.fullmatch(host) else None
     return None
 
 
