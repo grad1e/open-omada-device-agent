@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import socket
 import struct
+import time
 from enum import IntEnum
 from typing import Any, Mapping
 
@@ -12,6 +13,8 @@ from open_omada_device_agent.util.mac_format import to_omada
 LENGTH_SIZE = 4
 MAX_DISCOVERY_PAYLOAD = 2000
 MAX_TCP_PAYLOAD = 8 * 1024 * 1024
+# How long a frame may stay half-received before the session is dropped.
+MID_FRAME_STALL = 30.0
 
 
 class MessageType(IntEnum):
@@ -124,13 +127,33 @@ def decode_frame(frame: bytes) -> dict[str, Any]:
     return obj
 
 
-def recv_exact(sock: socket.socket, size: int) -> bytes:
+def recv_exact(sock: socket.socket, size: int, *, mid_frame: bool = False) -> bytes:
+    """Read exactly ``size`` bytes.
+
+    A timeout before the first byte means "no message yet" and is passed on.
+    After that the bytes read so far belong to a frame, and dropping them
+    would make the next read take payload bytes for a length. So a timeout
+    in the middle of a frame (``mid_frame``, or any byte already read) keeps
+    waiting, and gives up only after ``MID_FRAME_STALL`` seconds of silence.
+    """
     chunks: list[bytes] = []
     remaining = size
+    stalled_since: float | None = None
     while remaining:
-        chunk = sock.recv(remaining)
+        try:
+            chunk = sock.recv(remaining)
+        except socket.timeout:
+            if not chunks and not mid_frame:
+                raise
+            now = time.monotonic()
+            if stalled_since is None:
+                stalled_since = now
+            elif now - stalled_since >= MID_FRAME_STALL:
+                raise ConnectionError("ECSP TCP peer stalled in the middle of a frame") from None
+            continue
         if not chunk:
             raise EOFError("ECSP TCP peer closed the connection")
+        stalled_since = None
         chunks.append(chunk)
         remaining -= len(chunk)
     return b"".join(chunks)
@@ -141,7 +164,7 @@ def recv_tcp_message(sock: socket.socket) -> tuple[dict[str, Any], bytes]:
     (length,) = struct.unpack("!I", prefix)
     if length <= 0 or length > MAX_TCP_PAYLOAD:
         raise ValueError(f"invalid ECSP TCP payload length: {length}")
-    payload = recv_exact(sock, length)
+    payload = recv_exact(sock, length, mid_frame=True)
     frame = prefix + payload
     return decode_frame(frame), frame
 

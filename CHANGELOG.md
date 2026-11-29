@@ -229,6 +229,13 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A controller message that arrives in pieces is now read whole. The managed
+  session reads with a 0.5 second timeout, and a timeout in the middle of a
+  frame threw away the bytes already read, so the next read took message
+  bytes for a length and the agent exited. This needs a large message (a full
+  sync) on a slow link. The agent now waits for the rest of the frame, for up
+  to 30 seconds, and a frame it cannot decode ends the session with a
+  reconnect, not the agent.
 - A SET_REQUEST or portal auth event that the agent cannot handle no longer
   stops the agent. A value of the wrong JSON type (a list where a number is
   expected) or an unexpected fault while applying raised an error that only

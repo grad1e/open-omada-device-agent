@@ -51,3 +51,74 @@ class EcspCodecTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _socket_pair(timeout):
+    import socket
+
+    receiver, sender = socket.socketpair()
+    receiver.settimeout(timeout)
+    return receiver, sender
+
+
+def test_timeout_before_a_frame_starts_means_no_message():
+    import socket
+
+    import pytest
+
+    from open_omada_device_agent.adapters.inbound.ecsp.protocol import recv_tcp_message
+
+    receiver, sender = _socket_pair(0.01)
+    try:
+        with pytest.raises(socket.timeout):
+            recv_tcp_message(receiver)
+    finally:
+        receiver.close()
+        sender.close()
+
+
+def test_frame_that_arrives_in_pieces_across_timeouts_is_read_whole():
+    import threading
+    import time
+
+    from open_omada_device_agent.adapters.inbound.ecsp.protocol import (
+        encode_frame,
+        recv_tcp_message,
+    )
+
+    message = {"header": {"type": 4096, "seq": 1}, "body": {"sequenceId": 2}}
+    frame = encode_frame(message)
+    receiver, sender = _socket_pair(0.02)
+
+    def send_slowly():
+        for part in (frame[:2], frame[2:10], frame[10:]):
+            sender.sendall(part)
+            time.sleep(0.08)  # longer than the read timeout
+
+    thread = threading.Thread(target=send_slowly)
+    thread.start()
+    try:
+        decoded, raw = recv_tcp_message(receiver)
+    finally:
+        thread.join()
+        receiver.close()
+        sender.close()
+
+    assert decoded == message
+    assert raw == frame
+
+
+def test_frame_that_never_completes_ends_the_session(monkeypatch):
+    import pytest
+
+    from open_omada_device_agent.adapters.inbound.ecsp import protocol
+
+    monkeypatch.setattr(protocol, "MID_FRAME_STALL", 0.05)
+    receiver, sender = _socket_pair(0.01)
+    sender.sendall(protocol.encode_frame({"header": {}})[:6])
+    try:
+        with pytest.raises(ConnectionError):
+            protocol.recv_tcp_message(receiver)
+    finally:
+        receiver.close()
+        sender.close()
