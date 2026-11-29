@@ -43,3 +43,12 @@ def test_snmp_strings_that_would_break_snmpd_conf_are_refused(fields, message):
 
 def test_snmp_location_and_contact_may_contain_spaces():
     assert validate_snmp(_snmp(location="Room 2, rack 4", contact="Ops Team")) is None
+
+
+def test_strings_of_a_part_that_is_off_are_not_checked():
+    off = _snmp(
+        v1v2cEnable=False, community="one two",
+        v3Enable=False, v3Username="mon itor", v3Password="long\nenough",
+    )
+
+    assert validate_snmp(off) is None
