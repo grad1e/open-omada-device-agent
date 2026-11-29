@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ....application.contracts import PlatformCapabilities
-from .opennds import uplink_capture_message, uplink_device
+from .opennds import protected_devices, uplink_capture_message, uplink_device
 from .uci_radio import assign_radio_bands, usable_channels
 from .uci_syntax import uci_quote
 from .command_runner import CommandRunner, SubprocessRunner
@@ -690,8 +690,9 @@ class OpenWrtStartupBootstrap:
 
     def _ensure_opennds(self) -> OpenWrtBootstrapResult:
         interface = self.opennds_interface()
-        uplink = uplink_device(self._runner, self._controller_host())
-        if uplink is None or interface == uplink:
+        protected = protected_devices(self._runner, self._controller_host())
+        uplink = interface if interface in protected else None
+        if not protected or interface in protected:
             # A dumb AP without a guest network: leave openNDS off. Without a
             # default route or a route to a known controller (DHCP still
             # waiting, link down) the uplink is unknown, so openNDS stays off too. The portal runtime reports
