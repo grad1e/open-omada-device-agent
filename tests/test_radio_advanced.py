@@ -207,3 +207,36 @@ def test_rebuilt_ssids_get_the_radio_dtim_setting_again():
     batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
 
     assert f"set wireless.{section}.dtim_period='2'" in batch
+
+
+def test_full_sync_sets_dtim_on_rebuilt_ssids():
+    update = parse_config_body(
+        {
+            "ssid_2G": {"ssid": [{"ssidName": "lab", "ssidId": 7}]},
+            "wirelessAdv_2G": {"radioId": 0, "dtimPeriod": 3},
+        }
+    )
+    section = _wlan_section(update.wlans[0])
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert f"set wireless.{section}.dtim_period='3'" in batch
+    assert batch.index(f"set wireless.{section}.dtim_period='3'") > batch.index(
+        f"delete wireless.{section}"
+    )
+
+
+def test_invalid_dtim_keeps_the_value_already_on_the_radio():
+    state = parse_uci_show(UCI_SHOW)
+    update = parse_config_body(
+        {
+            "ssid_5G": {"ssid": [{"ssidName": "lab", "ssidId": 7}]},
+            "wirelessAdv_5G": {"radioId": 1, "dtimPeriod": 300},
+        }
+    )
+    section = _wlan_section(update.wlans[0])
+
+    batch = build_uci_batch(update, _caps(), wireless_state=state)
+
+    assert not any("openomada_dtim" in line for line in batch)
+    assert f"set wireless.{section}.dtim_period='2'" in batch

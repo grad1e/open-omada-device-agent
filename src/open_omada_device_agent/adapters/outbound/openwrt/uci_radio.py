@@ -21,6 +21,11 @@ DTIM_RADIO_OPTION = "openomada_dtim"
 DTIM_RANGE = range(1, 256)
 
 
+def valid_dtim(value: int | None) -> bool:
+    """True for a DTIM period the controller allows (1 to 255 beacons)."""
+    return value in DTIM_RANGE
+
+
 def _radio_advanced_lines(
     advanced: RadioAdvancedConfig,
     section: str,
@@ -51,14 +56,18 @@ def _radio_advanced_lines(
             if iface not in skip:
                 lines.append(_set("wireless", iface, "uapsd", value))
     if advanced.dtim_period is not None:
-        if advanced.dtim_period in DTIM_RANGE:
+        if valid_dtim(advanced.dtim_period):
             value = str(advanced.dtim_period)
             lines.append(_set("wireless", section, DTIM_RADIO_OPTION, value))
             for iface in _managed_ifaces(wireless_state, section):
                 if iface not in skip:
                     lines.append(_set("wireless", iface, "dtim_period", value))
         else:
-            log.warning("Ignoring DTIM period %s for %s: outside 1-255", advanced.dtim_period, section)
+            log.warning(
+                "Ignoring DTIM period %s for %s: outside 1-255, keeping the current value",
+                advanced.dtim_period,
+                section,
+            )
     return tuple(lines)
 
 

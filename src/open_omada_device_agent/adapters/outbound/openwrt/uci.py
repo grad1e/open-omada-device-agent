@@ -20,7 +20,6 @@ from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
-    DTIM_RANGE,
     _radio_advanced_lines,
     _radio_lines,
     _radio_dtim,
@@ -28,6 +27,7 @@ from .uci_radio import (
     _radio_uapsd,
     radio_sections_by_band,
     usable_channels,
+    valid_dtim,
 )
 from .uci_security import (
     _fast_transition_lines,
@@ -506,7 +506,7 @@ def build_uci_batch(
         section = _radio_section(advanced.band, advanced.radio_id, radios)
         if advanced.uapsd is not None:
             radio_uapsd[section] = advanced.uapsd
-        if advanced.dtim_period in DTIM_RANGE:
+        if valid_dtim(advanced.dtim_period):
             radio_dtim[section] = str(advanced.dtim_period)
         lines.extend(_radio_advanced_lines(advanced, section, wireless_state, skip=rebuilt))
     for section in _default_sections(active_wlans, radios):
