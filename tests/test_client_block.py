@@ -414,3 +414,40 @@ def test_object_path_regex_accepts_spaced_json(tmp_path):
     blocklist.on_ubus_event('{ "ubus.object.add": { "id": 5, "path": "hostapd.phy0-ap1" } }')
 
     assert hostapd.bans["phy0-ap1"] == {MAC}
+
+
+def test_watch_restarts_at_once_after_a_normal_time_limit_end(tmp_path):
+    now = [0.0]
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd(), clock=lambda: now[0])
+    sleeps = []
+
+    def lines():
+        now[0] += 300  # ran for the whole time limit
+        return iter(())
+
+    blocklist.watch(lines, retry_seconds=10, sleep=sleeps.append, rounds=3)
+
+    assert sleeps == []
+
+
+def test_watch_waits_when_listener_exits_at_once(tmp_path):
+    blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", _Hostapd(), clock=lambda: 0.0)
+    sleeps = []
+
+    blocklist.watch(lambda: iter(()), retry_seconds=10, sleep=sleeps.append, rounds=2)
+
+    assert sleeps == [10, 10]
+
+
+def test_ubus_listen_lines_runs_ubus_with_a_time_limit(tmp_path, monkeypatch):
+    from open_omada_device_agent.adapters.outbound.openwrt import client_block
+
+    fake = tmp_path / "ubus"
+    fake.write_text('#!/bin/sh\necho "$@"\necho \'{ "ubus.object.add": {"id":1,"path":"hostapd.phy0-ap0"} }\'\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+
+    lines = list(client_block._ubus_object_add_lines())
+
+    assert lines[0].split() == ["-t", str(client_block.LISTEN_SECONDS), "listen", "ubus.object.add"]
+    assert '"path":"hostapd.phy0-ap0"' in lines[1]
