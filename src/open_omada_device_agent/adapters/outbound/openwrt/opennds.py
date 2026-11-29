@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import ipaddress
 from collections.abc import Callable, Mapping
@@ -17,6 +18,8 @@ from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
 from .opennds_themespec import build_openomada_redirect_themespec
+
+log = logging.getLogger("open_omada.opennds")
 
 
 OPENNDS_STATE_MAP = {
@@ -383,6 +386,7 @@ def _allow_portal_host(
         ipaddress.ip_address(host)
     except ValueError:
         if not _HOSTNAME.fullmatch(host):
+            log.warning("Portal login page host %r is not a plain host name; not allowed before login", host)
             return fqdns, preauth_rules
         return tuple(dict.fromkeys((*fqdns, host))), preauth_rules
     rule = f"allow tcp port {port} to {host}"
@@ -548,7 +552,9 @@ def _host_from_rule(rule: Mapping[str, Any]) -> str | None:
     try:
         ipaddress.ip_address(host)
     except ValueError:
-        return host if _HOSTNAME.fullmatch(host) else None
+        if _HOSTNAME.fullmatch(host):
+            return host
+        log.warning("Portal walled garden: skipping %r, not a plain host name", host)
     return None
 
 
