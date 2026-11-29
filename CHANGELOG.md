@@ -617,6 +617,8 @@ All notable changes to this project are documented in this file.
   one go, and exits non-zero on any failure. CI, AGENTS.md and
   CONTRIBUTING.md use it. A Claude Code Stop hook runs it when `src/` or
   `tests/` has uncommitted changes.
+- `docs/protocol-status.md` records which keys SYSTEM_NEGOTIATION carried on
+  a managed reconnect (no `configVersion`, no `sequenceId`).
 
 ## 0.1.0-alpha.1 - 2026-08-22
 
