@@ -76,11 +76,26 @@ def build_discovery(
     )
 
 
+def _udp_fields(message: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], int]:
+    """Header, body and message type of a UDP frame; raises on wrong types."""
+    header = message.get("header") or {}
+    body = message.get("body") or {}
+    if not isinstance(header, dict) or not isinstance(body, dict):
+        raise ValueError("ECSP header or body is not an object")
+    return header, body, int(header.get("type", -1))
+
+
+def _adopt_port(body: dict[str, Any], default: int) -> int:
+    port = int(body.get("adoptPort") or default)
+    if not 1 <= port <= 65535:
+        raise ValueError(f"adoptPort {port} is not a TCP port")
+    return port
+
+
 def log_inbound(
     message: dict[str, Any], addr: tuple[str, int], *, dump_json: bool = False
 ) -> None:
-    header = message.get("header") or {}
-    msg_type = int(header.get("type", -1))
+    header, _body, msg_type = _udp_fields(message)
     log.info(
         "RX %s type=%s seq=%s from %s:%s",
         message_type_name(msg_type),
@@ -441,16 +456,16 @@ def _run_cycle(
                         )
                 continue
 
+            # Any host can send a datagram to this socket, so a frame with the
+            # wrong JSON types is dropped here, like one that does not decode.
             try:
                 msg = decode_frame(data)
+                header, body, msg_type = _udp_fields(msg)
             except Exception as exc:
                 log.warning("RX undecodable UDP datagram from %s: %s; hex=%s", addr, exc, data.hex())
                 continue
             log_inbound(msg, addr, dump_json=dump_tx)
 
-            header = msg.get("header") or {}
-            body = msg.get("body") or {}
-            msg_type = int(header.get("type", -1))
             learned_id = header.get("dest")
             if isinstance(learned_id, str) and learned_id:
                 # A 24-character destination is a Site ID in Controller 6.2.
@@ -463,11 +478,16 @@ def _run_cycle(
             if msg_type != int(MessageType.PRE_ADOPT_REQUEST):
                 continue
 
+            try:
+                adopt_port = _adopt_port(body, services.settings.manage_port)
+            except (TypeError, ValueError) as exc:
+                log.warning("Ignoring PRE_ADOPT_REQUEST from %s: %s", addr, exc)
+                continue
+
             if pre_adopt_dedup.is_duplicate(time.monotonic()):
                 log.info("Ignoring duplicate PRE_ADOPT_REQUEST retransmission")
                 continue
 
-            adopt_port = int(body.get("adoptPort") or services.settings.manage_port)
             log.warning(
                 "PRE_ADOPT_REQUEST received: adoptPort=%d controllerId=%r. Discovery stage is proven.",
                 adopt_port,
@@ -505,6 +525,18 @@ def _run_cycle(
                 pre_adopt_dedup.attempt_finished(time.monotonic())
                 log.error(
                     "Adoption attempt was rejected: %s Keeping discovery alive instead of exiting.",
+                    exc,
+                )
+                next_send = 0.0
+                continue
+            except (EOFError, ConnectionError, OSError) as exc:
+                # The controller answered on UDP but the TCP connect or the
+                # TLS handshake failed (port closed, controller restarting).
+                pre_adopt_dedup.attempt_finished(time.monotonic())
+                log.error(
+                    "Could not open the adoption connection to %s:%d: %s Keeping discovery alive.",
+                    services.settings.controller_host,
+                    adopt_port,
                     exc,
                 )
                 next_send = 0.0
