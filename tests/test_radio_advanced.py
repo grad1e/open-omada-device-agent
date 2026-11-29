@@ -300,3 +300,42 @@ def test_beacon_interval_outside_the_controller_range_is_ignored():
     batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
 
     assert not any("beacon_int" in line for line in batch)
+
+
+def test_airtime_fairness_sets_airtime_mode_on_the_radio():
+    update = parse_config_body(
+        {
+            "wirelessAdv_2G": {"radioId": 0, "airtimeFairness": True},
+            "wirelessAdv_5G": {"radioId": 1, "airtimeFairness": False},
+        }
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=parse_uci_show(UCI_SHOW))
+
+    assert "set wireless.radio0.airtime_mode='1'" in batch
+    assert "set wireless.radio0.openomada_airtime_mode='1'" in batch
+    # Off with nothing set by the agent: no change.
+    assert not any("radio1" in line and "airtime" in line for line in batch)
+
+
+def test_airtime_fairness_off_removes_only_what_the_agent_set():
+    state = parse_uci_show(
+        "wireless.radio0=wifi-device\n"
+        "wireless.radio0.airtime_mode='1'\n"
+        "wireless.radio0.openomada_airtime_mode='1'\n"
+        "wireless.radio1=wifi-device\n"
+        "wireless.radio1.airtime_mode='2'\n"
+    )
+    update = parse_config_body(
+        {
+            "wirelessAdv_2G": {"radioId": 0, "airtimeFairness": False},
+            "wirelessAdv_5G": {"radioId": 1, "airtimeFairness": False},
+        }
+    )
+
+    batch = build_uci_batch(update, _caps(), wireless_state=state)
+
+    assert "delete wireless.radio0.airtime_mode" in batch
+    assert "delete wireless.radio0.openomada_airtime_mode" in batch
+    # A mode set by hand on 5 GHz is not the agent's to remove.
+    assert not any("radio1" in line for line in batch)

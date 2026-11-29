@@ -546,6 +546,7 @@ def _parse_radio_advanced(body: Mapping[str, Any]) -> tuple[RadioAdvancedConfig,
                 ofdma=_optional_bool(advanced.get("ofdma")),
                 dtim_period=_optional_int(advanced.get("dtimPeriod")),
                 beacon_interval=_beacon_interval(advanced),
+                airtime_fairness=_optional_bool(advanced.get("airtimeFairness")),
             )
         )
     return tuple(configs)
