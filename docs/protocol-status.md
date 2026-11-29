@@ -603,6 +603,7 @@ Status: 🟡 Opt-in
 - A detached watchdog restores the whole previous `/etc/config/network` (so other network edits made in that window are reverted too) after 180 s unless the agent opens a TCP connection to the controller from the new address.
 - The ECSP session is restarted so it binds to the new address.
 - After a rollback the controller still holds the bad setting and resends it on a full sync, so the agent skips a change it rolled back (until reboot).
+- The rollback does not survive a reboot. The new config is committed to flash before it is confirmed, and the copy of the old config and the watchdog live in `/tmp`. If the AP is power-cycled inside the 180 s, it boots with the new address and nothing restores the old one. Read from the code, not tested.
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
