@@ -8,6 +8,7 @@ from ..application.configuration import ApplyDeviceConfiguration
 from ..application.contracts import PlatformCapabilities
 from ..adapters.outbound.openwrt.model_select import resolve_model
 from ..adapters.outbound.openwrt.bootstrap import OpenWrtBootstrapConfig, OpenWrtStartupBootstrap
+from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
@@ -28,6 +29,7 @@ from ..adapters.outbound.openwrt.client_observations import (
     merge_associated_wireless_client_states,
 )
 from ..network_tools import forget_local_ip, get_device_ip
+from .. import config
 from ..config import mac_is_random, random_mac_message
 from ..adapters.outbound.openwrt.device_profile import GenericOpenWrtAccessPointProfile
 from .settings import AgentSettings
@@ -126,6 +128,13 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         start_dhcp_fallback(
             DhcpFallback(interface=settings.openwrt_lan_interface, on_change=address_changed)
         )
+    client_blocklist = HostapdClientBlocklist(
+        settings.client_block_state_file or config.CLIENT_BLOCK_STATE_FILE
+    )
+    if capabilities.supports_client_operations and capabilities.has_ubus:
+        # Put saved blocks back now and after every wifi reload, even while
+        # the controller is away: hostapd forgets them and they time out.
+        client_blocklist.start()
     settings = resolve_model(settings, capabilities)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
@@ -169,6 +178,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     hostapd_iface=settings.hostapd_ubus_iface,
                     block_interface=settings.client_block_interface,
                     rate_limit_interface=settings.client_rate_limit_interface,
+                    blocklist=client_blocklist,
                 ),
                 rogue_ap_scanner,
                 OpenWrtNetworkCheck(notifications.put),

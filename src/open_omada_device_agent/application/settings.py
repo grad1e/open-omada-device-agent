@@ -70,6 +70,8 @@ class AgentSettings:
     client_snoop_interfaces: str = "auto"
     # Wireless setup the controller only sends as changes (MAC filter groups).
     wireless_state_file: Path | None = None
+    # MACs blocked from the controller (Block / Unblock).
+    client_block_state_file: Path | None = None
 
     def validate(self) -> None:
         if not self.controller_host:

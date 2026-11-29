@@ -13,6 +13,7 @@ from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.clients.domain import ClientOperationCode, ClientRateConfig
 from ....shared.domain import MacAddress
+from .client_block import HostapdClientBlocklist, is_unicast_mac
 from .nftables import replace_table_script
 from .uci import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
@@ -156,8 +157,12 @@ class OpenWrtClientControlAdapter:
         hostapd_iface: str | None = None,
         block_interface: str | None = None,
         rate_limit_interface: str | None = None,
+        blocklist: HostapdClientBlocklist | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._blocklist = blocklist or HostapdClientBlocklist(
+            config.CLIENT_BLOCK_STATE_FILE, self._runner
+        )
         self._hostapd_iface = (
             config.HOSTAPD_UBUS_IFACE if hostapd_iface is None else hostapd_iface
         )
@@ -208,7 +213,7 @@ class OpenWrtClientControlAdapter:
             errors.append("client operations requested but platform capability is disabled")
 
         needs_hostapd = False
-        needs_nft = False
+        needs_block = False
         for operation in update.client_operations:
             code = operation.operation_code
             try:
@@ -231,7 +236,14 @@ class OpenWrtClientControlAdapter:
                 ClientOperationCode.BLOCK,
                 ClientOperationCode.UNBLOCK,
             }:
-                needs_nft = True
+                needs_block = True
+                try:
+                    if not is_unicast_mac(MacAddress(operation.client_mac).value):
+                        errors.append(
+                            f"cannot block a broadcast or multicast MAC: {operation.client_mac!r}"
+                        )
+                except ValueError:
+                    pass  # reported above
             else:
                 errors.append(
                     f"client operation {code.name} ({int(code)}) is not implemented"
@@ -241,12 +253,14 @@ class OpenWrtClientControlAdapter:
             errors.append("client reconnect requires ubus")
         if needs_hostapd and self._hostapd_iface and not _valid_object_suffix(self._hostapd_iface):
             errors.append(f"invalid hostapd ubus interface: {self._hostapd_iface!r}")
-        if needs_nft and not capabilities.has_nft:
-            errors.append("client block/unblock requires nft")
-        if needs_nft and not self._block_interface:
-            errors.append("OMADA_CLIENT_BLOCK_INTERFACE is required for client block/unblock")
-        if needs_nft and self._block_interface and not _valid_interface(self._block_interface):
-            errors.append(f"invalid client block interface: {self._block_interface!r}")
+        if needs_block and not capabilities.has_ubus:
+            errors.append("client block/unblock requires ubus")
+        # The nftables rule is an optional extra on top of the Wi-Fi block.
+        if needs_block and self._block_interface:
+            if not capabilities.has_nft:
+                errors.append("OMADA_CLIENT_BLOCK_INTERFACE requires nft")
+            elif not _valid_interface(self._block_interface):
+                errors.append(f"invalid client block interface: {self._block_interface!r}")
         return tuple(dict.fromkeys(errors))
 
     def reconcile(
@@ -331,7 +345,9 @@ class OpenWrtClientControlAdapter:
                 return DeviceCommandResult(applied=True, changed=False)
             interfaces = found
         payload = json.dumps(
-            {"addr": mac, "reason": 5, "deauth": True, "ban_time": 0},
+            # No ban_time: hostapd treats ban_time 0 as "lift the ban", which
+            # would unblock a blocked client.
+            {"addr": mac, "reason": 5, "deauth": True},
             separators=(",", ":"),
         )
         changed = False
@@ -453,6 +469,19 @@ class OpenWrtClientControlAdapter:
             self._runner.run(["conntrack", "-D", direction, client_ip])
 
     def _set_client_block(self, mac: str, *, blocked: bool) -> DeviceCommandResult:
+        changed, error = (
+            self._blocklist.block(mac) if blocked else self._blocklist.unblock(mac)
+        )
+        if error:
+            return DeviceCommandResult(applied=False, error=error)
+        if not self._block_interface:
+            return DeviceCommandResult(applied=True, changed=changed)
+        result = self._set_client_block_nft(mac, blocked=blocked)
+        return DeviceCommandResult(
+            applied=result.applied, changed=changed or result.changed, error=result.error
+        )
+
+    def _set_client_block_nft(self, mac: str, *, blocked: bool) -> DeviceCommandResult:
         ensured = self._ensure_client_block_table()
         if not ensured.applied:
             return ensured

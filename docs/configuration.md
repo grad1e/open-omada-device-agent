@@ -194,7 +194,7 @@ starting cleanly.
 | `OMADA_MANAGEMENT_VLAN_INTERFACE` | empty | UCI network interface to update for management VLAN |
 | `OMADA_MANAGEMENT_VLAN_DEVICE` | empty | Base OpenWrt device, for example `br-lan` |
 | `OMADA_HOSTAPD_UBUS_IFACE` | empty | Leave empty. Reconnect and portal logout then find the client on any SSID and band. If set to a hostapd ubus object suffix, for example `phy1-ap0`, only that interface is used |
-| `OMADA_CLIENT_BLOCK_INTERFACE` | empty | Bridge/interface used by nftables client block rules. Block and Unblock from the controller fail with an error until this is set. A blocked client can still join the Wi-Fi but gets no traffic |
+| `OMADA_CLIENT_BLOCK_INTERFACE` | empty | Leave empty. Block and Unblock work without it: a blocked client cannot join any SSID on any band. If set to a bridge, for example `br-lan`, the agent also adds an nftables rule that drops the blocked client's traffic on it. This needs `nft` |
 | `OMADA_CLIENT_RATE_LIMIT_INTERFACE` | empty | Bridge/interface used by nftables per-client rate-limit rules |
 | `OMADA_PORTAL_INTERFACE` | empty | Fallback nftables-only portal interface; unused when openNDS is installed |
 | `OMADA_PORTAL_REDIRECT_PORT` | `8080` | Fallback nftables-only local HTTP redirect port; unused when openNDS is installed |
@@ -373,3 +373,9 @@ On OpenWrt the agent also keeps `.omada-wireless-state-<mac>.json`: the MAC
 filter groups, WLAN schedules and their SSID links as last applied. The
 controller sends these changes one rule at a time, so the agent needs them
 after a restart. Override it with `OMADA_WIRELESS_STATE_FILE`.
+
+It also keeps `.omada-client-blocks-<mac>.json`: the clients blocked from the
+controller. hostapd forgets its block list on `wifi reload` and each block
+ends after about 33 minutes, so the agent puts the list back on every SSID
+and band within 30 seconds, also while the controller is away. Override it
+with `OMADA_CLIENT_BLOCK_STATE_FILE`.

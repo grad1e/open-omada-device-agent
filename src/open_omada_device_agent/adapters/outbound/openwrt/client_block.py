@@ -1,0 +1,210 @@
+"""Wi-Fi client block list kept on every hostapd interface.
+
+Block from the controller must stop a client from joining any SSID on any
+band, like a real EAP. OpenWrt's hostapd has a ban list per interface
+(``del_client`` with ``ban_time``): a banned MAC gets "unable to handle new
+station" for probe, authentication and association. The list is kept in
+memory only, so it is lost when hostapd restarts (``wifi reload``) and every
+ban ends after ``ban_time``. This module keeps the agent's own list in a
+state file and puts it back on every interface from a background thread.
+
+Limits (from OpenWrt 25.12 hostapd ``src/ap/ubus.c``):
+- ``ban_time`` is in milliseconds, but hostapd multiplies it by 1000 into an
+  ``int``, so values above about 2,147,000 overflow. We use 2,000,000 (about
+  33 minutes) and re-apply every 10 minutes.
+- ``del_client`` always sends a deauthentication to the MAC, then sets the
+  ban. ``ban_time`` 0 removes a ban.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+from pathlib import Path
+
+from .uci import CommandRunner, SubprocessRunner
+
+log = logging.getLogger("open_omada.openwrt.client_block")
+
+BAN_TIME_MS = 2_000_000
+REFRESH_SECONDS = 600.0
+SYNC_INTERVAL_SECONDS = 30.0
+# The same deauthentication reason Reconnect uses.
+_DEAUTH_REASON = 5
+
+
+class HostapdClientBlocklist:
+    """The blocked MACs, saved to a file and applied to all hostapd interfaces."""
+
+    def __init__(
+        self,
+        state_file: Path | str,
+        runner: CommandRunner | None = None,
+        *,
+        clock=time.monotonic,
+        refresh_seconds: float = REFRESH_SECONDS,
+    ) -> None:
+        self._state_file = Path(state_file)
+        self._runner = runner or SubprocessRunner()
+        self._clock = clock
+        self._refresh_seconds = refresh_seconds
+        self._lock = threading.Lock()
+        self._blocked: set[str] = self._load()
+        # None forces a full re-apply on the first sync: after a restart we
+        # cannot know how long the bans hostapd still holds have left.
+        self._last_refresh: float | None = None
+
+    @property
+    def blocked(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._blocked)
+
+    def block(self, mac: str) -> tuple[bool, str]:
+        """Add ``mac`` and ban it everywhere. Returns (changed, error)."""
+        with self._lock:
+            added = mac not in self._blocked
+            if added:
+                error = self._save(self._blocked | {mac})
+                if error:
+                    return False, error
+                self._blocked.add(mac)
+            interfaces = self._interfaces()
+            for iface in interfaces:
+                self._ban(iface, mac, BAN_TIME_MS)
+            return added or bool(interfaces), ""
+
+    def unblock(self, mac: str) -> tuple[bool, str]:
+        """Remove ``mac`` and lift its ban. Returns (changed, error)."""
+        with self._lock:
+            removed = mac in self._blocked
+            if removed:
+                error = self._save(self._blocked - {mac})
+                if error:
+                    return False, error
+                self._blocked.discard(mac)
+            lifted = False
+            for iface in self._interfaces():
+                # del_client also deauthenticates; only call it where the
+                # MAC is banned, so a connected client is left alone.
+                if mac in self._bans(iface):
+                    lifted = self._ban(iface, mac, 0) or lifted
+            return removed or lifted, ""
+
+    def sync(self) -> None:
+        """Put the list back on every interface. Never raises."""
+        try:
+            with self._lock:
+                self._sync_locked()
+        except Exception:  # noqa: BLE001 - a background check must not stop
+            log.exception("client block list sync failed")
+
+    def start(self, interval: float = SYNC_INTERVAL_SECONDS) -> threading.Thread:
+        def run() -> None:
+            while True:
+                self.sync()
+                time.sleep(interval)
+
+        thread = threading.Thread(target=run, name="client-block", daemon=True)
+        thread.start()
+        return thread
+
+    def _sync_locked(self) -> None:
+        if not self._blocked:
+            return
+        now = self._clock()
+        full = self._last_refresh is None or now - self._last_refresh >= self._refresh_seconds
+        for iface in self._interfaces():
+            missing = self._blocked if full else self._blocked - self._bans(iface)
+            for mac in sorted(missing):
+                self._ban(iface, mac, BAN_TIME_MS)
+            if missing and not full:
+                log.info("re-applied client block on %s (%d MAC)", iface, len(missing))
+        if full:
+            self._last_refresh = now
+
+    def _interfaces(self) -> tuple[str, ...]:
+        listed = self._runner.run(["ubus", "list", "hostapd.*"])
+        if listed.returncode != 0:
+            # "Not found" means no hostapd is running yet.
+            if "Not found" not in (listed.stderr or listed.stdout or ""):
+                log.warning(
+                    "ubus list hostapd.* failed: %s",
+                    (listed.stderr or listed.stdout or "").strip(),
+                )
+            return ()
+        names = []
+        for line in listed.stdout.splitlines():
+            name = line.strip()
+            if name.startswith("hostapd.") and _valid_object_suffix(name[8:]):
+                names.append(name[8:])
+        return tuple(names)
+
+    def _bans(self, iface: str) -> set[str]:
+        result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "list_bans"])
+        if result.returncode != 0:
+            return set()
+        try:
+            clients = json.loads(result.stdout or "{}").get("clients") or []
+        except (ValueError, AttributeError):
+            return set()
+        return {str(item).lower() for item in clients if isinstance(item, str)}
+
+    def _ban(self, iface: str, mac: str, ban_time_ms: int) -> bool:
+        payload = json.dumps(
+            {"addr": mac, "reason": _DEAUTH_REASON, "deauth": True, "ban_time": ban_time_ms},
+            separators=(",", ":"),
+        )
+        result = self._runner.run(["ubus", "call", f"hostapd.{iface}", "del_client", payload])
+        if result.returncode != 0:
+            # The next sync tries again; an interface may be going down.
+            log.warning(
+                "client block %s on %s failed: %s",
+                "set" if ban_time_ms else "lift",
+                iface,
+                (result.stderr or result.stdout or "").strip(),
+            )
+            return False
+        return True
+
+    def _load(self) -> set[str]:
+        try:
+            data = json.loads(self._state_file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return set()
+        except (OSError, ValueError) as exc:
+            log.warning("ignoring unreadable client block file %s: %s", self._state_file, exc)
+            return set()
+        raw = data.get("blocked") if isinstance(data, dict) else None
+        if not isinstance(raw, list):
+            return set()
+        return {str(mac).lower() for mac in raw if _MAC.fullmatch(str(mac).lower())}
+
+    def _save(self, blocked: set[str]) -> str:
+        text = json.dumps({"version": 1, "blocked": sorted(blocked)}, indent=2) + "\n"
+        tmp = self._state_file.with_name(self._state_file.name + ".tmp")
+        try:
+            if self._state_file.parent != Path():
+                self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(text, encoding="utf-8")
+            os.replace(tmp, self._state_file)
+        except OSError as exc:
+            return f"could not save client block list {self._state_file}: {exc}"
+        return ""
+
+
+_MAC = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}")
+
+
+def is_unicast_mac(mac: str) -> bool:
+    """False for broadcast and multicast MACs (low bit of the first byte set).
+
+    A ban on ff:ff:ff:ff:ff:ff makes hostapd refuse every client.
+    """
+    return int(mac[:2], 16) & 1 == 0
+
+
+def _valid_object_suffix(value: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", value))

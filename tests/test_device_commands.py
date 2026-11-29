@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from open_omada_device_agent.ap_config import parse_config_body
 from open_omada_device_agent.application.commands import ApplyDeviceConfigurationCommand
 from open_omada_device_agent.contexts.clients.domain import ClientAuthConfig
+from open_omada_device_agent.adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from open_omada_device_agent.device_commands import (
     OpenWrtClientControlAdapter,
     SysfsLedAdapter,
@@ -157,7 +158,7 @@ def test_openwrt_client_control_reconnects_client_through_hostapd_ubus():
                 "call",
                 "hostapd.wlan0",
                 "del_client",
-                '{"addr":"aa:bb:cc:dd:ee:ff","reason":5,"deauth":true,"ban_time":0}',
+                '{"addr":"aa:bb:cc:dd:ee:ff","reason":5,"deauth":true}',
             ),
             None,
         )
@@ -284,7 +285,7 @@ def test_openwrt_client_control_rejects_client_config_without_opennds():
     assert "requires openNDS" in result.error
 
 
-def test_openwrt_client_control_blocks_client_with_bridge_nftables():
+def test_openwrt_client_control_blocks_client_with_bridge_nftables(tmp_path):
     update = parse_config_body(
         {"clientOperation": [{"clientMac": "aa:bb:cc:dd:ee:ff", "operation": 0}]}
     )
@@ -294,10 +295,13 @@ def test_openwrt_client_control_blocks_client_with_bridge_nftables():
         runner,
         hostapd_iface="wlan0",
         block_interface="br-guest",
+        blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
     ).reconcile(update, _caps())
 
     assert result.applied is True
     assert result.changed is True
+    # The Wi-Fi block comes first; the nftables rule is the optional extra.
+    assert runner.calls.pop(0)[0] == ("ubus", "list", "hostapd.*")
     assert runner.calls[0][0] == ("nft", "list", "table", "bridge", "openomada_clients")
     assert runner.calls[1][0] == ("nft", "-f", "-")
     assert "table bridge openomada_clients" in (runner.calls[1][1] or "")

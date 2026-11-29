@@ -4,6 +4,7 @@
 !.env.example
 .omada-agent-state-*.json
 .omada-wireless-state-*.json
+.omada-client-blocks-*.json
 *.pem
 *.key
 *.p12
