@@ -558,6 +558,11 @@ All notable changes to this project are documented in this file.
   reload at every agent start that found no `ipaddr`.
 - The client count of a radio (`wSettings_*.staNum`) is now the sum over its
   SSIDs. With more than one SSID in use it was the count of the busiest SSID.
+- openNDS is no longer restarted when the controller sends the same portal
+  policy again. Every full sync carries the policy, and each one rewrote the
+  openNDS lists and restarted it. Now the agent restarts openNDS only when
+  the policy changed or openNDS is not running. The first policy after an
+  agent restart is always applied.
 
 ### Documentation
 

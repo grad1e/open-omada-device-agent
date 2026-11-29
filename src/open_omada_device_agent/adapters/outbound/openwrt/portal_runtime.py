@@ -37,13 +37,16 @@ class OpenWrtPortalRuntime:
     ) -> None:
         self._runner = runner
         self._controller_host = controller_host
+        self._opennds_applied: dict[str, str] = {}
         self._interface = config.PORTAL_INTERFACE if interface is None else interface
         self._redirect_port = (
             config.PORTAL_REDIRECT_PORT if redirect_port is None else redirect_port
         )
 
     def _opennds(self) -> OpenNdsPortalAdapter:
-        return OpenNdsPortalAdapter(self._runner, controller_host=self._controller_host)
+        return OpenNdsPortalAdapter(
+            self._runner, controller_host=self._controller_host, applied=self._opennds_applied
+        )
 
     def preflight(
         self,
