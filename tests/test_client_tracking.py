@@ -127,3 +127,33 @@ def test_merge_associated_wireless_client_states_filters_stale_metadata_clients(
             rssi=-60,
         ),
     )
+
+
+def test_lease_lines_that_are_not_ipv4_leases_are_skipped():
+    from open_omada_device_agent.adapters.outbound.openwrt.client_observations import (
+        parse_dnsmasq_leases,
+    )
+
+    leases = parse_dnsmasq_leases(
+        "duid 00:01:00:01:02:aa:bb:cc:dd:01:02:aa\n"
+        "1000 02:aa:bb:cc:dd:01 192.0.2.10 phone *\n"
+        "1000 1234567 2001:db8::10 laptop 00:01:00:01:02:aa:bb:cc:dd:02\n"
+        "soon 02:aa:bb:cc:dd:03 192.0.2.11 tablet *\n"
+        "1000 not-a-mac 192.0.2.12 printer *\n"
+        "1000 02:aa:bb:cc:dd:04 192.0.2\n"
+    )
+
+    assert [(lease.mac, lease.ipv4) for lease in leases] == [("02:aa:bb:cc:dd:01", "192.0.2.10")]
+
+
+def test_unreadable_lease_file_gives_no_leases(tmp_path):
+    from open_omada_device_agent.adapters.outbound.openwrt.client_observations import (
+        load_dnsmasq_leases,
+    )
+
+    undecodable = tmp_path / "dhcp.leases"
+    undecodable.write_bytes(b"1000 02:aa:bb:cc:dd:01 192.0.2.10 caf\xe9 *\n")
+
+    assert load_dnsmasq_leases(tmp_path / "missing") == ()
+    assert load_dnsmasq_leases(tmp_path) == ()  # a directory: OSError, not a crash
+    assert len(load_dnsmasq_leases(undecodable)) == 1

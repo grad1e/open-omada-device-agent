@@ -1,12 +1,16 @@
 """Client tracking helpers fed by real platform observations."""
 from __future__ import annotations
 
+import ipaddress
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 from ....contexts.clients.domain import ClientPortalState, ClientRadioBand, WirelessClientState
 from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
+
+log = logging.getLogger("open_omada.clients")
 
 
 @dataclass(frozen=True)
@@ -19,34 +23,45 @@ class DhcpLease:
 
 
 def parse_dnsmasq_leases(text: str) -> tuple[DhcpLease, ...]:
+    """IPv4 leases from a dnsmasq lease file.
+
+    Lines that are not an IPv4 lease are skipped: dnsmasq also writes a
+    ``duid`` line and DHCPv6 leases (the second field is then an IAID, not
+    a MAC), and a read can land while the file is being rewritten.
+    """
     leases: list[DhcpLease] = []
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
         parts = stripped.split()
         if len(parts) < 4:
-            raise ValueError(f"invalid dnsmasq lease line {line_no}: expected at least 4 fields")
+            continue
         expires, mac, ipv4, hostname = parts[:4]
         client_id = parts[4] if len(parts) > 4 and parts[4] != "*" else None
-        leases.append(
-            DhcpLease(
+        try:
+            lease = DhcpLease(
                 expires_at=int(expires),
                 mac=MacAddress(mac).value,
-                ipv4=ipv4,
+                ipv4=str(ipaddress.IPv4Address(ipv4)),
                 hostname=None if hostname == "*" else hostname,
                 client_id=client_id,
             )
-        )
+        except ValueError:
+            continue
+        leases.append(lease)
     return tuple(leases)
 
 
 def load_dnsmasq_leases(path: str | Path) -> tuple[DhcpLease, ...]:
-    lease_path = Path(path)
+    """Leases from the file, or none when it is missing or cannot be read."""
     try:
-        return parse_dnsmasq_leases(lease_path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        if not isinstance(exc, FileNotFoundError):
+            log.debug("Could not read DHCP leases from %s: %s", path, exc)
         return ()
+    return parse_dnsmasq_leases(text)
 
 
 def clients_from_dhcp_leases(leases: tuple[DhcpLease, ...]) -> tuple[WirelessClientState, ...]:

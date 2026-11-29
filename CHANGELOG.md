@@ -229,6 +229,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A line in the DHCP lease file that is not an IPv4 lease no longer stops the
+  agent. dnsmasq also writes a `duid` line and DHCPv6 leases there, and the
+  agent read them on every inform and exited on the first one it could not
+  parse. Such lines are now skipped, and a lease file that cannot be read
+  counts as empty.
 - The agent no longer exits when a UDP datagram on the discovery port has the
   wrong JSON types (for example a `type` that is not a number), or when the
   controller sends PRE_ADOPT_REQUEST but the TCP connection or TLS handshake
