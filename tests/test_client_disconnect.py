@@ -153,3 +153,10 @@ def test_without_ubus_it_is_still_refused():
     adapter = OpenWrtClientControlAdapter(_Hostapd({}), hostapd_iface="")
 
     assert "client reconnect requires ubus" in adapter.validate_update(_reconnect(), _caps(has_ubus=False))
+
+
+def test_client_actions_component_is_reported_only_when_on():
+    from open_omada_device_agent.capabilities import ap_components_v2
+
+    assert ap_components_v2(_caps())["clientAct"] == "1.1"
+    assert "clientAct" not in ap_components_v2(_caps(supports_client_operations=False))
