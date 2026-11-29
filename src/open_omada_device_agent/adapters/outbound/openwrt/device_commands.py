@@ -213,6 +213,7 @@ class OpenWrtClientControlAdapter:
 
         needs_hostapd = False
         needs_block = False
+        needs_nft_block = False
         for operation in update.client_operations:
             code = operation.operation_code
             try:
@@ -233,6 +234,11 @@ class OpenWrtClientControlAdapter:
                 needs_hostapd = True
             elif code in _BAN_CODES:
                 needs_block = True
+                # Lock to AP never adds the nftables rule.
+                needs_nft_block = needs_nft_block or code in {
+                    ClientOperationCode.BLOCK,
+                    ClientOperationCode.UNBLOCK,
+                }
                 try:
                     if not is_unicast_mac(MacAddress(operation.client_mac).value):
                         errors.append(
@@ -252,7 +258,7 @@ class OpenWrtClientControlAdapter:
         if needs_block and not capabilities.has_ubus:
             errors.append("client block/unblock requires ubus")
         # The nftables rule is an optional extra on top of the Wi-Fi block.
-        if needs_block and self._block_interface:
+        if needs_nft_block and self._block_interface:
             if not capabilities.has_nft:
                 errors.append("OMADA_CLIENT_BLOCK_INTERFACE requires nft")
             elif not _valid_interface(self._block_interface):
