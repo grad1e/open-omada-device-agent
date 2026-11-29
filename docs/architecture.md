@@ -168,6 +168,14 @@ these modules:
 
 They all log as `open_omada.openwrt.uci`.
 
+### OpenWrt portal modules
+
+`OpenNdsPortalAdapter` in `adapters/outbound/openwrt/opennds.py` turns the
+controller's portal settings into an openNDS policy and applies it.
+`opennds_themespec.py` holds `build_openomada_redirect_themespec`, which writes
+the shell ThemeSpec that sends each new client to the portal URL with the query
+names that portal expects.
+
 ## Extension points
 
 ### Add a platform
