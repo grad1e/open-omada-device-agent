@@ -198,6 +198,13 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- After the incremental SSID fix, adding, editing or deleting one WLAN set
+  802.11 Rate Control from that SSID alone. Deleting one SSID could remove
+  rates another SSID on the radio still wanted. Each agent SSID now stores
+  its Rate Control in UCI (`openomada_rate_ctl`), and an incremental SET
+  works out the radio's rates from all of them. An SSID built by an older
+  agent version has no stored value, so its radio keeps its rates until the
+  next full sync (Force Provision sends one).
 - Adding a WLAN to the AP's WLAN group removed every other SSID from the AP.
   An incremental SET (`configVersionInc`) carries only the SSIDs that
   changed, each with an `operation` (1 add, 2 delete, 3 edit), but the agent
