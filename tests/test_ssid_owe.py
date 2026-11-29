@@ -51,9 +51,12 @@ def _caps(**overrides):
     return PlatformCapabilities(**values)
 
 
-def _update(*items, key="ssid_2G", radio_id=0):
+def _update(*items, key="ssid_2G", radio_id=0, full_sync=False):
     ssids = [{"index": 1, "ssidName": "lab-open", **OWE_FIELDS, **item} for item in items]
-    return parse_config_body({key: {"radioId": radio_id, "ssid": ssids}})
+    body = {key: {"radioId": radio_id, "ssid": ssids}}
+    if full_sync:
+        body["configVersion"] = 1
+    return parse_config_body(body)
 
 
 def _options(batch, section="openomada_2g_1"):
@@ -160,7 +163,7 @@ def test_owe_6ghz_ssid_takes_one_slot():
 
 
 def test_capacity_warning_counts_owe_twins(caplog):
-    update = _update({"index": 1, "ssidName": "a"}, {"index": 2, "ssidName": "b"})
+    update = _update({"index": 1, "ssidName": "a"}, {"index": 2, "ssidName": "b"}, full_sync=True)
     caplog.set_level("WARNING")
 
     OpenWrtUciAdapter(_Runner()).reconcile(update, _caps(max_ssids=3))

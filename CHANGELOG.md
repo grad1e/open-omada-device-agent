@@ -229,6 +229,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An incremental SSID change is now refused when `uci show wireless` fails.
+  Before, the agent counted 0 used slots and could write an SSID onto a full
+  radio. An SSID that is left out because an earlier one did not fit is now
+  reported as left out, not as "does not fit". The "applied N" log line no
+  longer appears for an incremental SET that is refused.
 - A small SET that arrives before the agent knows the config version no
   longer ends the agent. This can happen after an adoption whose first full
   sync failed, for example when a site has more SSIDs than fit. The agent now
