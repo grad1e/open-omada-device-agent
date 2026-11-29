@@ -530,6 +530,11 @@ All notable changes to this project are documented in this file.
 - ECSP protocol and lifecycle docs reworked around Mermaid sequence
   diagrams for transport, ordering, authentication, configuration,
   reconnect and managed-rediscovery flows.
+- `docs/lab-testing.md`: how to check a change on a lab AP and controller.
+  It covers the deploy, the agent log lines to watch, counting controller
+  errors, the commands that show the effect on the AP, Force Provision, and
+  the ECSP codes the agent handles. AGENTS.md and `docs/development.md`
+  link to it.
 
 ## 0.1.0-alpha.1 - 2026-08-22
 
