@@ -200,3 +200,93 @@ def test_failure_on_the_only_interface_reports_no_change():
     result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(_reconnect(), _caps())
 
     assert not result.applied and not result.changed
+
+
+class _HostapdWithOpenNds(_Hostapd):
+    """Adds an openNDS that knows one client and its state."""
+
+    def __init__(self, clients, *, nds_state="Authenticated", deauth_fails=False):
+        super().__init__(clients)
+        self.nds_state = nds_state
+        self.deauth_fails = deauth_fails
+
+    def run(self, args, *, input_text=None):
+        args = tuple(args)
+        if args == ("ndsctl", "json", MAC):
+            self.calls.append(args)
+            if self.nds_state is None:
+                return CommandResult(1, "", "")
+            return CommandResult(
+                0, json.dumps({"mac": MAC, "ip": "198.51.100.7", "state": self.nds_state}), ""
+            )
+        if args == ("ndsctl", "deauth", MAC):
+            self.calls.append(args)
+            if self.deauth_fails:
+                return CommandResult(1, "", "ndsctl thread is busy")
+            self.nds_state = "Preauthenticated"
+            return CommandResult(0, "", "")
+        return super().run(args, input_text=input_text)
+
+
+def _unauthorize_repeated():
+    """What Unauthorize sent in the lab: operation 3 per SSID and band, then 2."""
+    item = MAC.upper().replace(":", "-")
+    return parse_config_body(
+        {"clientOperation": [{"clientMac": item, "operation": code} for code in (3, 3, 3, 3, 2)]}
+    )
+
+
+def test_unauthorize_logs_the_client_out_of_opennds_once():
+    runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]})
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
+        _unauthorize_repeated(), _caps(has_opennds=True)
+    )
+
+    assert result.applied and result.changed
+    assert runner.calls.count(("ndsctl", "deauth", MAC)) == 1
+    assert ("conntrack", "-D", "-s", "198.51.100.7") in runner.calls
+    assert "hostapd.phy0-ap1" in runner.deleted_from()
+
+
+def test_unauthorize_leaves_a_client_that_is_not_logged_in():
+    runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]}, nds_state="Preauthenticated")
+
+    OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
+        _reconnect(operation=3), _caps(has_opennds=True)
+    )
+
+    assert ("ndsctl", "deauth", MAC) not in runner.calls
+    assert runner.deleted_from() == ["hostapd.phy0-ap1"]
+
+
+def test_unauthorize_without_opennds_only_disconnects():
+    runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]})
+
+    OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
+        _reconnect(operation=3), _caps(has_opennds=False)
+    )
+
+    assert not any(args[0] == "ndsctl" for args in runner.calls)
+    assert runner.deleted_from() == ["hostapd.phy0-ap1"]
+
+
+def test_reconnect_does_not_log_the_client_out():
+    runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]})
+
+    OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
+        _reconnect(operation=2), _caps(has_opennds=True)
+    )
+
+    assert ("ndsctl", "deauth", MAC) not in runner.calls
+
+
+def test_failed_opennds_logout_is_reported():
+    runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]}, deauth_fails=True)
+
+    result = OpenWrtClientControlAdapter(runner, hostapd_iface="").reconcile(
+        _reconnect(operation=3), _caps(has_opennds=True)
+    )
+
+    assert not result.applied
+    assert "busy" in result.error

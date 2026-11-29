@@ -216,6 +216,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Unauthorize in the controller's portal client list now logs the client out
+  of openNDS. Before, the agent only dropped it off Wi-Fi, and it came straight
+  back still logged in.
 - 802.11 Rate Control read rate bits 3–5 in the wrong order (11, 6, 9 Mbps
   instead of 6, 9, 11 Mbps). "Disable CCK Rates" left 11 Mbps on and dropped
   9 Mbps, and the default 5 GHz management rate (6 Mbps) was refused as
