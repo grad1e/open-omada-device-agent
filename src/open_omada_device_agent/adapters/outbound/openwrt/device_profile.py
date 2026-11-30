@@ -115,6 +115,11 @@ class GenericOpenWrtAccessPointProfile:
         self._capabilities = capabilities
         self._lan_setting = lan_setting
 
+    @property
+    def manages_lan_setting(self) -> bool:
+        """True when the agent applies IP Settings (``OMADA_CAP_IP_SETTINGS`` on)."""
+        return self._lan_setting is not None
+
     def lan_setting(self) -> dict[str, Any] | None:
         """Current IP Settings for DEVICE_NEGOTIATION, when the agent manages them."""
         return self._lan_setting() if self._lan_setting is not None else None
