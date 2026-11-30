@@ -37,7 +37,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
 | Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
-| SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k (no steering daemon yet) | [WLAN/radio config](#wlanradio-config) |
+| SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
@@ -248,7 +248,7 @@ Status: 🟡
 #### Load Balance
 
 - SSID Load Balance (`loadBalance` 0/1, Observed) writes `ieee80211k=1` (neighbour and beacon reports), plus `bss_transition=1` (802.11v) only when hostapd has WNM: `wpad-basic` refuses `bss_transition` and the radio stays down (Observed: lab, wpad-basic-mbedtls 2025.08.26; Validated: 802.11k only, radios up).
-- Nothing moves clients yet: that needs a steering daemon such as `usteer` (Unknown: how a real EAP picks which clients to move).
+- Load Balance itself moves no clients. When usteer runs for the site roaming settings, it may steer clients on these SSIDs too (see [Site roaming settings](#site-roaming-settings-wireless-features)). Unknown: how a real EAP picks which clients to move.
 
 #### Channel, width and mode
 
@@ -573,16 +573,27 @@ Status: 🟡
 
 ### Site roaming settings (Wireless Features)
 
-- Nothing is applied and nothing is built. The controller did not send these settings to the AP.
-  - Observed: lab, 6.3.0.112. Each of these was changed and saved on its own: Fast Roaming on, Non-Stick Roaming on and off, Ping-Pong Roaming Suppression on (threshold 4), AI Roaming on, and Band Steering from Prefer 5 GHz / 6 GHz to Balance. Every save succeeded.
-  - Observed: every save sent only two SETs, one with `wirelessAdv_2G` and `wirelessAdv_5G` and one with `controllerSetting`. The radio values were the same as before the save. `controllerSetting` held only `logoutDomain`.
-  - Observed: no `roaming` key, no roaming command and no other SET key arrived. No SSID SET came for Fast Roaming either.
-- The controller lists these features as Incompatible for this AP, so it probably skips them (Inferred).
-  - The Fast Roaming checkbox only means something on the controller side. 802.11r is still set per SSID.
-- The key `roaming` has the type `IssuedRoamingInfo`. Its fields are `fastRoaming`, `aiRoaming`, `nonStickRoaming`, `nonPingpangRoaming`, `dualBand11kReport`, `forceDisassociation`, `probeClients`, `requestNeighbor` and `fullNeighborIntv`, plus neighbour, topology and ping-pong lists (Observed: controller 6.3.0.112 message classes).
-  - Unknown: when a real EAP gets this key. It looks tied to the EAP's own roaming engine, which OpenWrt does not have.
-- OpenWrt has no switch for Non-Stick, Ping-Pong or AI Roaming. These need a steering daemon such as `usteer` (see Parked work).
-- Band Steering also sent nothing. It is covered by the same parked `usteer` work.
+Applied through `usteer` when it is installed (`OMADA_CAP_ROAMING`, on by default when `usteerd` is present).
+
+- The gate is the component list, not `devMisc.supportRoaming`.
+  - Observed: lab, 6.3.0.112. With neither component, no save sent a roaming key. With `supportRoaming` 1 alone, still nothing.
+  - Observed: with component `roaming` the controller sends SET key `roaming`. With `bandSteer` it sends `bandSteering`. `supportRoaming` can stay 0.
+  - The agent advertises `roaming` 1.3 and `bandSteer` 1.1, the EAP683 UR template's versions. `bandSteer` is advertised only when hostapd has 802.11v (full `wpad`).
+- `roaming` body (Observed): `fastRoaming`, `dualBand`, `forceDisassoc`, `nonPingpangRoaming`, `aiRoaming`, `nonStickRoaming` (0 or 1). With Ping-Pong on it also carries `pingpangParameter` (15 thresholds, for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes").
+  - These wire names differ from the field names in the controller's message classes.
+- `bandSteering` body with `bandSteer` 1.1 (Observed): `{"mode": 0}` Disable, `1` Prefer 5 GHz / 6 GHz, `2` Balance.
+  - With 1.0 the body is `enable` plus `connectionThreshold` 30, `differenceThreshold` 4 and `maxFailures` 5, and Prefer and Balance send the same body. The agent reads it as on or off.
+- A full sync (adoption, or `configVersion` 0) carries both keys. A reconnect that reports the saved `configVersion` gets nothing. When the component list changed since the last session, the agent reports `configVersion` 0 once to get them (Observed).
+- How each setting is applied (usteer 2025.10.04, read from its source; behaviour with real clients is Inferred, the lab has none):
+  - Non-Stick Roaming sets `min_snr` -75 dBm. usteer deauths a client that stays below it for 5 s and refuses new associations below it. The controller sends no level, so -75 dBm is the agent's choice. It works with `wpad-basic`.
+  - Band Steering Prefer sets `band_steering_interval` 120000. Every 2 minutes usteer asks 2.4 GHz clients with a good signal to move to 5 GHz with an 802.11v BSS Transition request. It never kicks. It needs full `wpad` and clients that support 802.11v.
+  - Balance is applied like Prefer. usteer only balances by client count by refusing associations, with no way back for the client.
+  - Ping-Pong Suppression and AI Roaming are sent but not applied. usteer has nothing that matches them. They are logged.
+  - Fast Roaming is still applied per SSID (802.11r). The site checkbox changes nothing on the AP.
+- When nothing is on, usteer is stopped and its `enabled` option is 0. A running usteer changes the AP even with every policy off: it adds 802.11k/v to the beacons, delays probes and associations up to 100 ms, and replaces hostapd's neighbour list.
+  - Right after usteer is installed, the agent stops it until the controller turns something on (Validated: lab).
+- Validated: lab, 6.3.0.112, OpenWrt 25.12, `wpad-mbedtls` and `usteer` 2025.10.04. Each save reached the AP and `ubus call usteer get_config` showed the new values. Everything off stopped `usteerd`. No controller `ERROR` lines.
+- Unknown: how clients react, and whether a real EAP uses the ping-pong thresholds or reports roaming data (`roamingInform` 2.0 in the template; not advertised).
 
 ### Network Check
 
@@ -705,7 +716,7 @@ Status: 🚧
 Known gaps deliberately not being worked on now, and why.
 
 - [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
-- [Client steering (`usteer`) for Load Balance and Band Steering](#client-steering-usteer-for-load-balance-and-band-steering)
+- [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance)
 - [Switch and other device profiles](#switch-and-other-device-profiles)
 - [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
 - [Periodic rogue AP scan](#periodic-rogue-ap-scan)
@@ -724,20 +735,18 @@ What would unblock it:
 
 - Observe it on a real EAP, then map it to openNDS deauthentication (est. 2 h).
 
-### Client steering (`usteer`) for Load Balance and Band Steering
+### Client steering (`usteer`) for Load Balance
 
 Why it is parked:
 
-- Load Balance only advertises 802.11k/v.
-- Nothing moves clients.
-- `usteer` would: nudge clients off a weak AP, fill the 802.11k neighbour list from other APs running it, and could back Band Steering (`bandSteerMode`).
-- It only knows APs that run `usteer`, so a real EAP is not in its lists, and polite 802.11v moves need the full `wpad` package (`wpad-basic` lacks it).
+- Load Balance only advertises 802.11k/v. usteer now backs the site roaming settings (see [Site roaming settings](#site-roaming-settings-wireless-features)), but the per-SSID Load Balance is not mapped to it.
+- usteer only knows APs that run it, so a real EAP is not in its lists.
 - Whether it is needed at all is Unknown until the home roaming test.
 
 What would unblock it:
 
 - The home roaming test (below) shows clients staying on a far AP with 802.11r on.
-- Then add it as an opt-in: install `usteer` and full `wpad`, map Load Balance and Band Steering (est. half a day).
+- Then map Load Balance to usteer (est. 2 h).
 
 ### Switch and other device profiles
 
