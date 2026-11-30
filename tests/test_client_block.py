@@ -711,9 +711,9 @@ def test_block_and_lock_need_no_nft(tmp_path):
     hostapd = _Hostapd()
     adapter, _ = _adapter(hostapd, tmp_path)
     assert adapter.reconcile(_op(0), _caps(has_nft=False)).applied
-    assert not any(args[0] == "nft" for args in hostapd.calls)
 
     result = adapter.reconcile(_op(6), _caps(has_nft=False))
 
     assert result.applied
     assert all(MAC in bans for bans in hostapd.bans.values())
+    assert not any(args[0] == "nft" for args in hostapd.calls)
