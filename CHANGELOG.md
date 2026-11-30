@@ -16,7 +16,9 @@ All notable changes to this project are documented in this file.
   both bands. Balance works like
   Prefer 5 GHz. Ping-Pong Suppression and AI Roaming are logged, not applied.
   usteer is stopped while none of these is on, including right after it is
-  installed.
+  installed. If you already run usteer with your own settings, the agent
+  takes it over and stops it until the controller turns one of these on. Set
+  `OMADA_CAP_ROAMING=false` to keep your own setup.
 - After its list of advertised features changes (for example when usteer is
   installed), the agent asks the controller for a full config sync once, so
   settings the controller held back reach the AP without a new Save. The
