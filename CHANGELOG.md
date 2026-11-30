@@ -4,6 +4,15 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Device Config → IP Settings is now applied by default, as on an EAP.
+  After adoption the controller sets the AP's LAN address. Its default is
+  DHCP, so an AP with a static address set on OpenWrt moves to DHCP on the
+  next config sync. Set the address in the controller, or reserve one for
+  the AP on your DHCP server. Set `OMADA_CAP_IP_SETTINGS=false` to keep the
+  address set on OpenWrt. A wrong address still rolls back after 3 minutes.
+
 ### Added
 
 - Non-Stick Roaming from the site settings. The agent asks a client to roam

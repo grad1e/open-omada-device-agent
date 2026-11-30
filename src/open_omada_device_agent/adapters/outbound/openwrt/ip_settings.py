@@ -303,7 +303,7 @@ class OpenWrtIpSettings:
         if setting is None:
             return ReconciliationResult(applied=True, changed=False)
         if not capabilities.supports_ip_settings:
-            log.info("IP Settings received; not applied (set OMADA_CAP_IP_SETTINGS=true to apply)")
+            log.info("IP Settings received; not applied (OMADA_CAP_IP_SETTINGS=false or no uci)")
             return ReconciliationResult(applied=True, changed=False)
         error = validate_lan_setting(setting)
         if error:
