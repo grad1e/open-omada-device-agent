@@ -43,3 +43,6 @@ class ManagedState:
     config_version: int | None = None
     sequence_id: int | None = None
     updated_at: int = 0
+    # ECSP V2 components ("name=version", sorted) advertised in that session.
+    # Empty in state files written before this field existed.
+    components: tuple[str, ...] = ()

@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- After its list of advertised features changes (for example when usteer is
+  installed), the agent asks the controller for a full config sync once, so
+  settings the controller held back reach the AP without a new Save.
 - Probe Response Threshold. A Custom value set under Management Frame Control
   in the site settings now reaches the radio as `rssi_ignore_probe_request`, so
   the AP ignores probe requests weaker than it. Off and Auto remove it. The
