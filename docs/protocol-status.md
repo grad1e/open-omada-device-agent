@@ -295,7 +295,7 @@ Status: 🟡
   - Unblock lifted them and the phone rejoined.
 - hostapd keeps bans in memory only and each one ends after about 33 minutes, so the agent saves the list to `.omada-client-blocks-<mac>.json` and puts it back after an agent restart and after a `wifi reload`.
 - It bans the list on each hostapd interface as soon as the interface's ubus object appears (`ubus listen ubus.object.add`; Validated: lab with `wifi down` and `wifi up`, see above, and with an SSID edit from the controller, where both bands were recreated and banned in the same second hostapd logged `AP-ENABLED`), and checks every 30 seconds as a fallback.
-- `OMADA_CLIENT_BLOCK_INTERFACE` optionally adds an nftables drop rule.
+- `OMADA_CLIENT_BLOCK_INTERFACE` is removed. Its nftables rule matched `iifname` in a bridge table, which never loads on OpenWrt without kmod-nft-bridge (Observed: OpenWrt 25.12), so Block and Unblock failed when it was set.
 - Broadcast and multicast MACs are refused.
 
 #### Lock to AP

@@ -199,7 +199,6 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 ),
                 OpenWrtClientControlAdapter(
                     hostapd_iface=settings.hostapd_ubus_iface,
-                    block_interface=settings.client_block_interface,
                     blocklist=client_blocklist,
                     rate_limits=client_rates,
                 ),

@@ -37,7 +37,6 @@ class AgentSettings:
     led_locate_trigger: str
     led_default_trigger: str
     hostapd_ubus_iface: str
-    client_block_interface: str
     portal_interface: str
     portal_redirect_port: int
     management_vlan_interface: str

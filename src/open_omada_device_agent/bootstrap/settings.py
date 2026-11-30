@@ -49,7 +49,6 @@ class AgentSettings(RuntimeAgentSettings):
             led_locate_trigger=config.LED_LOCATE_TRIGGER,
             led_default_trigger=config.LED_DEFAULT_TRIGGER,
             hostapd_ubus_iface=config.HOSTAPD_UBUS_IFACE,
-            client_block_interface=config.CLIENT_BLOCK_INTERFACE,
             portal_interface=config.PORTAL_INTERFACE,
             portal_redirect_port=config.PORTAL_REDIRECT_PORT,
             management_vlan_interface=config.MANAGEMENT_VLAN_INTERFACE,

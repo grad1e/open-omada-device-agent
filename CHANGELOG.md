@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Block and Unblock no longer fail when `OMADA_CLIENT_BLOCK_INTERFACE` is
+  set. The option added an nftables rule that never loaded on OpenWrt. It
+  is removed: the hostapd ban already keeps a blocked client off every SSID
+  and band. Remove the line from your `.env` if you set it.
+
 - Client rate limits from the controller (Clients → Config → Rate Limit)
   now work. The old rules never loaded on OpenWrt, so the SET failed. The
   agent also kept only the last client: the controller sends only the

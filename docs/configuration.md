@@ -197,7 +197,6 @@ starting cleanly.
 | `OMADA_MANAGEMENT_VLAN_INTERFACE` | empty | UCI network interface to update for management VLAN |
 | `OMADA_MANAGEMENT_VLAN_DEVICE` | empty | Base OpenWrt device, for example `br-lan` |
 | `OMADA_HOSTAPD_UBUS_IFACE` | empty | Leave empty. Reconnect and portal logout then find the client on any SSID and band. If set to a hostapd ubus object suffix, for example `phy1-ap0`, only that interface is used |
-| `OMADA_CLIENT_BLOCK_INTERFACE` | empty | Leave empty. Block and Unblock work without it: a blocked client cannot join any SSID on any band. If set to a bridge, for example `br-lan`, the agent also adds an nftables rule that drops the blocked client's traffic on it. This needs `nft` |
 | `OMADA_PORTAL_INTERFACE` | empty | Fallback nftables-only portal interface; unused when openNDS is installed |
 | `OMADA_PORTAL_REDIRECT_PORT` | `8080` | Fallback nftables-only local HTTP redirect port; unused when openNDS is installed |
 
