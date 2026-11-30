@@ -14,14 +14,13 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.clients.domain import ClientOperationCode, ClientRateConfig
 from ....shared.domain import MacAddress
 from .client_block import BLOCK, LOCK, HostapdClientBlocklist, is_unicast_mac
-from .nftables import replace_table_script
+from .client_rates import ClientRateLimits
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 
 log = logging.getLogger("open_omada.openwrt.device_commands")
 
 NFT_CLIENT_TABLE = "openomada_clients"
-NFT_CLIENT_RATE_TABLE = "openomada_client_rates"
 
 
 @dataclass(frozen=True)
@@ -156,22 +155,18 @@ class OpenWrtClientControlAdapter:
         *,
         hostapd_iface: str | None = None,
         block_interface: str | None = None,
-        rate_limit_interface: str | None = None,
         blocklist: HostapdClientBlocklist | None = None,
+        rate_limits: ClientRateLimits | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         # Built on first use, so creating the adapter reads no files.
         self._blocklist = blocklist
+        self._rate_limits = rate_limits
         self._hostapd_iface = (
             config.HOSTAPD_UBUS_IFACE if hostapd_iface is None else hostapd_iface
         )
         self._block_interface = (
             config.CLIENT_BLOCK_INTERFACE if block_interface is None else block_interface
-        )
-        self._rate_limit_interface = (
-            config.CLIENT_RATE_LIMIT_INTERFACE
-            if rate_limit_interface is None
-            else rate_limit_interface
         )
 
     def validate_update(
@@ -193,10 +188,6 @@ class OpenWrtClientControlAdapter:
                 errors.append("client rate-limit requested but platform capability is disabled")
             if not capabilities.has_nft:
                 errors.append("client rate-limit requires nft")
-            if not self._rate_limit_interface:
-                errors.append("OMADA_CLIENT_RATE_LIMIT_INTERFACE is required")
-            elif not _valid_interface(self._rate_limit_interface):
-                errors.append(f"invalid client rate-limit interface: {self._rate_limit_interface!r}")
             for limit in update.client_rate_config.limits:
                 try:
                     MacAddress(limit.mac)
@@ -383,17 +374,10 @@ class OpenWrtClientControlAdapter:
         self,
         rate_config: ClientRateConfig,
     ) -> DeviceCommandResult:
-        rules = build_client_rate_limit_nftables_rules(self._rate_limit_interface, rate_config)
-        loaded = self._runner.run(
-            ["nft", "-f", "-"],
-            input_text=replace_table_script("bridge", NFT_CLIENT_RATE_TABLE, rules),
-        )
-        if loaded.returncode != 0:
-            return DeviceCommandResult(
-                applied=False,
-                error=(loaded.stderr or loaded.stdout or "nft client rate load failed").strip(),
-            )
-        return DeviceCommandResult(applied=True, changed=True)
+        if self._rate_limits is None:
+            self._rate_limits = ClientRateLimits(config.CLIENT_RATE_STATE_FILE, self._runner)
+        applied, changed, error = self._rate_limits.apply(rate_config)
+        return DeviceCommandResult(applied=applied, changed=changed, error=error)
 
     def _disconnect_client(self, mac: str) -> DeviceCommandResult:
         if self._hostapd_iface:
@@ -625,37 +609,6 @@ def build_client_block_nftables_rules(interface: str) -> str:
             "}",
         )
     ) + "\n"
-
-
-def build_client_rate_limit_nftables_rules(
-    interface: str,
-    rate_config: ClientRateConfig,
-) -> str:
-    if not _valid_interface(interface):
-        raise ValueError(f"invalid client rate-limit interface: {interface!r}")
-    lines = [
-        f"table bridge {NFT_CLIENT_RATE_TABLE} {{",
-        "  chain forward {",
-        "    type filter hook forward priority -299; policy accept;",
-    ]
-    for limit in rate_config.limits:
-        mac = MacAddress(limit.mac).value
-        if limit.up and limit.up > 0:
-            lines.append(
-                f"    iifname \"{interface}\" ether saddr {mac} "
-                f"limit rate over {_kbps_to_bytes_per_second(limit.up)} bytes/second drop"
-            )
-        if limit.down and limit.down > 0:
-            lines.append(
-                f"    oifname \"{interface}\" ether daddr {mac} "
-                f"limit rate over {_kbps_to_bytes_per_second(limit.down)} bytes/second drop"
-            )
-    lines.extend(("  }", "}"))
-    return "\n".join(lines) + "\n"
-
-
-def _kbps_to_bytes_per_second(kbps: int) -> int:
-    return max(1, int(kbps) * 1000 // 8)
 
 
 def _is_missing_nft_element(result: object) -> bool:

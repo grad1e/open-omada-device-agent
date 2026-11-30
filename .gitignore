@@ -6,6 +6,7 @@
 .omada-wireless-state-*.json
 .omada-client-blocks-*
 .omada-roaming-*
+.omada-client-rates-*
 *.pem
 *.key
 *.p12

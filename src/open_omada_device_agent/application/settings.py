@@ -38,7 +38,6 @@ class AgentSettings:
     led_default_trigger: str
     hostapd_ubus_iface: str
     client_block_interface: str
-    client_rate_limit_interface: str
     portal_interface: str
     portal_redirect_port: int
     management_vlan_interface: str
@@ -76,6 +75,8 @@ class AgentSettings:
     client_block_state_file: Path | None = None
     # Site Non-Stick Roaming.
     roaming_state_file: Path | None = None
+    # Per-client rate limits (the controller sends only changes).
+    client_rate_state_file: Path | None = None
 
     def validate(self) -> None:
         if not self.controller_host:

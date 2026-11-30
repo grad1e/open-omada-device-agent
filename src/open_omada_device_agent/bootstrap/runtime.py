@@ -14,6 +14,7 @@ from ..adapters.outbound.openwrt.bootstrap import (
     OpenWrtStartupBootstrap,
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
+from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
@@ -146,6 +147,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Put saved blocks back now and after every wifi reload, even while
         # the controller is away: hostapd forgets them and they time out.
         client_blocklist.start()
+    client_rates = ClientRateLimits(settings.client_rate_state_file or config.CLIENT_RATE_STATE_FILE)
+    if capabilities.supports_client_rate_limits:
+        # A reboot empties the kernel table and a reconnect sends no limits.
+        client_rates.restore()
     soft_roaming = OpenWrtSoftRoaming(settings.roaming_state_file or config.ROAMING_STATE_FILE)
     if capabilities.supports_non_stick:
         # Runs while the controller is away too, like an EAP.
@@ -195,8 +200,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtClientControlAdapter(
                     hostapd_iface=settings.hostapd_ubus_iface,
                     block_interface=settings.client_block_interface,
-                    rate_limit_interface=settings.client_rate_limit_interface,
                     blocklist=client_blocklist,
+                    rate_limits=client_rates,
                 ),
                 rogue_ap_scanner,
                 OpenWrtNetworkCheck(notifications.put),
