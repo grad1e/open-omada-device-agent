@@ -188,7 +188,8 @@ class OpenWrtUciAdapter:
             schedule=schedule,
             schedule_changed=update.schedule is not None,
             now=self._clock(),
-            network_state=self._network_state(update),
+            # Without the wireless config every VLAN would look unused.
+            network_state=self._network_state(update) if read_state is not None else None,
         )
         if not batch:
             self._commit_state(mac_filter, schedule)

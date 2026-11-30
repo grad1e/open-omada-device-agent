@@ -391,6 +391,25 @@ def test_ssid_delete_removes_its_vlan_but_keeps_one_still_used():
     assert "commit network" in batch
 
 
+def test_ssid_delete_keeps_vlans_when_wireless_config_cannot_be_read():
+    class _FailingWireless(_NetworkRunner):
+        def run(self, args, *, input_text=None):
+            if tuple(args) == ("uci", "-q", "show", "wireless"):
+                self.calls.append((tuple(args), input_text))
+                return CommandResult(1, "", "uci: Entry not found")
+            return super().run(args, input_text=input_text)
+
+    update = parse_config_body(
+        {"ssid_2G": {"radioId": 0, "ssid": [{"index": 2, "operation": 2, "ssidName": "gone", "vlanId": 20}]}}
+    )
+    runner = _FailingWireless("network.openomada_vlan30=interface\nnetwork.openomada_vlan30_dev=device\n")
+
+    OpenWrtUciAdapter(runner).reconcile(update, _caps(supports_ssid_vlan=True))
+
+    batches = [call[1] or "" for call in runner.calls if call[0] == ("uci", "-q", "batch")]
+    assert not any("openomada_vlan30" in batch for batch in batches)
+
+
 def test_ssid_edit_without_vlan_runs_no_network_reload():
     update = parse_config_body({"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab"}]}})
     runner = _NetworkRunner()
