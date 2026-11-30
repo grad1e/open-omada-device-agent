@@ -26,7 +26,8 @@ ubus ``bss_transition_request``:
   6.3 web UI has no control for it (Observed: the site settings page keeps
   ``forceDisassociationEnable`` only in its data model). A client
   disconnected that way gets only soft requests for the next 5 minutes, so
-  a client with no other AP in range is not thrown out again and again.
+  a client with no other AP in range is disconnected at most once every
+  5 minutes.
 
 The level and timings are the agent's choice; the controller sends none.
 Ping-Pong Suppression and AI Roaming are logged, not applied. The settings
@@ -154,6 +155,14 @@ class NonStickPolicy:
             del self._clients[key]
         return requests
 
+    def forget_clients(self) -> None:
+        """Start over: each client waits a minute and needs three weak reads again.
+
+        The disconnect back-off is kept, so turning Non-Stick off and on
+        does not allow a second kick sooner.
+        """
+        self._clients.clear()
+
     def failed(self, request: RoamRequest) -> None:
         """hostapd refused the request: nobody was told to leave, so no back-off."""
         if request.disassociate:
@@ -237,6 +246,8 @@ class OpenWrtSoftRoaming:
     def poll(self) -> list[RoamRequest]:
         settings = self._settings
         if not settings.enabled:
+            # Counts from before must not carry over when Non-Stick comes back.
+            self._policy.forget_clients()
             return []
         snapshot = {}
         for iface in self._interfaces():
@@ -274,7 +285,7 @@ class OpenWrtSoftRoaming:
         return requests
 
     def _interfaces(self) -> list[str]:
-        listed = self._runner.run(["ubus", "list", "hostapd.*"])
+        listed = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "list", "hostapd.*"])
         if listed.returncode != 0:
             return []
         names = (line.strip() for line in listed.stdout.splitlines())

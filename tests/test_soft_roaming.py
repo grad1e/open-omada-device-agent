@@ -126,7 +126,7 @@ class _Hostapd:
 
     def run(self, args, *, input_text=None):
         self.calls.append(tuple(args))
-        if args[:2] == ["ubus", "list"]:
+        if "list" in args:
             return CommandResult(0, "".join(f"hostapd.{name}\n" for name in self.clients))
         if args[-1] == "get_clients":
             iface = args[-2].removeprefix("hostapd.")
@@ -262,3 +262,35 @@ def test_a_refused_kick_does_not_start_the_back_off():
     later = _run(policy, [-80] * 13, start=70.0, force=True)
 
     assert later and later[0].disassociate
+
+
+def test_turning_non_stick_off_and_on_starts_the_waits_again(tmp_path):
+    runner = _Hostapd({"phy1-ap0": {MAC: _client(-80)}})
+    now = [0.0]
+    port = _port(tmp_path, runner, now)
+    port.reconcile(parse_config_body({"roaming": NON_STICK}), _caps())
+    for second in range(0, 75, 5):
+        now[0] = float(second)
+        port.poll()
+    assert len(runner.requests) == 1
+
+    port.reconcile(parse_config_body({"roaming": ROAMING_OFF}), _caps())
+    now[0] = 100.0
+    port.poll()
+    port.reconcile(parse_config_body({"roaming": NON_STICK}), _caps())
+    for second in range(1300, 1350, 5):  # 50 s: still inside the first minute
+        now[0] = float(second)
+        port.poll()
+
+    assert len(runner.requests) == 1
+
+
+def test_interface_list_has_a_timeout(tmp_path):
+    runner = _Hostapd()
+    port = _port(tmp_path, runner)
+    port.reconcile(parse_config_body({"roaming": NON_STICK}), _caps())
+
+    port.poll()
+
+    listed = [c for c in runner.calls if "list" in c]
+    assert listed and listed[0][:3] == ("ubus", "-t", "5")
