@@ -5,11 +5,11 @@ from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import 
 from open_omada_device_agent.application.commands import ApplyDeviceConfigurationCommand
 from open_omada_device_agent.contexts.clients.domain import ClientAuthConfig
 from open_omada_device_agent.adapters.outbound.openwrt.client_block import HostapdClientBlocklist
+from open_omada_device_agent.adapters.outbound.openwrt.client_rates import ClientRateLimits
 from open_omada_device_agent.adapters.outbound.openwrt.device_commands import (
     OpenWrtClientControlAdapter,
     SysfsLedAdapter,
     build_client_block_nftables_rules,
-    build_client_rate_limit_nftables_rules,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
@@ -321,7 +321,7 @@ def test_openwrt_client_control_blocks_client_with_bridge_nftables(tmp_path):
     )
 
 
-def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables():
+def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables(tmp_path):
     update = parse_config_body(
         {
             "clientRateConfig": {
@@ -336,7 +336,7 @@ def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables():
         runner,
         hostapd_iface="wlan0",
         block_interface="br-guest",
-        rate_limit_interface="wlan0",
+        rate_limits=ClientRateLimits(tmp_path / "rates.json", runner),
     ).reconcile(update, _caps(supports_client_rate_limits=True))
 
     assert result.applied is True
@@ -351,6 +351,8 @@ def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables():
     )
     assert "ether saddr aa:bb:cc:dd:ee:ff limit rate over 64000 bytes/second drop" in script
     assert "ether daddr aa:bb:cc:dd:ee:ff limit rate over 128000 bytes/second drop" in script
+    # No interface match: in a bridge table iifname is the port, not br-lan.
+    assert "ifname" not in script and "brname" not in script
 
 
 def test_openwrt_client_control_rejects_rate_limits_when_capability_is_disabled():
@@ -367,7 +369,6 @@ def test_openwrt_client_control_rejects_rate_limits_when_capability_is_disabled(
         RecordingRunner(),
         hostapd_iface="wlan0",
         block_interface="br-guest",
-        rate_limit_interface="wlan0",
     ).reconcile(update, _caps(supports_client_rate_limits=False))
 
     assert result.applied is False
@@ -378,21 +379,6 @@ def test_build_client_block_nftables_rules_validates_interface():
     rules = build_client_block_nftables_rules("br-guest")
 
     assert "iifname \"br-guest\" ether saddr @blocked_macs drop" in rules
-
-
-def test_build_client_rate_limit_nftables_rules_converts_kbps_to_bytes_per_second():
-    update = parse_config_body(
-        {
-            "clientRateConfig": {
-                "clientRateLimit": [{"mac": "aa:bb:cc:dd:ee:ff", "down": 8, "up": 16}]
-            }
-        }
-    )
-
-    rules = build_client_rate_limit_nftables_rules("wlan0", update.client_rate_config)
-
-    assert "limit rate over 2000 bytes/second drop" in rules
-    assert "limit rate over 1000 bytes/second drop" in rules
 
 
 class _KernelLed:
@@ -585,9 +571,9 @@ def test_openwrt_client_control_keeps_changed_when_a_later_step_fails(tmp_path):
     result = OpenWrtClientControlAdapter(
         runner,
         blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
+        rate_limits=ClientRateLimits(tmp_path / "rates.json", runner),
         hostapd_iface="wlan0",
         block_interface="br-guest",
-        rate_limit_interface="wlan0",
     ).reconcile(update, _caps(supports_client_rate_limits=True))
 
     assert result.applied is False

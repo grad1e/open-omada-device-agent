@@ -208,7 +208,6 @@ LED_DEFAULT_TRIGGER = os.getenv("OMADA_LED_DEFAULT_TRIGGER", "none")
 # from the client MAC after association.
 HOSTAPD_UBUS_IFACE = os.getenv("OMADA_HOSTAPD_UBUS_IFACE", "").strip()
 CLIENT_BLOCK_INTERFACE = os.getenv("OMADA_CLIENT_BLOCK_INTERFACE", "").strip()
-CLIENT_RATE_LIMIT_INTERFACE = os.getenv("OMADA_CLIENT_RATE_LIMIT_INTERFACE", "").strip()
 
 # Optional captive-portal fallback. On OpenWrt, openNDS is preferred when
 # installed. These settings are used only by the older nftables-only redirect
@@ -282,6 +281,10 @@ WIRELESS_STATE_FILE = os.getenv(
 # MACs blocked from the controller, kept across agent restarts.
 CLIENT_BLOCK_STATE_FILE = os.getenv(
     "OMADA_CLIENT_BLOCK_STATE_FILE", f".omada-client-blocks-{_state_mac}.json"
+)
+# Per-client rate limits, kept across agent restarts and reboots.
+CLIENT_RATE_STATE_FILE = os.getenv(
+    "OMADA_CLIENT_RATE_STATE_FILE", f".omada-client-rates-{_state_mac}.json"
 )
 # Site Non-Stick Roaming, kept across agent restarts.
 ROAMING_STATE_FILE = os.getenv(
