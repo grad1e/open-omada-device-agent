@@ -279,8 +279,9 @@ Status: 🟡
 - SSIDs without a VLAN move to a new interface, `openomada_untagged`, on br-lan, so they stay untagged, as on an EAP (Inferred: an EAP keeps them untagged).
 - The old device is saved in `network.lan.openomada_mvlan_device`. "off" puts everything back only when that option is there, so a full sync does not touch an AP the agent did not change.
 - `network.lan` must be on br-lan (`OMADA_OPENWRT_LAN_BRIDGE`). If it is not, the agent refuses the setting.
+- With the VLAN on, br-lan carries the uplink too, so openNDS is never started on it.
 - The change uses the IP Settings rollback: the agent answers the SET first, copies the network and wireless config, and puts them back after 3 minutes if it cannot reach the controller. It then does not apply the same change again until the AP reboots.
-- Validated: lab, OpenWrt 25.12.6, uplink without VLAN 30. Setting VLAN 30 moved the AP's address to `br-ovlan30` (port `br-lan.30`) and the AP dropped off the network. Both SSIDs stayed on br-lan with their clients. After 3 minutes the watchdog put the network and wireless config back, the agent reconnected, and no VLAN device was left. Setting Default afterwards changed nothing. No controller `ERROR` lines.
+- Validated: lab, OpenWrt 25.12.6, uplink without VLAN 30. Setting VLAN 30 moved the AP's address to `br-ovlan30` (port `br-lan.30`) and the AP dropped off the network. Both SSIDs stayed on br-lan (bridge membership checked during the change; their clients were still connected after the rollback). After 3 minutes the watchdog put the network and wireless config back, the agent reconnected, and no VLAN device was left. Setting Default afterwards changed nothing. No controller `ERROR` lines.
 - Not tested: an uplink that carries the VLAN, where the AP should stay reachable.
 
 ### Client operations

@@ -64,3 +64,14 @@ def test_protected_devices_lists_both_routes_once():
     same = _Runner("br-guest", default_route="default via 192.0.2.1 dev br-lan\n")
     assert protected_devices(same, CONTROLLER) == ("br-lan",)
     assert protected_devices(_Runner("br-guest", default_route="", controller_route=""), CONTROLLER) == ()
+
+
+def test_lan_bridge_is_protected_when_the_uplink_is_a_management_vlan():
+    # With a management VLAN on, the AP's address is on br-ovlan30 (port
+    # br-lan.30), so its traffic still leaves through br-lan's ports.
+    runner = _Runner(
+        "br-lan",
+        default_route="default via 192.0.2.1 dev br-ovlan30\n",
+        controller_route=f"{CONTROLLER} dev br-ovlan30 src 192.0.2.20 uid 0\n",
+    )
+    assert protected_devices(runner, CONTROLLER) == ("br-ovlan30", "br-lan")

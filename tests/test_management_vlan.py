@@ -117,7 +117,7 @@ class _Runner:
 
     def run(self, args, *, input_text=None):
         self.calls.append(list(args))
-        if args == ["uci", "-q", "show", "network"]:
+        if args[:4] == ["uci", "-q", "show", "network"] or args == ["uci", "-q", "show", "network.lan"]:
             return CommandResult(0, NETWORK_SHOW)
         if args == ["uci", "-q", "show", "wireless"]:
             return CommandResult(0, WIRELESS_SHOW)
@@ -181,3 +181,25 @@ def test_adapter_refuses_when_the_capability_is_off(tmp_path):
     assert not on.applied and "capability" in on.error
     assert off.applied and not off.changed
     assert scheduled == []
+
+
+def test_ip_settings_and_management_vlan_in_one_set_share_one_rollback(tmp_path):
+    # A full sync after "on" carries both keys.
+    runner, scheduled, spawned = _Runner(), [], []
+    adapter = _adapter(tmp_path, runner, scheduled, spawned)
+    update = parse_config_body(
+        {
+            "lanSetting": {"connType": 0, "ipAddr": "192.0.2.20", "netMask": "255.255.255.0", "gateway": "192.0.2.1"},
+            "managementVlan": {"managementVlanEnable": "on", "managementVlanId": 30},
+        }
+    )
+
+    result = adapter.reconcile(
+        update, PlatformCapabilities(platform="openwrt", supports_ip_settings=True, supports_management_vlan=True)
+    )
+
+    assert result.changed and len(scheduled) == 1
+    scheduled[0]()
+    assert "set network.lan.ipaddr='192.0.2.20/24'" in runner.batch
+    assert "set network.lan.device='br-ovlan30'" in runner.batch
+    assert len(spawned) == 1
