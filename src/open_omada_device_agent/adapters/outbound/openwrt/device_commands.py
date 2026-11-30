@@ -14,7 +14,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.clients.domain import ClientOperationCode, ClientRateConfig
 from ....shared.domain import MacAddress
 from .client_block import BLOCK, LOCK, HostapdClientBlocklist, is_unicast_mac
-from .client_rates import ClientRateLimits
+from .client_rates import FULL_LIST, ClientRateLimits
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 
@@ -264,11 +264,20 @@ class OpenWrtClientControlAdapter:
         errors = self.validate_update(update, capabilities)
         if errors:
             return DeviceCommandResult(applied=False, error="; ".join(errors))
+        rate_config = update.client_rate_config
+        if (
+            rate_config is None
+            and update.config_version is not None
+            and capabilities.supports_client_rate_limits
+        ):
+            # A full sync leaves clientRateConfig out when no client has a
+            # limit (Observed: lab, 6.3.0.112), so drop any saved ones.
+            rate_config = ClientRateConfig(action=FULL_LIST)
         if (
             not update.client_configs
             and not update.client_operations
             and not update.client_operations_complete
-            and update.client_rate_config is None
+            and rate_config is None
         ):
             return DeviceCommandResult(applied=True, changed=False)
 
@@ -286,8 +295,8 @@ class OpenWrtClientControlAdapter:
             changed = changed or result.changed
             if not result.applied:
                 return DeviceCommandResult(applied=False, changed=changed, error=result.error)
-        if update.client_rate_config is not None:
-            result = self._apply_client_rate_limits(update.client_rate_config)
+        if rate_config is not None:
+            result = self._apply_client_rate_limits(rate_config)
             changed = changed or result.changed
             if not result.applied:
                 return DeviceCommandResult(applied=False, changed=changed, error=result.error)

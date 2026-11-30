@@ -603,3 +603,42 @@ def test_openwrt_client_control_keeps_changed_when_block_table_was_created(tmp_p
     assert result.applied is False
     assert result.changed is True
     assert "nft add failed" in result.error
+
+
+def test_full_sync_without_rate_config_clears_saved_limits(tmp_path):
+    runner = RecordingRunner()
+    rates = ClientRateLimits(tmp_path / "rates.json", runner)
+    adapter = OpenWrtClientControlAdapter(runner, rate_limits=rates)
+    adapter.reconcile(
+        parse_config_body({"clientRateConfig": {"action": 0, "clientRateLimit": [
+            {"mac": "02:aa:bb:cc:dd:01", "down": 2048, "up": 1024}]}}),
+        _caps(supports_client_rate_limits=True),
+    )
+
+    # A live change without the key leaves them alone.
+    adapter.reconcile(parse_config_body({"led": {"enable": 1}}), _caps(supports_client_rate_limits=True))
+    assert rates.limits
+
+    # A full sync without the key: the controller has no limited client.
+    result = adapter.reconcile(
+        parse_config_body({"configVersion": 7, "led": {"enable": 1}}),
+        _caps(supports_client_rate_limits=True),
+    )
+
+    assert result.applied and result.changed
+    assert rates.limits == {}
+    assert "limit rate" not in (runner.calls[-1][1] or "")
+
+
+def test_full_sync_with_no_limits_before_or_after_runs_nothing(tmp_path):
+    runner = RecordingRunner()
+    adapter = OpenWrtClientControlAdapter(
+        runner, rate_limits=ClientRateLimits(tmp_path / "rates.json", runner)
+    )
+
+    result = adapter.reconcile(
+        parse_config_body({"configVersion": 7}), _caps(supports_client_rate_limits=True)
+    )
+
+    assert result.applied and not result.changed
+    assert runner.calls == []
