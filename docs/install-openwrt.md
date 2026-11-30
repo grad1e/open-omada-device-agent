@@ -120,10 +120,12 @@ the `open-omada-agent` boot service and starts it.
 The AP needs internet access for the packages. openNDS stays off until the
 controller configures a portal.
 
-Optional: Non-Stick Roaming and Band Steering from the site settings need
-`usteer`. The script does not install it. Band Steering also needs the full
-`wpad` package (802.11v) and both a 2.4 GHz and a 5 GHz radio; `wpad-basic`
-is enough for Non-Stick only. On the AP (`apk` shown; use `opkg` on opkg
+Optional: Band Steering from the site settings needs `usteer`. The script
+does not install it. Band Steering also needs the full `wpad` package
+(802.11v) and both a 2.4 GHz and a 5 GHz radio. Non-Stick Roaming is applied
+only together with Force Disassociation (see
+[protocol status](protocol-status.md#site-roaming-settings-wireless-features));
+`wpad-basic` is enough for that. On the AP (`apk` shown; use `opkg` on opkg
 systems), download the packages first, then swap them:
 
 ```bash

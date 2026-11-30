@@ -6,10 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- Non-Stick Roaming and Band Steering from the site settings, through
-  `usteer` when it is installed (`OMADA_CAP_ROAMING`). Non-Stick sets
-  usteer's `min_snr` to -75 dBm, so clients weaker than that are
-  disconnected and cannot connect. Band Steering asks 2.4 GHz clients to
+- Band Steering and Non-Stick Roaming from the site settings, through
+  `usteer` when it is installed (`OMADA_CAP_ROAMING`). Non-Stick applies only
+  together with Force Disassociation, which the 6.3 web UI does not show: it
+  sets usteer's `min_snr` to -75 dBm, so clients weaker than that are
+  disconnected and cannot connect. Non-Stick alone is logged, not applied
+  yet. Band Steering asks 2.4 GHz clients to
   move to 5 GHz with 802.11v requests; it needs the full `wpad` package and
   both bands. Balance works like
   Prefer 5 GHz. Ping-Pong Suppression and AI Roaming are logged, not applied.
