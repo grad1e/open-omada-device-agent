@@ -282,6 +282,7 @@ Status: 🟡
 - With the VLAN on, br-lan carries the uplink too, so openNDS is never started on it.
 - The change uses the IP Settings rollback: the agent answers the SET first, copies the network and wireless config, and puts them back after 3 minutes if it cannot reach the controller. It then does not apply the same change again until the AP reboots.
 - Validated: lab, OpenWrt 25.12.6, uplink without VLAN 30. Setting VLAN 30 moved the AP's address to `br-ovlan30` (port `br-lan.30`) and the AP dropped off the network. Both SSIDs stayed on br-lan (bridge membership checked during the change; their clients were still connected after the rollback). After 3 minutes the watchdog put the network and wireless config back, the agent reconnected, and no VLAN device was left. Setting Default afterwards changed nothing. No controller `ERROR` lines.
+- Validated: same lab, agent restarted 25 seconds after the change. After the restart, `network.lan` stayed on `br-ovlan30` and both SSIDs stayed on `openomada_untagged`. The watchdog still put the config back after 3 minutes. On reconnect the controller sent VLAN 30 again, and the agent did not apply it, as expected after a rollback.
 - Not tested: an uplink that carries the VLAN, where the AP should stay reachable.
 
 ### Client operations
