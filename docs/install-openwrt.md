@@ -120,6 +120,21 @@ the `open-omada-agent` boot service and starts it.
 The AP needs internet access for the packages. openNDS stays off until the
 controller configures a portal.
 
+Optional: Non-Stick Roaming and Band Steering from the site settings need
+`usteer`. The script does not install it. Band Steering also needs the full
+`wpad` package (802.11v); `wpad-basic` is enough for Non-Stick only. On the
+AP (`apk` shown; use `opkg remove`/`opkg install` on opkg systems):
+
+```bash
+apk del wpad-basic-mbedtls && apk add wpad-mbedtls usteer
+/etc/init.d/wpad enable && /etc/init.d/wpad start && wifi up
+/etc/init.d/open-omada-agent restart
+```
+
+Wi-Fi drops for a few seconds during the swap, so run it over a wired link.
+The agent keeps usteer stopped until the controller turns one of these
+settings on. Set `OMADA_CAP_ROAMING=false` to leave usteer alone.
+
 ## 4. Adopt it in the controller
 
 The AP appears in the controller under **Devices** as **Pending** within a

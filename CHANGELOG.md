@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Non-Stick Roaming and Band Steering from the site settings, through
+  `usteer` when it is installed (`OMADA_CAP_ROAMING`). Non-Stick sets
+  usteer's `min_snr` to -75 dBm, so clients weaker than that are
+  disconnected. Band Steering asks 2.4 GHz clients to move to 5 GHz with
+  802.11v requests; it needs the full `wpad` package. Balance works like
+  Prefer 5 GHz. Ping-Pong Suppression and AI Roaming are logged, not applied.
+  usteer is stopped while none of these is on, including right after it is
+  installed.
 - After its list of advertised features changes (for example when usteer is
   installed), the agent asks the controller for a full config sync once, so
   settings the controller held back reach the AP without a new Save.
