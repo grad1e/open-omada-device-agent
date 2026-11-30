@@ -19,6 +19,7 @@ from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
 from .opennds_themespec import build_openomada_redirect_themespec
+from .vlan_bridge import LAN_BRIDGE
 
 log = logging.getLogger("open_omada.opennds")
 
@@ -95,12 +96,19 @@ def controller_route_device(runner: CommandRunner, controller_host: str | None) 
     return match.group(1) if match else None
 
 
+_VLAN_BRIDGE = re.compile(r"^br-ovlan\d+$")
+
+
 def protected_devices(runner: CommandRunner, controller_host: str | None = None) -> tuple[str, ...]:
     """Devices openNDS must never capture: the default route's device and
     the device of the route to the controller. They differ when the
     controller is on the LAN and the internet is behind another port. Empty
     when neither is known."""
-    devices = (default_route_device(runner), controller_route_device(runner, controller_host))
+    devices = [default_route_device(runner), controller_route_device(runner, controller_host)]
+    # With a management VLAN on, the uplink is br-ovlan<id>, whose port
+    # br-lan.<id> rides on br-lan's ports. br-lan then carries the uplink too.
+    if any(device and _VLAN_BRIDGE.match(device) for device in devices):
+        devices.append(LAN_BRIDGE)
     return tuple(dict.fromkeys(device for device in devices if device))
 
 
