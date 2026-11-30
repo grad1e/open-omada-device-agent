@@ -2,7 +2,9 @@
 
 The controller sends two kinds of message (Observed: lab, 6.3.0.112):
 
-- ``action`` 1 with every limited client, on a full config sync.
+- ``action`` 1 with every limited client, on a full config sync. A full
+  sync with no limited client leaves the key out, so the adapter treats it
+  as an empty full list.
 - ``action`` 0 with only the client that changed, when a client's Rate
   Limit is set or turned off. ``down`` and ``up`` 0 mean no limit.
 
@@ -103,6 +105,9 @@ class ClientRateLimits:
     def apply(self, config: ClientRateConfig) -> tuple[bool, bool, str]:
         """Merge ``config`` and load the table: (applied, changed, error)."""
         merged = merge_limits(self._limits, config)
+        if not merged and not self._limits:
+            # Nothing before or after: leave nft alone (every full sync).
+            return True, False, ""
         error = self._load(merged)
         if error:
             return False, False, error

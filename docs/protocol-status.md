@@ -335,6 +335,7 @@ Status: 🟡
 
 - Clients → a client → Config → Rate Limit sends `clientRateConfig` once the agent reports the `clientRateLimit` component (1.0).
 - A change sends `action` 0 with only that client. A full config sync sends `action` 1 with every limited client. `down` and `up` 0 mean no limit (Observed: lab, 6.3.0.112, two clients, profiles in Kbps and Mbps).
+- A full config sync with no limited client leaves `clientRateConfig` out (Observed). The agent then clears its saved list, so a limit removed while the AP was away does not stay.
 - `down` and `up` are in Kbps (Validated: lab, a phone limited to 2048 down and 1024 up measured 2 and 1 Mbps).
 - The agent keeps every client's limit, merges each change into it and saves the list in `.omada-client-rates-<mac>.json`. A reconnect sends no limits and a reboot empties the kernel table, so the list is loaded again at start (Validated: lab, two clients kept their limits after one changed, and after the table was deleted and the agent restarted).
 - Limits are an nftables `bridge` table matched by MAC only: upload in prerouting, download in postrouting, so clients on a routed guest bridge are limited too. Excess traffic is dropped, not queued.
