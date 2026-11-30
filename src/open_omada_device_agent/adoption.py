@@ -248,6 +248,14 @@ def run_v2_adoption(
             known_components=known_components,
             components=components,
         )
+        # Until a full SET is applied, keep the old list in the state file:
+        # if the sync fails or the session drops, the next reconnect asks
+        # for it again.
+        saved_components = (
+            tuple(known_components)
+            if managed_reconnect and negotiation_config_version == 0
+            else components
+        )
         negotiation_body = _device_negotiation_body(
             controller_id, profile=services.device_profile, config_version=negotiation_config_version
         )
@@ -338,7 +346,7 @@ def run_v2_adoption(
             config_version=config_version,
             sequence_id=sequence_id,
             updated_at=int(time.time()),
-            components=components,
+            components=saved_components,
         ))
         log.info(
             "Managed reconnect state saved to %s (controller=%s:%d, mac=%s); no password is persisted",
@@ -449,6 +457,9 @@ def run_v2_adoption(
                     continue
                 config_version = applied_config_version
                 sequence_id = applied_sequence_id
+                body = message.get("body")
+                if isinstance(body, dict) and body.get("configVersion") is not None:
+                    saved_components = components
                 services.state_repository.save(ManagedState(
                     version=1,
                     mac=services.settings.mac,
@@ -460,7 +471,7 @@ def run_v2_adoption(
                     config_version=applied_config_version,
                     sequence_id=applied_sequence_id,
                     updated_at=int(time.time()),
-                    components=components,
+                    components=saved_components,
                 ))
                 log.info(
                     "Applied controller config envelope: configVersion=%d sequenceId=%d; managed state updated",
