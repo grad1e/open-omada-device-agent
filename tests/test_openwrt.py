@@ -444,6 +444,17 @@ def test_untagged_ssid_stays_on_lan_without_management_vlan():
     assert "set wireless.openomada_2g_lab.network='lan'" in batch
 
 
+def test_untagged_ssid_stays_untagged_when_the_network_config_cannot_be_read():
+    # Management VLAN on, but `uci show network` failed: the old SSIDs show
+    # that untagged SSIDs are on openomada_untagged, not on lan (the VLAN).
+    update = parse_config_body({"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab"}]}})
+    wireless = {"openomada_2g_old": {".type": "wifi-iface", "network": "openomada_untagged"}}
+
+    batch = build_uci_batch(update, _caps(), wireless_state=wireless, network_state={})
+
+    assert "set wireless.openomada_2g_lab.network='openomada_untagged'" in batch
+
+
 def test_reconcile_accepts_portal_free_policy_as_passive_global_config():
     update = parse_config_body(
         {"portalFreePolicyConfig": {"portalFreePolicy": [{"value": "192.0.2.10"}]}}

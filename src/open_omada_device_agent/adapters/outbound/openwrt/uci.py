@@ -174,7 +174,6 @@ class OpenWrtUciAdapter:
             schedule=schedule,
             schedule_changed=update.schedule is not None,
             now=self._clock(),
-            # Without the wireless config every VLAN would look unused.
             network_state=self._network_state(update),
             # Without the wireless config every VLAN would look unused.
             clean_vlans=read_state is not None,
@@ -484,7 +483,7 @@ def build_uci_batch(
             in_use.add(management)
         network_lines.extend(stale_vlan_bridge_lines(network_state, in_use))
     # With a management VLAN on, SSIDs without a VLAN stay untagged on br-lan.
-    untagged = untagged_network(network_state)
+    untagged = untagged_network(network_state, wireless_state)
     if network_lines:
         lines.extend(network_lines)
         lines.append("commit network")
