@@ -22,6 +22,7 @@ from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
+from ..adapters.outbound.openwrt.soft_roaming import OpenWrtSoftRoaming
 from ..adapters.outbound.openwrt.lldp import OpenWrtLldpAdapter
 from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
@@ -145,6 +146,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Put saved blocks back now and after every wifi reload, even while
         # the controller is away: hostapd forgets them and they time out.
         client_blocklist.start()
+    soft_roaming = OpenWrtSoftRoaming(settings.roaming_state_file or config.ROAMING_STATE_FILE)
+    if capabilities.supports_non_stick:
+        # Runs while the controller is away too, like an EAP.
+        soft_roaming.start()
     settings = resolve_model(settings, capabilities)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
@@ -197,6 +202,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtNetworkCheck(notifications.put),
                 OpenWrtSnmpAdapter(),
                 OpenWrtUsteerAdapter(capabilities=capabilities),
+                soft_roaming,
                 lldp,
                 OpenWrtTimeZoneAdapter(),
                 ip_settings,

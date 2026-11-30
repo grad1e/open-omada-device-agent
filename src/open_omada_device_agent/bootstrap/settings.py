@@ -24,6 +24,7 @@ class AgentSettings(RuntimeAgentSettings):
             state_file=Path(config.STATE_FILE).expanduser(),
             wireless_state_file=Path(config.WIRELESS_STATE_FILE).expanduser(),
             client_block_state_file=Path(config.CLIENT_BLOCK_STATE_FILE).expanduser(),
+            roaming_state_file=Path(config.ROAMING_STATE_FILE).expanduser(),
             tls_ca_file=Path(config.TLS_CA_FILE).expanduser() if config.TLS_CA_FILE else None,
             mac=config.MAC,
             device_name=config.DEVICE_NAME,

@@ -80,6 +80,12 @@ def ap_components_v2(
         # still sends it and the UCI adapter applies it (Observed: lab,
         # Controller 6.3.0.111, version 1.0 clears it).
         components["scheduler"] = "1.0"
+    if capabilities.supports_non_stick:
+        # Controller 6.3.0.112 sends SET key ``roaming`` only to an AP that
+        # lists ``roaming`` (Observed: lab). The agent applies Non-Stick from
+        # it with 802.11v requests of its own; 1.3 is the EAP683 UR
+        # template's version.
+        components["roaming"] = "1.3"
     if capabilities.supports_band_steering:
         # Controller 6.3.0.112 sends SET key ``bandSteering`` only to an AP
         # that lists ``bandSteer``; devMisc.supportRoaming is not needed

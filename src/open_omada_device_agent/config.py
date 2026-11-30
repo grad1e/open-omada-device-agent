@@ -283,6 +283,10 @@ WIRELESS_STATE_FILE = os.getenv(
 CLIENT_BLOCK_STATE_FILE = os.getenv(
     "OMADA_CLIENT_BLOCK_STATE_FILE", f".omada-client-blocks-{_state_mac}.json"
 )
+# Site Non-Stick Roaming, kept across agent restarts.
+ROAMING_STATE_FILE = os.getenv(
+    "OMADA_ROAMING_STATE_FILE", f".omada-roaming-{_state_mac}.json"
+)
 
 
 def validate_runtime_config() -> None:

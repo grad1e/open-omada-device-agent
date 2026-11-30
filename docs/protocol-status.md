@@ -37,7 +37,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
 | Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
-| SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Band Steering through `usteer` (Non-Stick only with Force Disassociation) | [WLAN/radio config](#wlanradio-config) |
+| SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
@@ -248,7 +248,7 @@ Status: 🟡
 #### Load Balance
 
 - SSID Load Balance (`loadBalance` 0/1, Observed) writes `ieee80211k=1` (neighbour and beacon reports), plus `bss_transition=1` (802.11v) only when hostapd has WNM: `wpad-basic` refuses `bss_transition` and the radio stays down (Observed: lab, wpad-basic-mbedtls 2025.08.26; Validated: 802.11k only, radios up).
-- Load Balance itself moves no clients. When usteer runs for the site roaming settings, it may steer clients on these SSIDs too (see [Site roaming settings](#site-roaming-settings-wireless-features)). Unknown: how a real EAP picks which clients to move.
+- Load Balance itself moves no clients. When usteer runs for site Band Steering, it may steer clients on these SSIDs too (see [Site roaming settings](#site-roaming-settings-wireless-features)). Unknown: how a real EAP picks which clients to move.
 
 #### Channel, width and mode
 
@@ -573,27 +573,38 @@ Status: 🟡
 
 ### Site roaming settings (Wireless Features)
 
-Applied through `usteer` when it is installed (`OMADA_CAP_ROAMING`, on by default when `usteerd` is present).
+Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v (full `wpad`). Band Steering is applied through `usteer` and also needs 802.11v. `OMADA_CAP_ROAMING` is on by default when either can work.
 
 - The gate is the component list, not `devMisc.supportRoaming`.
   - Observed: lab, 6.3.0.112. With neither component, no save sent a roaming key. With `supportRoaming` 1 alone, still nothing.
   - Observed: with component `roaming` the controller sends SET key `roaming`. With `bandSteer` it sends `bandSteering`. `supportRoaming` can stay 0.
-  - The agent advertises `roaming` 1.3 and `bandSteer` 1.1, the EAP683 UR template's versions. `bandSteer` is advertised only when hostapd has 802.11v (full `wpad`) and the AP has both a 2.4 GHz and a 5 GHz radio.
+  - The agent advertises `roaming` 1.3 and `bandSteer` 1.1, the EAP683 UR template's versions. `roaming` is advertised when hostapd has 802.11v (full `wpad`). `bandSteer` also needs `usteer` and both a 2.4 GHz and a 5 GHz radio.
+  - An AP that already advertised `roaming` before the agent applied Non-Stick itself gets no full sync from the update, so the setting arrives at the next save of Wireless Features.
 - `roaming` body (Observed): `fastRoaming`, `dualBand`, `forceDisassoc`, `nonPingpangRoaming`, `aiRoaming`, `nonStickRoaming` (0 or 1). With Ping-Pong on it also carries `pingpangParameter` (15 thresholds, for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes").
   - These wire names differ from the field names in the controller's message classes.
 - `bandSteering` body with `bandSteer` 1.1 (Observed): `{"mode": 0}` Disable, `1` Prefer 5 GHz / 6 GHz, `2` Balance.
   - With 1.0 the body is `enable` plus `connectionThreshold` 30, `differenceThreshold` 4 and `maxFailures` 5, and Prefer and Balance send the same body. The agent reads it as on or off.
 - A full sync (adoption, or `configVersion` 0) carries both keys. A reconnect that reports the saved `configVersion` gets nothing. When the component list changed since the last session, the agent reports `configVersion` 0 once to get them (Observed). It saves the new list only after a full SET is applied, so a failed sync is asked for again.
-- How each setting is applied (usteer 2025.10.04, read from its source; behaviour with real clients is Inferred, the lab has none):
-  - Non-Stick Roaming alone is logged, not applied. On an EAP it seems to send an 802.11v roam suggestion below a built-in level and let the client choose (Inferred: TP-Link community posts, which put the level near -70 dBm on 2.4 GHz and -74 dBm on 5 GHz). usteer's `roam_trigger_snr` suggests only other usteer APs and kicks 10 s later, so beside real EAPs it would do nothing. A soft suggestion sent by the agent itself is planned.
-  - Non-Stick Roaming with Force Disassociation (`forceDisassoc` 1) sets `min_snr` -75 dBm. usteer deauths a client that stays below it for 5 s and refuses new associations below it, so a client weaker than -75 dBm cannot connect at all. The controller sends no level, so -75 dBm is the agent's choice. It works with `wpad-basic`.
+- Non-Stick Roaming (the agent's own code; client reaction is Inferred from one phone test):
+  - On an EAP it seems to send an 802.11v roam suggestion below a built-in level and let the client choose (Inferred: TP-Link community posts, which put the level near -70 dBm on 2.4 GHz and -74 dBm on 5 GHz).
+  - Every 5 s the agent reads each hostapd interface's clients (`ubus call hostapd.<iface> get_clients`). A client whose `signal` stays below -72 dBm for three reads in a row (about 10 s) gets `bss_transition_request` with `disassociation_imminent` false and no candidate list. A client gets a minute after joining first, and at most one request a minute.
+  - Only clients that are authorized, not WDS, and announce BSS Transition (extended capability bit 19) are asked.
+  - Before each read the agent calls `bss_mgmt_enable` with `bss_transition` true on each interface, as usteer does, so the beacons announce BSS Transition. OpenWrt sets `bss_transition` only on SSIDs with Load Balance, and a client may ignore a request from an AP that does not announce it (Inferred). The call drops no clients and does nothing when it is already on. It stays on until hostapd restarts, also after Non-Stick is turned off.
+  - With no candidate list the client scans and picks any AP of the SSID, a real EAP too. Observed: lab, a phone at -63 dBm answered a bare request with status 7 ("no suitable candidate") and stayed connected.
+  - `disassociation_timer` stays 0, because hostapd disconnects the client itself when a non-zero timer runs out (hostapd `wnm_send_bss_tm_req`). Only Force Disassociation (`forceDisassoc` 1) sets it, to 100 beacon intervals (about 10 s). A client disconnected this way gets only soft requests for the next 5 minutes. Inferred: the Force path has not been run on hardware.
+  - The level and timings are the agent's choice. The controller sends none.
+  - The setting is kept in `.omada-roaming-<mac>.json` and works while the controller is away.
+  - Validated: lab, OpenWrt 25.12, `wpad-mbedtls`. The agent's poller, run with a test level of -50 dBm, sent one request to a phone at -53 dBm after its first minute and none in the next 20 s. The phone answered status 7 and stayed. hostapd's `bss_transition_request_tx` and `bss_transition_response_rx` counters went up by one. The SSID had Load Balance on (so `bss_transition=1`) and usteer was running for Band Steering. A phone's reaction without them is not tested.
+  - Validated: lab, 6.3.0.112. Turning Non-Stick on in Site Settings sent SET key `roaming` with `nonStickRoaming` 1. The agent logged "Non-Stick Roaming on", saved the state file and answered `error=0`. After an agent restart the poller ran again without a new SET (seen with `ubus monitor`). Turning it off stopped the polling. No controller `ERROR` lines.
   - Observed: controller 6.3.0.112 web code. The site settings page keeps `forceDisassociationEnable` (default off) in its data model but shows no control for it, so from the UI `forceDisassoc` is always 0.
+- Band Steering (usteer 2025.10.04, read from its source):
   - Band Steering Prefer sets `band_steering_interval` 120000. Every 2 minutes usteer asks 2.4 GHz clients with a good signal to move to a 5 GHz radio of the same AP with an 802.11v BSS Transition request. It never kicks. It needs full `wpad`, both bands and clients that support 802.11v.
   - Balance is applied like Prefer. usteer only balances by client count by refusing associations, with no way back for the client.
-  - Ping-Pong Suppression and AI Roaming are sent but not applied. usteer has nothing that matches them. They are logged.
-  - Fast Roaming is still applied per SSID (802.11r). The site checkbox changes nothing on the AP.
-- When nothing is on, usteer is stopped and its `enabled` option is 0. A running usteer changes the AP even with every policy off: it adds 802.11k/v to the beacons, delays probes and associations up to 100 ms, and replaces hostapd's neighbour list.
-  - Right after usteer is installed, the agent stops it until the controller turns something on (Validated: lab).
+  - usteer is not used for Non-Stick. Its `roam_trigger_snr` suggests only other usteer APs, and its `min_snr` kicks clients and refuses weak ones. An earlier version set `min_snr` -75 dBm for Non-Stick with Force Disassociation. The agent removes it at start.
+- Ping-Pong Suppression and AI Roaming are sent but not applied. Nothing on OpenWrt matches them. They are logged.
+- Fast Roaming is still applied per SSID (802.11r). The site checkbox changes nothing on the AP.
+- When Band Steering is off, usteer is stopped and its `enabled` option is 0. A running usteer changes the AP even with every policy off: it adds 802.11k/v to the beacons, delays probes and associations up to 100 ms, and replaces hostapd's neighbour list.
+  - Right after usteer is installed, the agent stops it until the controller turns Band Steering on (Validated: lab).
 - Validated: lab, 6.3.0.112, OpenWrt 25.12, `wpad-mbedtls` and `usteer` 2025.10.04. Each save reached the AP and `ubus call usteer get_config` showed the new values. Everything off stopped `usteerd`. No controller `ERROR` lines.
 - Unknown: how clients react, and whether a real EAP uses the ping-pong thresholds or reports roaming data (`roamingInform` 2.0 in the template; not advertised).
 
@@ -741,7 +752,7 @@ What would unblock it:
 
 Why it is parked:
 
-- Load Balance only advertises 802.11k/v. usteer now backs the site roaming settings (see [Site roaming settings](#site-roaming-settings-wireless-features)), but the per-SSID Load Balance is not mapped to it.
+- Load Balance only advertises 802.11k/v. usteer now backs site Band Steering (see [Site roaming settings](#site-roaming-settings-wireless-features)), but the per-SSID Load Balance is not mapped to it.
 - usteer only knows APs that run it, so a real EAP is not in its lists.
 - Whether it is needed at all is Unknown until the home roaming test.
 
