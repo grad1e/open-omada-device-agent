@@ -24,6 +24,14 @@ CommandSucceeds = Callable[[tuple[str, ...]], bool]
 # OpenWrt's ucode script that writes hostapd's per-SSID config.
 OPENWRT_AP_UC = "/usr/share/ucode/wifi/ap.uc"
 
+# A dry run (``nft -c``) of the kind of table client rate limits load.
+BRIDGE_LIMIT_PROBE = (
+    "printf 'table bridge openomada_probe {\\n chain c {\\n"
+    "  type filter hook prerouting priority -299; policy accept;\\n"
+    "  ether saddr 02:00:00:00:00:01 limit rate over 1000 bytes/second drop\\n"
+    " }\\n}\\n' | nft -c -f -"
+)
+
 
 def detect_platform_capabilities(
     *,
@@ -73,6 +81,9 @@ def detect_platform_capabilities(
     hostapd_11k = wlan_possible and has_hostapd
     hostapd_path = which("hostapd") if hostapd_11k else None
     hostapd_11v = bool(hostapd_path) and succeeds(("grep", "-q", "wnm_sleep_mode", str(hostapd_path)))
+    # Client rate limits load an nftables bridge table matched by MAC only.
+    # ``nft -c`` checks it against the kernel without loading it.
+    bridge_rate_limits = openwrt and has_nft and succeeds(("sh", "-c", BRIDGE_LIMIT_PROBE))
     iw_output = _iw_list_output(
         openwrt=openwrt,
         command_exists=which,
@@ -131,7 +142,7 @@ def detect_platform_capabilities(
             "OMADA_CAP_CLIENT_OPERATIONS",
             openwrt and has_ubus,
         ),
-        supports_client_rate_limits=_feature(values, "OMADA_CAP_CLIENT_RATE_LIMITS", False),
+        supports_client_rate_limits=_feature(values, "OMADA_CAP_CLIENT_RATE_LIMITS", bridge_rate_limits),
         # ``iw dev <ap> scan ap-force`` works when iw reports the radios.
         supports_rogue_ap_scan=_feature(
             values,

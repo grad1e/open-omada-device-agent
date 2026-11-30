@@ -159,7 +159,29 @@ def test_led_capability_is_enabled_by_configured_trigger_path():
     assert caps.supports_led_control is True
 
 
-def test_client_rate_limit_capability_remains_opt_in():
+def test_client_rate_limits_follow_the_bridge_nft_probe():
+    which = lambda name: f"/usr/sbin/{name}" if name in {"uci", "ubus", "nft"} else None  # noqa: E731
+
+    def caps(probe_ok, env=None):
+        return detect_platform_capabilities(
+            env={"OMADA_PLATFORM": "openwrt", **(env or {})},
+            command_exists=which,
+            command_succeeds=lambda args: probe_ok if args[0] == "sh" else False,
+        )
+
+    assert caps(True).supports_client_rate_limits
+    # nft is on every OpenWrt (fw4); the kernel must also take the table.
+    assert not caps(False).supports_client_rate_limits
+    assert not caps(True, {"OMADA_CAP_CLIENT_RATE_LIMITS": "false"}).supports_client_rate_limits
+    no_nft = detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt"},
+        command_exists=lambda name: f"/usr/sbin/{name}" if name in {"uci", "ubus"} else None,
+        command_succeeds=lambda args: True,
+    )
+    assert not no_nft.supports_client_rate_limits
+
+
+def test_client_rate_limit_capability_can_be_forced_on():
     caps = detect_platform_capabilities(
         env={
             "OMADA_PLATFORM": "openwrt",
