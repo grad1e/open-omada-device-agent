@@ -12,6 +12,8 @@ All notable changes to this project are documented in this file.
   next config sync. Set the address in the controller, or reserve one for
   the AP on your DHCP server. Set `OMADA_CAP_IP_SETTINGS=false` to keep the
   address set on OpenWrt. A wrong address still rolls back after 3 minutes.
+  The first start after this update asks the controller for a full config
+  sync, so the IP setting it already holds reaches the AP without a new Save.
 
 ### Added
 

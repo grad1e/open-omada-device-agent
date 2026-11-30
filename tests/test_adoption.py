@@ -705,3 +705,27 @@ def test_saved_components_change_only_after_a_full_sync_is_applied():
     assert components_after_set(start, new, applied=True, body=None) == old
     # An applied full sync saves the new list.
     assert components_after_set(start, new, applied=True, body={"configVersion": 12}) == new
+
+
+def test_turning_on_ip_settings_asks_for_full_sync():
+    from open_omada_device_agent.adoption import negotiation_version, session_fingerprint
+
+    class _Profile:
+        def __init__(self, report):
+            self._report = report
+
+        def components_v2(self):
+            return {"ssid": "2.0"}
+
+        def lan_setting(self):
+            return self._report
+
+    off = session_fingerprint(_Profile(None))
+    on = session_fingerprint(_Profile({"connType": 1}))
+    static = session_fingerprint(_Profile({"connType": 0, "ipAddr": "192.0.2.2"}))
+
+    assert off == ("ssid=2.0",)
+    assert on == static == ("ssid=2.0", "local:lanSetting")
+    assert negotiation_version(
+        managed_reconnect=True, known_config_version=11, known_components=off, components=on
+    ) == 0

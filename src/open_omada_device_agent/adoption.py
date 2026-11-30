@@ -60,6 +60,20 @@ def component_fingerprint(components: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(sorted(f"{name}={version}" for name, version in components.items()))
 
 
+def session_fingerprint(profile: object) -> tuple[str, ...]:
+    """Components plus the settings the agent applies outside components.
+
+    IP Settings (``lanSetting``) has no component. When the agent starts
+    applying it (``OMADA_CAP_IP_SETTINGS`` turned on), the controller must
+    send it again, so it counts as a change like a new component.
+    """
+    components = component_fingerprint(profile.components_v2())  # type: ignore[attr-defined]
+    lan_setting = getattr(profile, "lan_setting", None)
+    if callable(lan_setting) and lan_setting() is not None:
+        components = (*components, "local:lanSetting")
+    return components
+
+
 def negotiation_version(
     *,
     managed_reconnect: bool,
@@ -275,7 +289,7 @@ def run_v2_adoption(
         log.info("VERIFY_RESULT_ACK accepted; starting AP capability negotiation")
 
         seq += 1
-        components = component_fingerprint(services.device_profile.components_v2())
+        components = session_fingerprint(services.device_profile)
         negotiation_config_version = negotiation_version(
             managed_reconnect=managed_reconnect,
             known_config_version=known_config_version,
