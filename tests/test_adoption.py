@@ -672,3 +672,36 @@ def test_reconnect_asks_for_full_sync_when_components_changed():
     assert version((), after) == 0
     assert version(before, before, reconnect=False) == 0
     assert version(before, before, saved=None) == 0
+
+
+def test_saved_components_change_only_after_a_full_sync_is_applied():
+    from open_omada_device_agent.adoption import (
+        components_after_set,
+        components_to_save_at_start,
+    )
+
+    old = ("ssid=2.0",)
+    new = ("roaming=1.3", "ssid=2.0")
+
+    # A reconnect that asked for a full sync keeps the old list for now.
+    start = components_to_save_at_start(
+        managed_reconnect=True, negotiation_config_version=0,
+        known_components=old, components=new,
+    )
+    assert start == old
+    # No sync asked (same list), or a first adoption: the current list.
+    assert components_to_save_at_start(
+        managed_reconnect=True, negotiation_config_version=11,
+        known_components=new, components=new,
+    ) == new
+    assert components_to_save_at_start(
+        managed_reconnect=False, negotiation_config_version=0,
+        known_components=(), components=new,
+    ) == new
+
+    # An incremental SET or a failed full SET leaves it unchanged.
+    assert components_after_set(start, new, applied=True, body={"configVersionInc": 1}) == old
+    assert components_after_set(start, new, applied=False, body={"configVersion": 12}) == old
+    assert components_after_set(start, new, applied=True, body=None) == old
+    # An applied full sync saves the new list.
+    assert components_after_set(start, new, applied=True, body={"configVersion": 12}) == new
