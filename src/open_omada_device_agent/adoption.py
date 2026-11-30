@@ -80,6 +80,40 @@ def negotiation_version(
     return int(known_config_version)
 
 
+def components_to_save_at_start(
+    *,
+    managed_reconnect: bool,
+    negotiation_config_version: int,
+    known_components: tuple[str, ...],
+    components: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Component list for the state file before any SET is applied.
+
+    When a reconnect asked for a full sync, keep the old list: if the sync
+    fails or the session drops, the next reconnect asks for it again.
+    """
+    if managed_reconnect and negotiation_config_version == 0:
+        return tuple(known_components)
+    return components
+
+
+def components_after_set(
+    saved: tuple[str, ...],
+    components: tuple[str, ...],
+    *,
+    applied: bool,
+    body: object,
+) -> tuple[str, ...]:
+    """Component list for the state file after a SET.
+
+    Only an applied SET whose body carries ``configVersion`` (a full sync)
+    makes the new list the saved one.
+    """
+    if applied and isinstance(body, dict) and body.get("configVersion") is not None:
+        return components
+    return saved
+
+
 def run_v2_adoption(
     *,
     controller_host: str,
@@ -248,13 +282,11 @@ def run_v2_adoption(
             known_components=known_components,
             components=components,
         )
-        # Until a full SET is applied, keep the old list in the state file:
-        # if the sync fails or the session drops, the next reconnect asks
-        # for it again.
-        saved_components = (
-            tuple(known_components)
-            if managed_reconnect and negotiation_config_version == 0
-            else components
+        saved_components = components_to_save_at_start(
+            managed_reconnect=managed_reconnect,
+            negotiation_config_version=negotiation_config_version,
+            known_components=tuple(known_components),
+            components=components,
         )
         negotiation_body = _device_negotiation_body(
             controller_id, profile=services.device_profile, config_version=negotiation_config_version
@@ -457,9 +489,9 @@ def run_v2_adoption(
                     continue
                 config_version = applied_config_version
                 sequence_id = applied_sequence_id
-                body = message.get("body")
-                if isinstance(body, dict) and body.get("configVersion") is not None:
-                    saved_components = components
+                saved_components = components_after_set(
+                    saved_components, components, applied=True, body=message.get("body")
+                )
                 services.state_repository.save(ManagedState(
                     version=1,
                     mac=services.settings.mac,
