@@ -68,9 +68,14 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
    config key to what the agent reports unless the agent actually applies it.
 4. **Label evidence** in docs and PRs: Observed, Validated, Inferred or Unknown
    (see CONTRIBUTING.md).
-5. **Risky changes are opt-in.** Anything that can cut the AP off its network
-   (IP, VLAN, firewall, portal on the uplink) needs a guard, a rollback or an
-   explicit `OMADA_CAP_*` switch that defaults to off.
+5. **Once adopted, the controller is in charge.** The AP should act like an
+   EAP, not like OpenWrt. A setting a real EAP applies is applied by default,
+   even one that can cut the AP off its network (IP, VLAN). Add a rollback
+   where it is cheap, and an `OMADA_CAP_*` switch to turn it off. If a wrong
+   setting cuts the AP off, the user resets it, as with an EAP. Two
+   exceptions stay off or refused: changes no EAP makes (a portal on the
+   uplink bridge), and controller defaults that would lock users out of
+   OpenWrt itself (SSH).
 6. **Write docs in plain, simple English.** This covers README, `docs/`,
    CHANGELOG, PR descriptions and code comments. Use short sentences and
    common words, and say what to do first. No filler intros or summaries,
