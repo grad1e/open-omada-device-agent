@@ -57,3 +57,26 @@ def test_json_repository_implements_lifecycle_persistence_port(tmp_path):
     assert repository.load() == saved
     assert repository.clear() is True
     assert repository.load() is None
+
+
+def test_advertised_components_survive_a_restart(tmp_path):
+    repository = JsonSessionStateRepository(
+        tmp_path / "managed.json",
+        device_mac=config.MAC,
+        controller_host=config.CONTROLLER_HOST,
+    )
+    saved = repository.save(ManagedState(
+        version=1,
+        mac=normalize_mac(config.MAC),
+        controller_host=config.CONTROLLER_HOST,
+        controller_id="controller",
+        manage_port=29814,
+        config_version=11,
+        components=("roaming=1.3", "ssid=2.0"),
+    ))
+
+    assert repository.load() == saved
+    raw = json.loads((tmp_path / "managed.json").read_text())
+    del raw["components"]
+    (tmp_path / "managed.json").write_text(json.dumps(raw))
+    assert repository.load().components == ()

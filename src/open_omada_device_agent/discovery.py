@@ -144,6 +144,7 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
                 dump_json=dump_tx,
                 managed_reconnect=True,
                 known_config_version=state.config_version,
+                known_components=state.components,
             )
             if result.reached_system_verify:
                 pre_sync_failures = 0
@@ -440,6 +441,7 @@ def _run_cycle(
                             dump_json=dump_tx,
                             managed_reconnect=True,
                             known_config_version=saved_state.config_version,
+                            known_components=saved_state.components,
                         )
                         if result.reached_system_verify:
                             _run_saved_managed_session(dump_tx=dump_tx, services=services)

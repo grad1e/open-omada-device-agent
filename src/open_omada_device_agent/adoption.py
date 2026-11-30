@@ -6,6 +6,7 @@ import logging
 import socket
 import time
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .adapters.inbound.ecsp.crypto import calculate_md5_mode_auth
@@ -55,6 +56,30 @@ class AdoptionResult:
     username: str = ""
 
 
+def component_fingerprint(components: Mapping[str, str]) -> tuple[str, ...]:
+    return tuple(sorted(f"{name}={version}" for name, version in components.items()))
+
+
+def negotiation_version(
+    *,
+    managed_reconnect: bool,
+    known_config_version: int | None,
+    known_components: tuple[str, ...],
+    components: tuple[str, ...],
+) -> int:
+    """configVersion to report in DEVICE_NEGOTIATION; 0 asks for a full sync."""
+    if not managed_reconnect or not known_config_version:
+        return 0
+    if components != tuple(known_components):
+        # A reconnect with the saved configVersion gets no config back. After
+        # the component list changes (usteer installed, for example), the
+        # controller must resend keys it held back before, so report 0: that
+        # brings a full sync (Observed: lab, 6.3.0.112).
+        log.info("ECSP components changed since the last session; asking for a full config sync")
+        return 0
+    return int(known_config_version)
+
+
 def run_v2_adoption(
     *,
     controller_host: str,
@@ -63,6 +88,7 @@ def run_v2_adoption(
     dump_json: bool = False,
     managed_reconnect: bool = False,
     known_config_version: int | None = None,
+    known_components: tuple[str, ...] = (),
     services: ManagedSessionServices,
 ) -> AdoptionResult:
     if not controller_id:
@@ -215,10 +241,12 @@ def run_v2_adoption(
         log.info("VERIFY_RESULT_ACK accepted; starting AP capability negotiation")
 
         seq += 1
-        negotiation_config_version = (
-            int(known_config_version)
-            if managed_reconnect and known_config_version is not None
-            else 0
+        components = component_fingerprint(services.device_profile.components_v2())
+        negotiation_config_version = negotiation_version(
+            managed_reconnect=managed_reconnect,
+            known_config_version=known_config_version,
+            known_components=known_components,
+            components=components,
         )
         negotiation_body = _device_negotiation_body(
             controller_id, profile=services.device_profile, config_version=negotiation_config_version
@@ -310,6 +338,7 @@ def run_v2_adoption(
             config_version=config_version,
             sequence_id=sequence_id,
             updated_at=int(time.time()),
+            components=components,
         ))
         log.info(
             "Managed reconnect state saved to %s (controller=%s:%d, mac=%s); no password is persisted",
@@ -431,6 +460,7 @@ def run_v2_adoption(
                     config_version=applied_config_version,
                     sequence_id=applied_sequence_id,
                     updated_at=int(time.time()),
+                    components=components,
                 ))
                 log.info(
                     "Applied controller config envelope: configVersion=%d sequenceId=%d; managed state updated",

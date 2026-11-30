@@ -652,3 +652,23 @@ def test_set_without_sequence_id_sends_nothing_and_does_not_raise():
 
     assert errcode == 1
     assert sock.sent == b""
+
+
+def test_reconnect_asks_for_full_sync_when_components_changed():
+    from open_omada_device_agent.adoption import component_fingerprint, negotiation_version
+
+    before = component_fingerprint({"ssid": "2.0", "wlanBasic": "2.0"})
+    after = component_fingerprint({"ssid": "2.0", "wlanBasic": "2.0", "roaming": "1.3"})
+
+    def version(known, now, *, reconnect=True, saved=11):
+        return negotiation_version(
+            managed_reconnect=reconnect, known_config_version=saved,
+            known_components=known, components=now,
+        )
+
+    assert version(before, before) == 11
+    assert version(before, after) == 0
+    # A state file from before components were saved: one full sync.
+    assert version((), after) == 0
+    assert version(before, before, reconnect=False) == 0
+    assert version(before, before, saved=None) == 0

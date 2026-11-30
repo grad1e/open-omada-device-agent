@@ -59,6 +59,7 @@ def load_state(
                 else None
             ),
             updated_at=int(raw.get("updated_at") or 0),
+            components=tuple(str(item) for item in raw.get("components") or ()),
         )
     except (KeyError, TypeError, ValueError) as exc:
         log.warning("Ignoring invalid managed-state file %s: %s", state_path, exc)
