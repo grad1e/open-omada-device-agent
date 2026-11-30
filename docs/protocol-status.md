@@ -578,15 +578,15 @@ Applied through `usteer` when it is installed (`OMADA_CAP_ROAMING`, on by defaul
 - The gate is the component list, not `devMisc.supportRoaming`.
   - Observed: lab, 6.3.0.112. With neither component, no save sent a roaming key. With `supportRoaming` 1 alone, still nothing.
   - Observed: with component `roaming` the controller sends SET key `roaming`. With `bandSteer` it sends `bandSteering`. `supportRoaming` can stay 0.
-  - The agent advertises `roaming` 1.3 and `bandSteer` 1.1, the EAP683 UR template's versions. `bandSteer` is advertised only when hostapd has 802.11v (full `wpad`).
+  - The agent advertises `roaming` 1.3 and `bandSteer` 1.1, the EAP683 UR template's versions. `bandSteer` is advertised only when hostapd has 802.11v (full `wpad`) and the AP has both a 2.4 GHz and a 5 GHz radio.
 - `roaming` body (Observed): `fastRoaming`, `dualBand`, `forceDisassoc`, `nonPingpangRoaming`, `aiRoaming`, `nonStickRoaming` (0 or 1). With Ping-Pong on it also carries `pingpangParameter` (15 thresholds, for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes").
   - These wire names differ from the field names in the controller's message classes.
 - `bandSteering` body with `bandSteer` 1.1 (Observed): `{"mode": 0}` Disable, `1` Prefer 5 GHz / 6 GHz, `2` Balance.
   - With 1.0 the body is `enable` plus `connectionThreshold` 30, `differenceThreshold` 4 and `maxFailures` 5, and Prefer and Balance send the same body. The agent reads it as on or off.
-- A full sync (adoption, or `configVersion` 0) carries both keys. A reconnect that reports the saved `configVersion` gets nothing. When the component list changed since the last session, the agent reports `configVersion` 0 once to get them (Observed).
+- A full sync (adoption, or `configVersion` 0) carries both keys. A reconnect that reports the saved `configVersion` gets nothing. When the component list changed since the last session, the agent reports `configVersion` 0 once to get them (Observed). It saves the new list only after a full SET is applied, so a failed sync is asked for again.
 - How each setting is applied (usteer 2025.10.04, read from its source; behaviour with real clients is Inferred, the lab has none):
-  - Non-Stick Roaming sets `min_snr` -75 dBm. usteer deauths a client that stays below it for 5 s and refuses new associations below it. The controller sends no level, so -75 dBm is the agent's choice. It works with `wpad-basic`.
-  - Band Steering Prefer sets `band_steering_interval` 120000. Every 2 minutes usteer asks 2.4 GHz clients with a good signal to move to 5 GHz with an 802.11v BSS Transition request. It never kicks. It needs full `wpad` and clients that support 802.11v.
+  - Non-Stick Roaming sets `min_snr` -75 dBm. usteer deauths a client that stays below it for 5 s and refuses new associations below it, so a client weaker than -75 dBm cannot connect at all. The controller sends no level, so -75 dBm is the agent's choice. It works with `wpad-basic`.
+  - Band Steering Prefer sets `band_steering_interval` 120000. Every 2 minutes usteer asks 2.4 GHz clients with a good signal to move to a 5 GHz radio of the same AP with an 802.11v BSS Transition request. It never kicks. It needs full `wpad`, both bands and clients that support 802.11v.
   - Balance is applied like Prefer. usteer only balances by client count by refusing associations, with no way back for the client.
   - Ping-Pong Suppression and AI Roaming are sent but not applied. usteer has nothing that matches them. They are logged.
   - Fast Roaming is still applied per SSID (802.11r). The site checkbox changes nothing on the AP.

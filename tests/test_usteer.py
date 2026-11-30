@@ -6,6 +6,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.usteer import (
     parse_usteer_show,
 )
 from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
 
 # The usteer package's /etc/config/usteer (2025.10.04), trimmed.
 PACKAGE_SHOW = """\
@@ -59,7 +60,8 @@ class _Usteer:
 
 
 def _caps(**overrides):
-    values = {"platform": "openwrt", "supports_roaming": True, "supports_80211v": True}
+    values = {"platform": "openwrt", "supports_roaming": True, "supports_80211v": True,
+              "radio_bands": (RadioBand.TWO_G, RadioBand.FIVE_G)}
     values.update(overrides)
     return PlatformCapabilities(**values)
 
@@ -198,3 +200,12 @@ def test_tick_does_nothing_without_roaming_support():
 
     assert runner.calls == []
 
+
+
+def test_band_steering_on_a_single_band_ap_is_not_applied():
+    runner = _Usteer(running=False)
+
+    _apply(runner, {"bandSteering": {"mode": 1}}, _caps(radio_bands=(RadioBand.TWO_G,)))
+
+    assert runner.options["band_steering_interval"] == "0"
+    assert runner.options["enabled"] == "0"

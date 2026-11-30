@@ -395,3 +395,25 @@ def test_full_sync_without_client_keys_still_reaches_command_ports():
     )
 
     assert len(commands.calls) == 1
+
+
+def test_tick_reaches_platform_and_command_ports():
+    ticks = []
+
+    class TickingPort(RecordingPort):
+        def __init__(self, name):
+            super().__init__()
+            self.name = name
+
+        def tick(self):
+            ticks.append(self.name)
+
+    use_case = ApplyDeviceConfiguration(
+        capability_detector=lambda: "host capabilities",
+        platform_ports=(TickingPort("platform"),),
+        command_ports=(RecordingPort(), TickingPort("command")),
+    )
+
+    use_case.tick()
+
+    assert ticks == ["platform", "command"]
