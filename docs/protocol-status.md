@@ -45,7 +45,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Management VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter | [Management VLAN config](#management-vlan-config) |
 | Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs and names come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges | [Client telemetry](#client-telemetry) |
 | OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
-| Client operations and rate limits | 🟡 Optional `ubus`/nftables adapters | [Client operations](#client-operations) |
+| Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
 | LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
 | FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
 | Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest logout is not | [Captive portal](#captive-portal) |
@@ -333,7 +333,13 @@ Status: 🟡
 
 #### Rate limits
 
-- Rate-limits through nftables bridge policy.
+- Clients → a client → Config → Rate Limit sends `clientRateConfig` once the agent reports the `clientRateLimit` component (1.0).
+- A change sends `action` 0 with only that client. A full config sync sends `action` 1 with every limited client. `down` and `up` 0 mean no limit (Observed: lab, 6.3.0.112, two clients, profiles in Kbps and Mbps).
+- `down` and `up` are in Kbps (Validated: lab, a phone limited to 2048 down and 1024 up measured 2 and 1 Mbps).
+- The agent keeps every client's limit, merges each change into it and saves the list in `.omada-client-rates-<mac>.json`. A reconnect sends no limits and a reboot empties the kernel table, so the list is loaded again at start (Validated: lab, two clients kept their limits after one changed, and after the table was deleted and the agent restarted).
+- Limits are an nftables `bridge` table matched by MAC only: upload in prerouting, download in postrouting, so clients on a routed guest bridge are limited too. Excess traffic is dropped, not queued.
+- The earlier rules matched `iifname` and never loaded on OpenWrt: the bridge family needs kmod-nft-bridge for interface matches, and OpenWrt does not install it (Observed: OpenWrt 25.12).
+- On by default when `nft -c` accepts such a table. `OMADA_CAP_CLIENT_RATE_LIMITS=false` turns it off.
 
 #### Portal Unauthorize
 

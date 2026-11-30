@@ -4,7 +4,21 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Client rate limits from the controller (Clients → Config → Rate Limit)
+  now work. The old rules never loaded on OpenWrt, so the SET failed. The
+  agent also kept only the last client: the controller sends only the
+  client that changed, so setting a second client dropped the first one's
+  limit. The agent now keeps every client's limit, saves them, and loads
+  them again after a restart or reboot. Clients on a routed guest network
+  are limited too. `OMADA_CLIENT_RATE_LIMIT_INTERFACE` is no longer used.
+
 ### Changed
+
+- Client rate limits are on by default when the kernel accepts an nftables
+  bridge table (stock OpenWrt 25.12 does). Set
+  `OMADA_CAP_CLIENT_RATE_LIMITS=false` to turn them off.
 
 - Device Config → IP Settings is now applied by default, as on an EAP.
   After adoption the controller sets the AP's LAN address. Its default is

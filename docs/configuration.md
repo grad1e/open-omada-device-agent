@@ -152,7 +152,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_OPTION82` | `false` | No effect yet. DHCP Option 82 is not implemented and is always refused |
 | `OMADA_CAP_LED` | path-based | Enable sysfs LED brightness/trigger writes |
 | `OMADA_CAP_CLIENT_OPERATIONS` | auto on OpenWrt with `ubus` | Enable supported client control commands |
-| `OMADA_CAP_CLIENT_RATE_LIMITS` | `false` | Enable nftables client rate-limit enforcement |
+| `OMADA_CAP_CLIENT_RATE_LIMITS` | on when `nft -c` accepts the table | Per-client rate limits from the controller, in an nftables bridge table |
 | `OMADA_CAP_IP_SETTINGS` | on with `uci` | Apply Device Config → IP Settings to the LAN interface, with a 3-minute rollback if the controller is unreachable afterwards. In DHCP mode the fallback address is used after 30 s without a lease |
 | `OMADA_CAP_SNMP` | `true` on OpenWrt when `snmpd` is installed | Apply Services → SNMP to `/etc/config/snmpd` |
 | `OMADA_CAP_ROAMING` | `true` on OpenWrt with full `wpad` (802.11v) or `usteer` | Apply site Non-Stick Roaming (needs 802.11v) and Band Steering (needs `usteer`, 802.11v and both bands). `false` leaves usteer alone |
@@ -198,7 +198,6 @@ starting cleanly.
 | `OMADA_MANAGEMENT_VLAN_DEVICE` | empty | Base OpenWrt device, for example `br-lan` |
 | `OMADA_HOSTAPD_UBUS_IFACE` | empty | Leave empty. Reconnect and portal logout then find the client on any SSID and band. If set to a hostapd ubus object suffix, for example `phy1-ap0`, only that interface is used |
 | `OMADA_CLIENT_BLOCK_INTERFACE` | empty | Leave empty. Block and Unblock work without it: a blocked client cannot join any SSID on any band. If set to a bridge, for example `br-lan`, the agent also adds an nftables rule that drops the blocked client's traffic on it. This needs `nft` |
-| `OMADA_CLIENT_RATE_LIMIT_INTERFACE` | empty | Bridge/interface used by nftables per-client rate-limit rules |
 | `OMADA_PORTAL_INTERFACE` | empty | Fallback nftables-only portal interface; unused when openNDS is installed |
 | `OMADA_PORTAL_REDIRECT_PORT` | `8080` | Fallback nftables-only local HTTP redirect port; unused when openNDS is installed |
 
@@ -451,6 +450,11 @@ ubus.object.add`), and checks every 30 seconds in case it missed one, for
 example when a reload changes a running interface instead of restarting it. This
 also runs while the controller is away. Override the file with
 `OMADA_CLIENT_BLOCK_STATE_FILE`.
+
+It also keeps `.omada-client-rates-<mac>.json`: the per-client rate limits.
+The controller sends only the client that changed, and a reconnect sends
+none, so the agent loads the list again at start. Override it with
+`OMADA_CLIENT_RATE_STATE_FILE`.
 
 It also keeps `.omada-roaming-<mac>.json`: whether site Non-Stick Roaming
 is on. A reconnect does not send it again, so the agent needs it after a
