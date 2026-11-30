@@ -6,19 +6,23 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- Band Steering and Non-Stick Roaming from the site settings, through
-  `usteer` when it is installed (`OMADA_CAP_ROAMING`). Non-Stick applies only
-  together with Force Disassociation, which the 6.3 web UI does not show: it
-  sets usteer's `min_snr` to -75 dBm, so clients weaker than that are
-  disconnected and cannot connect. Non-Stick alone is logged, not applied
-  yet. Band Steering asks 2.4 GHz clients to
-  move to 5 GHz with 802.11v requests; it needs the full `wpad` package and
-  both bands. Balance works like
-  Prefer 5 GHz. Ping-Pong Suppression and AI Roaming are logged, not applied.
-  usteer is stopped while none of these is on, including right after it is
-  installed. If you already run usteer with your own settings, the agent
-  takes it over and stops it until the controller turns one of these on. Set
-  `OMADA_CAP_ROAMING=false` to keep your own setup.
+- Non-Stick Roaming from the site settings. The agent asks a client to roam
+  with an 802.11v request when its signal stays below -72 dBm for about
+  10 seconds. The client picks the AP, which can be a real EAP. It is never
+  disconnected unless Force Disassociation is on, which the 6.3 web UI does
+  not show. Clients without 802.11v are left alone. This needs the full
+  `wpad` package, not usteer, and keeps working while the controller is away.
+  If the AP already reported these settings before this update, save Site
+  Settings > Wireless Features once so the setting reaches it.
+- Band Steering from the site settings, through `usteer` when it is
+  installed. It asks 2.4 GHz clients to move to 5 GHz with 802.11v requests.
+  It needs the full `wpad` package and both bands. Balance works like Prefer
+  5 GHz. usteer is stopped while Band Steering is off, including right after
+  it is installed. If you already run usteer with your own settings, the
+  agent takes it over and stops it until the controller turns Band Steering
+  on.
+- Ping-Pong Suppression and AI Roaming are logged, not applied. Set
+  `OMADA_CAP_ROAMING=false` to turn off all site roaming settings.
 - After its list of advertised features changes (for example when usteer is
   installed), the agent asks the controller for a full config sync once, so
   settings the controller held back reach the AP without a new Save. The

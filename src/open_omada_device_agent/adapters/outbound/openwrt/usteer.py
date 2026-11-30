@@ -7,7 +7,7 @@ What it does here (usteer 2025.10.04, read from its source):
   ``wpad``), a 2.4 GHz and a 5 GHz radio, and clients that support it.
   Balance is applied like Prefer 5 GHz: usteer only balances by client
   count by refusing associations, with no way back for the client.
-- Non-Stick Roaming is not done by usteer. usteer's
+- Non-Stick Roaming is not done by usteer (see ``soft_roaming.py``). usteer's
   ``roam_trigger_snr`` only suggests other usteer APs, and its ``min_snr``
   kicks clients and refuses weak ones. Earlier versions of the agent set
   ``min_snr`` for Non-Stick with Force Disassociation; it is removed again

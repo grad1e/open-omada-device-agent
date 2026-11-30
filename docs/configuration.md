@@ -155,6 +155,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_CLIENT_RATE_LIMITS` | `false` | Enable nftables client rate-limit enforcement |
 | `OMADA_CAP_IP_SETTINGS` | `false` | Apply Device Config → IP Settings to the LAN interface, with a 3-minute rollback if the controller is unreachable afterwards. In DHCP mode the fallback address is used after 30 s without a lease |
 | `OMADA_CAP_SNMP` | `true` on OpenWrt when `snmpd` is installed | Apply Services → SNMP to `/etc/config/snmpd` |
+| `OMADA_CAP_ROAMING` | `true` on OpenWrt with full `wpad` (802.11v) or `usteer` | Apply site Non-Stick Roaming (needs 802.11v) and Band Steering (needs `usteer`, 802.11v and both bands). `false` leaves usteer alone |
 | `OMADA_CAP_TIMEZONE` | `true` on OpenWrt with `uci` | Set OpenWrt's system time zone from the site time zone the controller sends at every connect |
 | `OMADA_CAP_LLDP` | `true` on OpenWrt when `lldpd` and `lldpcli` are installed | Run LLDP with `lldpd` on the LAN bridge's wired ports when the controller turns it on, and report neighbours |
 | `OMADA_CAP_ROGUE_AP_SCAN` | `true` on OpenWrt when `iw` lists the radios | Answer the controller's Interference Detection scan with `iw dev <ap> scan ap-force` |
@@ -450,3 +451,7 @@ ubus.object.add`), and checks every 30 seconds in case it missed one, for
 example when a reload changes a running interface instead of restarting it. This
 also runs while the controller is away. Override the file with
 `OMADA_CLIENT_BLOCK_STATE_FILE`.
+
+It also keeps `.omada-roaming-<mac>.json`: whether site Non-Stick Roaming
+is on. A reconnect does not send it again, so the agent needs it after a
+restart. Override it with `OMADA_ROAMING_STATE_FILE`.

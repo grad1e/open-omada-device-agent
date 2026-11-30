@@ -120,13 +120,13 @@ the `open-omada-agent` boot service and starts it.
 The AP needs internet access for the packages. openNDS stays off until the
 controller configures a portal.
 
-Optional: Band Steering from the site settings needs `usteer`. The script
-does not install it. Band Steering also needs the full `wpad` package
-(802.11v) and both a 2.4 GHz and a 5 GHz radio. Non-Stick Roaming is applied
-only together with Force Disassociation (see
-[protocol status](protocol-status.md#site-roaming-settings-wireless-features));
-`wpad-basic` is enough for that. On the AP (`apk` shown; use `opkg` on opkg
-systems), download the packages first, then swap them:
+Optional: the site roaming settings need the full `wpad` package (802.11v)
+instead of `wpad-basic`. Non-Stick Roaming needs only that. Band Steering
+also needs `usteer` and both a 2.4 GHz and a 5 GHz radio (see
+[protocol status](protocol-status.md#site-roaming-settings-wireless-features)).
+The script installs neither. On the AP (`apk` shown; use `opkg` on opkg
+systems), download the packages first, then swap them. Leave out `usteer`
+if you do not need Band Steering:
 
 ```bash
 cd /tmp && apk fetch wpad-mbedtls usteer
@@ -137,8 +137,9 @@ apk del wpad-basic-mbedtls && apk add /tmp/wpad-mbedtls-*.apk /tmp/usteer-*.apk
 
 Removing `wpad-basic` stops hostapd, so Wi-Fi is down until `wifi up`. Run
 it over a wired link.
-The agent keeps usteer stopped until the controller turns one of these
-settings on. Set `OMADA_CAP_ROAMING=false` to leave usteer alone.
+The agent keeps usteer stopped until the controller turns Band Steering on.
+Set `OMADA_CAP_ROAMING=false` to leave usteer alone and turn off all site
+roaming settings.
 
 ## 4. Adopt it in the controller
 

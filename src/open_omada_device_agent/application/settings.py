@@ -74,6 +74,8 @@ class AgentSettings:
     wireless_state_file: Path | None = None
     # MACs blocked from the controller (Block / Unblock).
     client_block_state_file: Path | None = None
+    # Site Non-Stick Roaming.
+    roaming_state_file: Path | None = None
 
     def validate(self) -> None:
         if not self.controller_host:
