@@ -1,10 +1,18 @@
 """Site roaming and band steering through usteer (SET keys ``roaming``, ``bandSteering``).
 
 What each setting does here (usteer 2025.10.04, read from its source):
-- Non-Stick Roaming sets ``min_snr``. usteer then deauths a client whose
-  signal stays below it for ``min_snr_kick_delay`` (5 s), and refuses new
-  associations below it. The controller sends no level, so -75 dBm is the
-  agent's choice (Inferred). It works without 802.11v.
+- Non-Stick Roaming with Force Disassociation (``forceDisassoc``) sets
+  ``min_snr``. usteer then deauths a client whose signal stays below it for
+  ``min_snr_kick_delay`` (5 s), and refuses new associations below it. The
+  controller sends no level, so -75 dBm is the agent's choice (Inferred). It
+  works without 802.11v.
+- Non-Stick Roaming alone is logged, not applied. On an EAP it seems to send
+  an 802.11v roam suggestion and let the client choose (Inferred: TP-Link
+  community posts). usteer's ``roam_trigger_snr`` only suggests other usteer
+  APs, so beside real EAPs it would do nothing, and a hard kick does not
+  match. The 6.3 web UI has no Force Disassociation control (Observed: the
+  site settings page keeps ``forceDisassociationEnable`` only in its data
+  model), so in practice the kick stays off.
 - Band Steering sets ``band_steering_interval``. Every 2 minutes usteer asks
   2.4 GHz clients with a good signal to move to 5 GHz with an 802.11v BSS
   Transition request. It never kicks. It needs hostapd with 802.11v (full
@@ -42,7 +50,7 @@ BAND_STEERING_INTERVAL = "120000"  # ms; usteer's own default
 
 MARK_MANAGED = "openomada_managed"
 MARK_BAND = "openomada_band_steering"
-MARK_NON_STICK = "openomada_non_stick"
+MARK_NON_STICK = "openomada_non_stick"  # 1 = Non-Stick with Force Disassociation
 # Options the agent writes besides the markers. Anything else in the section
 # (network, syslog, debug_level, hand-made tuning) is left alone.
 OWNED = ("enabled", "band_steering_interval", "min_snr")
@@ -127,13 +135,16 @@ class OpenWrtUsteerAdapter:
             return ReconciliationResult(applied=True, changed=False)
         if roaming is not None:
             log.info(
-                "Site roaming: Non-Stick=%s, Ping-Pong Suppression=%s (not applied), "
+                "Site roaming: Non-Stick=%s, Force Disassociation=%s, Ping-Pong Suppression=%s (not applied), "
                 "AI Roaming=%s (not applied), Fast Roaming=%s (802.11r is set per SSID)",
                 roaming.non_stick,
+                roaming.force_disassociation,
                 roaming.ping_pong_suppression,
                 roaming.ai_roaming,
                 roaming.fast_roaming,
             )
+            if roaming.non_stick and not roaming.force_disassociation:
+                log.info("Non-Stick Roaming without Force Disassociation is not applied (no soft roam suggestion yet)")
         if band_steering is not None:
             if band_steering.mode is BandSteeringMode.BALANCE:
                 log.info("Band Steering Balance is applied like Prefer 5 GHz (usteer has no safe balancing)")
@@ -151,7 +162,9 @@ class OpenWrtUsteerAdapter:
             else _stored_band(options.get(MARK_BAND))
         )
         non_stick = (
-            roaming.non_stick if roaming is not None else options.get(MARK_NON_STICK) == "1"
+            roaming.non_stick and roaming.force_disassociation
+            if roaming is not None
+            else options.get(MARK_NON_STICK) == "1"
         )
         return self._write(section, options, band, non_stick, can_steer=capabilities.supports_band_steering)
 

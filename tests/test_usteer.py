@@ -18,6 +18,7 @@ usteer.@usteer[0].debug_level='2'
 
 ROAMING_OFF = {"fastRoaming": 1, "dualBand": 1, "forceDisassoc": 0,
                "nonPingpangRoaming": 0, "aiRoaming": 0, "nonStickRoaming": 0}
+NON_STICK_KICK = {**ROAMING_OFF, "nonStickRoaming": 1, "forceDisassoc": 1}
 
 
 class _Usteer:
@@ -94,11 +95,11 @@ def test_balance_is_applied_like_prefer():
     assert runner.options["openomada_band_steering"] == "2"
 
 
-def test_non_stick_sets_min_snr_and_keeps_band_steering_from_an_earlier_set():
+def test_non_stick_with_force_disassociation_sets_min_snr_and_keeps_band_steering():
     runner = _Usteer()
     _apply(runner, {"bandSteering": {"mode": 1}})
 
-    _apply(runner, {"roaming": {**ROAMING_OFF, "nonStickRoaming": 1}})
+    _apply(runner, {"roaming": NON_STICK_KICK})
 
     assert runner.options["min_snr"] == "-75"
     assert runner.options["band_steering_interval"] == "120000"
@@ -107,7 +108,7 @@ def test_non_stick_sets_min_snr_and_keeps_band_steering_from_an_earlier_set():
 def test_everything_off_stops_usteer_and_writes_band_steering_off():
     runner = _Usteer()
     _apply(runner, {"bandSteering": {"mode": 1}})
-    _apply(runner, {"roaming": {**ROAMING_OFF, "nonStickRoaming": 1}})
+    _apply(runner, {"roaming": NON_STICK_KICK})
 
     _apply(runner, {"roaming": ROAMING_OFF, "bandSteering": {"mode": 0}})
 
@@ -129,10 +130,10 @@ def test_band_steering_without_80211v_is_not_applied():
     assert runner.options["openomada_band_steering"] == "1"
 
 
-def test_non_stick_works_without_80211v():
+def test_non_stick_kick_works_without_80211v():
     runner = _Usteer(running=False)
 
-    _apply(runner, {"roaming": {**ROAMING_OFF, "nonStickRoaming": 1}}, _caps(supports_80211v=False))
+    _apply(runner, {"roaming": NON_STICK_KICK}, _caps(supports_80211v=False))
 
     assert runner.options["enabled"] == "1"
     assert runner.options["min_snr"] == "-75"
@@ -209,3 +210,21 @@ def test_band_steering_on_a_single_band_ap_is_not_applied():
 
     assert runner.options["band_steering_interval"] == "0"
     assert runner.options["enabled"] == "0"
+
+
+def test_non_stick_alone_kicks_nobody_and_leaves_usteer_stopped():
+    runner = _Usteer(running=False)
+
+    _apply(runner, {"roaming": {**ROAMING_OFF, "nonStickRoaming": 1}})
+
+    assert "min_snr" not in runner.options
+    assert runner.options["enabled"] == "0"
+    assert runner.running is False
+
+
+def test_force_disassociation_alone_kicks_nobody():
+    runner = _Usteer(running=False)
+
+    _apply(runner, {"roaming": {**ROAMING_OFF, "forceDisassoc": 1}})
+
+    assert "min_snr" not in runner.options
