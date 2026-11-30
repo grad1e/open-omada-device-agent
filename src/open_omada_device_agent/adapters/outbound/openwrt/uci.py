@@ -142,7 +142,7 @@ class OpenWrtUciAdapter:
                     "the driver keeps OFDMA on for Wi-Fi 6",
                     advanced.band.value,
                 )
-        if any(wlan.load_balance for wlan in update.wlans) and not capabilities.supports_roaming:
+        if any(wlan.load_balance for wlan in update.wlans) and not capabilities.has_usteer:
             log.info(
                 "Load Balance on: 802.11k%s advertised only; no steering daemon "
                 "(usteer) moves clients",

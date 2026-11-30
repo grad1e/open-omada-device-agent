@@ -80,17 +80,14 @@ def ap_components_v2(
         # still sends it and the UCI adapter applies it (Observed: lab,
         # Controller 6.3.0.111, version 1.0 clears it).
         components["scheduler"] = "1.0"
-    if capabilities.supports_roaming:
-        # Controller 6.3.0.112 sends SET key ``roaming`` only to an AP that
-        # lists ``roaming``, and ``bandSteering`` only with ``bandSteer``;
-        # devMisc.supportRoaming is not needed (Observed: lab). Versions are
-        # the EAP683 UR template's. bandSteer 1.1 sends {"mode": 0|1|2}; 1.0
-        # sends thresholds with no mode (Observed). Band steering moves
-        # 2.4 GHz clients to 5 GHz with 802.11v requests only, so it needs
-        # full wpad and both bands.
-        components["roaming"] = "1.3"
-        if capabilities.supports_band_steering:
-            components["bandSteer"] = "1.1"
+    if capabilities.supports_band_steering:
+        # Controller 6.3.0.112 sends SET key ``bandSteering`` only to an AP
+        # that lists ``bandSteer``; devMisc.supportRoaming is not needed
+        # (Observed: lab). The version is the EAP683 UR template's. 1.1 sends
+        # {"mode": 0|1|2}; 1.0 sends thresholds with no mode (Observed).
+        # usteer moves 2.4 GHz clients to 5 GHz with 802.11v requests only, so
+        # it needs full wpad and both bands.
+        components["bandSteer"] = "1.1"
     if capabilities.supports_rogue_ap_scan:
         # Controller 6.3.0.111 model templates list rogueAp=3.0 and
         # rogueApInform=2.0 for the EAP650; results travel in ``rogueApList``.

@@ -12,6 +12,7 @@ class PlatformCapabilities:
     has_hostapd: bool = False
     has_dnsmasq: bool = False
     has_opennds: bool = False
+    has_usteer: bool = False
     radio_bands: tuple[RadioBand, ...] = ()
     max_ssids: int = 0
     supports_wlan_config: bool = False
@@ -46,13 +47,19 @@ class PlatformCapabilities:
     @property
     def supports_band_steering(self) -> bool:
         """usteer moves 2.4 GHz clients to a 5 GHz radio of the same AP with
-        802.11v requests, so it needs both bands and hostapd with 802.11v."""
+        802.11v requests, so it needs usteer, both bands and hostapd with 802.11v."""
         return (
             self.supports_roaming
+            and self.has_usteer
             and self.supports_80211v
             and RadioBand.TWO_G in self.radio_bands
             and RadioBand.FIVE_G in self.radio_bands
         )
+
+    @property
+    def supports_non_stick(self) -> bool:
+        """The agent sends 802.11v roam suggestions itself through hostapd's ubus."""
+        return self.supports_roaming and self.supports_80211v and self.has_ubus
 
     def hardware_for(self, band: RadioBand) -> RadioHardware | None:
         return next((hw for hw in self.radio_hardware if hw.band is band), None)

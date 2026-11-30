@@ -194,7 +194,7 @@ def test_rejects_unknown_platform_and_radio_band():
         detect_platform_capabilities(env={"OMADA_RADIO_BANDS": "7g"})
 
 
-def test_roaming_follows_usteer_and_can_be_turned_off():
+def test_roaming_follows_usteer_or_80211v_and_can_be_turned_off():
     def which(name):
         tools = {"uci", "ubus", "hostapd", "usteerd"}
         return f"/usr/bin/{name}" if name in tools else None
@@ -202,13 +202,18 @@ def test_roaming_follows_usteer_and_can_be_turned_off():
     def without_usteer(name):
         return None if name == "usteerd" else which(name)
 
-    on = detect_platform_capabilities(env={"OMADA_PLATFORM": "openwrt"}, command_exists=which)
-    off = detect_platform_capabilities(
-        env={"OMADA_PLATFORM": "openwrt", "OMADA_CAP_ROAMING": "false"}, command_exists=which
-    )
-    missing = detect_platform_capabilities(env={"OMADA_PLATFORM": "openwrt"}, command_exists=without_usteer)
+    def full_wpad(args):
+        return args[:2] == ("grep", "-q") and args[2] == "wnm_sleep_mode"
 
-    assert on.supports_roaming is True
+    env = {"OMADA_PLATFORM": "openwrt"}
+    on = detect_platform_capabilities(env=env, command_exists=which)
+    off = detect_platform_capabilities(env={**env, "OMADA_CAP_ROAMING": "false"}, command_exists=which)
+    missing = detect_platform_capabilities(env=env, command_exists=without_usteer, command_succeeds=lambda a: False)
+    wpad_only = detect_platform_capabilities(env=env, command_exists=without_usteer, command_succeeds=full_wpad)
+
+    assert on.supports_roaming is True and on.has_usteer is True
     assert "roaming" in capability_summary(on)
+    assert "usteer:1" in capability_summary(on)
     assert off.supports_roaming is False
     assert missing.supports_roaming is False
+    assert wpad_only.supports_roaming is True and wpad_only.has_usteer is False

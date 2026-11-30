@@ -43,6 +43,7 @@ def detect_platform_capabilities(
     has_hostapd = which("hostapd") is not None
     has_dnsmasq = which("dnsmasq") is not None
     has_opennds = which("opennds") is not None and which("ndsctl") is not None
+    has_usteer = which("usteerd") is not None
     openwrt = platform == "openwrt" or (platform == "auto" and has_uci and has_ubus)
 
     radio_bands = _radio_bands(values.get("OMADA_RADIO_BANDS", "2g"))
@@ -99,6 +100,7 @@ def detect_platform_capabilities(
         has_hostapd=has_hostapd,
         has_dnsmasq=has_dnsmasq,
         has_opennds=has_opennds,
+        has_usteer=has_usteer,
         radio_bands=radio_bands,
         max_ssids=max(0, max_ssids),
         supports_wlan_config=_feature(values, "OMADA_CAP_WLAN", wlan_possible),
@@ -156,10 +158,11 @@ def detect_platform_capabilities(
         # Device Config -> IP Settings rewrites the LAN address, so it is
         # opt-in; a wrong push could cut the AP off from the controller.
         supports_ip_settings=_feature(values, "OMADA_CAP_IP_SETTINGS", False),
-        # Site roaming and band steering run through usteer. Installing it is
-        # the opt-in, as openNDS is for the portal.
+        # Site roaming settings: Band Steering runs through usteer, and
+        # Non-Stick through hostapd's 802.11v (full wpad). Either one turns
+        # the switch on; OMADA_CAP_ROAMING=false turns both off.
         supports_roaming=_feature(
-            values, "OMADA_CAP_ROAMING", wlan_possible and which("usteerd") is not None
+            values, "OMADA_CAP_ROAMING", wlan_possible and (has_usteer or hostapd_11v)
         ),
         radio_hardware=radio_hardware,
     )
@@ -202,7 +205,8 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         f"platform={capabilities.platform} bands={bands} maxSsids={capabilities.max_ssids} "
         f"tools=uci:{int(capabilities.has_uci)},ubus:{int(capabilities.has_ubus)},"
         f"nft:{int(capabilities.has_nft)},hostapd:{int(capabilities.has_hostapd)},"
-        f"dnsmasq:{int(capabilities.has_dnsmasq)},opennds:{int(capabilities.has_opennds)} "
+        f"dnsmasq:{int(capabilities.has_dnsmasq)},opennds:{int(capabilities.has_opennds)},"
+        f"usteer:{int(capabilities.has_usteer)} "
         f"features={features}"
     )
 

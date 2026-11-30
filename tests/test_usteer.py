@@ -1,4 +1,4 @@
-"""Site roaming and band steering applied through usteer's UCI config."""
+"""Site band steering applied through usteer's UCI config."""
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt.usteer import (
@@ -16,9 +16,8 @@ usteer.@usteer[0].syslog='1'
 usteer.@usteer[0].debug_level='2'
 """
 
-ROAMING_OFF = {"fastRoaming": 1, "dualBand": 1, "forceDisassoc": 0,
-               "nonPingpangRoaming": 0, "aiRoaming": 0, "nonStickRoaming": 0}
-NON_STICK_KICK = {**ROAMING_OFF, "nonStickRoaming": 1, "forceDisassoc": 1}
+NON_STICK_KICK = {"fastRoaming": 1, "dualBand": 1, "forceDisassoc": 1,
+                  "nonPingpangRoaming": 0, "aiRoaming": 0, "nonStickRoaming": 1}
 
 
 class _Usteer:
@@ -63,7 +62,7 @@ class _Usteer:
 
 
 def _caps(**overrides):
-    values = {"platform": "openwrt", "supports_roaming": True, "supports_80211v": True,
+    values = {"platform": "openwrt", "supports_roaming": True, "has_usteer": True, "supports_80211v": True,
               "radio_bands": (RadioBand.TWO_G, RadioBand.FIVE_G)}
     values.update(overrides)
     return PlatformCapabilities(**values)
@@ -97,27 +96,15 @@ def test_balance_is_applied_like_prefer():
     assert runner.options["openomada_band_steering"] == "2"
 
 
-def test_non_stick_with_force_disassociation_sets_min_snr_and_keeps_band_steering():
+def test_band_steering_off_stops_usteer_and_writes_band_steering_off():
     runner = _Usteer()
     _apply(runner, {"bandSteering": {"mode": 1}})
 
-    _apply(runner, {"roaming": NON_STICK_KICK})
-
-    assert runner.options["min_snr"] == "-75"
-    assert runner.options["band_steering_interval"] == "120000"
-
-
-def test_everything_off_stops_usteer_and_writes_band_steering_off():
-    runner = _Usteer()
-    _apply(runner, {"bandSteering": {"mode": 1}})
-    _apply(runner, {"roaming": NON_STICK_KICK})
-
-    _apply(runner, {"roaming": ROAMING_OFF, "bandSteering": {"mode": 0}})
+    _apply(runner, {"bandSteering": {"mode": 0}})
 
     assert runner.options["enabled"] == "0"
     # usteer's own default is on, so off is written, not deleted.
     assert runner.options["band_steering_interval"] == "0"
-    assert "min_snr" not in runner.options
     assert runner.running is False
 
 
@@ -130,15 +117,6 @@ def test_band_steering_without_80211v_is_not_applied():
     assert runner.options["enabled"] == "0"
     assert runner.options["band_steering_interval"] == "0"
     assert runner.options["openomada_band_steering"] == "1"
-
-
-def test_non_stick_kick_works_without_80211v():
-    runner = _Usteer(running=False)
-
-    _apply(runner, {"roaming": NON_STICK_KICK}, _caps(supports_80211v=False))
-
-    assert runner.options["enabled"] == "1"
-    assert runner.options["min_snr"] == "-75"
 
 
 def test_same_settings_again_change_nothing():
@@ -204,7 +182,6 @@ def test_tick_does_nothing_without_roaming_support():
     assert runner.calls == []
 
 
-
 def test_band_steering_on_a_single_band_ap_is_not_applied():
     runner = _Usteer(running=False)
 
@@ -212,24 +189,6 @@ def test_band_steering_on_a_single_band_ap_is_not_applied():
 
     assert runner.options["band_steering_interval"] == "0"
     assert runner.options["enabled"] == "0"
-
-
-def test_non_stick_alone_kicks_nobody_and_leaves_usteer_stopped():
-    runner = _Usteer(running=False)
-
-    _apply(runner, {"roaming": {**ROAMING_OFF, "nonStickRoaming": 1}})
-
-    assert "min_snr" not in runner.options
-    assert runner.options["enabled"] == "0"
-    assert runner.running is False
-
-
-def test_force_disassociation_alone_kicks_nobody():
-    runner = _Usteer(running=False)
-
-    _apply(runner, {"roaming": {**ROAMING_OFF, "forceDisassoc": 1}})
-
-    assert "min_snr" not in runner.options
 
 
 def test_missing_usteer_config_is_a_soft_error():
@@ -241,3 +200,59 @@ def test_missing_usteer_config_is_a_soft_error():
     assert result.applied and not result.changed
     assert "no config section" in result.error
     assert not any(c[:3] == ("uci", "-q", "batch") for c in runner.calls)
+
+
+def test_roaming_key_leaves_usteer_alone():
+    runner = _Usteer(running=False)
+
+    result = _apply(runner, {"roaming": NON_STICK_KICK})
+
+    assert result.applied and not result.changed
+    assert runner.calls == []
+
+
+def test_band_steering_removes_an_old_non_stick_kick():
+    runner = _Usteer(show=PACKAGE_SHOW + "usteer.@usteer[0].min_snr='-75'\nusteer.@usteer[0].openomada_non_stick='1'\n")
+
+    _apply(runner, {"bandSteering": {"mode": 1}})
+
+    assert "min_snr" not in runner.options
+    assert "openomada_non_stick" not in runner.options
+
+
+def test_first_tick_removes_an_old_non_stick_kick_and_keeps_band_steering():
+    old = (PACKAGE_SHOW + "usteer.@usteer[0].openomada_managed='1'\n"
+           "usteer.@usteer[0].openomada_band_steering='1'\nusteer.@usteer[0].openomada_non_stick='1'\n"
+           "usteer.@usteer[0].enabled='1'\nusteer.@usteer[0].band_steering_interval='120000'\n"
+           "usteer.@usteer[0].min_snr='-75'\n")
+    runner = _Usteer(show=old)
+
+    OpenWrtUsteerAdapter(runner=runner, capabilities=_caps()).tick()
+
+    assert "min_snr" not in runner.options
+    assert "openomada_non_stick" not in runner.options
+    assert runner.options["band_steering_interval"] == "120000"
+    assert runner.running is True
+
+
+def test_first_tick_stops_a_usteer_kept_only_for_an_old_non_stick_kick():
+    old = (PACKAGE_SHOW + "usteer.@usteer[0].openomada_managed='1'\n"
+           "usteer.@usteer[0].openomada_band_steering='0'\nusteer.@usteer[0].openomada_non_stick='1'\n"
+           "usteer.@usteer[0].enabled='1'\nusteer.@usteer[0].band_steering_interval='0'\n"
+           "usteer.@usteer[0].min_snr='-75'\n")
+    runner = _Usteer(show=old)
+
+    OpenWrtUsteerAdapter(runner=runner, capabilities=_caps()).tick()
+
+    assert "min_snr" not in runner.options
+    assert runner.options["enabled"] == "0"
+    assert runner.running is False
+
+
+def test_without_usteer_installed_band_steering_is_not_applied():
+    runner = _Usteer()
+
+    result = _apply(runner, {"bandSteering": {"mode": 1}}, _caps(has_usteer=False))
+
+    assert result.applied and not result.changed
+    assert runner.calls == []
