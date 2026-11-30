@@ -252,7 +252,7 @@ def test_parse_initial_controller_defaults_as_passive_config():
     assert update.lldp is not None and update.lldp.enabled
     # SNMP is applied by its own command port (snmpd stays off here).
     assert update.snmp is not None and not update.snmp.enabled
-    # IP Settings has its own command port (opt-in with OMADA_CAP_IP_SETTINGS).
+    # IP Settings has its own command port (OMADA_CAP_IP_SETTINGS, on by default).
     assert update.lan_ip is not None and update.lan_ip.mode == "dhcp"
     assert update.lan_ip.fallback_ip == "192.0.2.254"
 

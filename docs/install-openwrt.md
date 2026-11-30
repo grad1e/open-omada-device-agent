@@ -95,11 +95,13 @@ OMADA_WIFI_COUNTRY=US
 Optional settings are listed in [docs/configuration.md](configuration.md).
 Useful ones:
 
-- `OMADA_CAP_IP_SETTINGS=true`: let the controller change the AP's IP
-  settings (Device Config → IP Settings). Changes roll back after 3 minutes if
-  the AP cannot reach the controller from the new address. A rollback
-  restores all of `/etc/config/network`, so avoid other network changes on
-  the AP during those 3 minutes.
+- `OMADA_CAP_IP_SETTINGS=false`: keep the IP settings made on OpenWrt. By
+  default the controller sets them (Device Config → IP Settings), as on an
+  EAP. Its default is DHCP, so an AP with a static address on OpenWrt moves
+  to DHCP after adoption. Changes roll back after 3 minutes if the AP cannot
+  reach the controller from the new address. A rollback restores all of
+  `/etc/config/network`, so avoid other network changes on the AP during
+  those 3 minutes.
 - `OMADA_LED_BRIGHTNESS_PATH` / `OMADA_LED_TRIGGER_PATH`: the LED used for
   Locate, e.g. `/sys/class/leds/<name>/brightness` (`ls /sys/class/leds`).
 

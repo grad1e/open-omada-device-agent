@@ -36,8 +36,9 @@ removing them. `--debug` output can also include parts of these messages.
 Some controller settings rewrite the access point's own network. They can
 cut the AP off from the controller if they are wrong:
 
-- **IP Settings** (`OMADA_CAP_IP_SETTINGS`, off by default) rewrites the LAN
-  address. A changed address is rolled back after 3 minutes unless the agent
+- **IP Settings** (`OMADA_CAP_IP_SETTINGS`, on by default) rewrites the LAN
+  address, as on an EAP. Set it to `false` to keep the address set on
+  OpenWrt. A changed address is rolled back after 3 minutes unless the agent
   reaches the controller from it. The rollback restores the whole
   `/etc/config/network` file, so other network changes made on the AP in
   those 3 minutes are undone too.

@@ -237,7 +237,7 @@ def test_failed_batch_reverts_without_watchdog_or_reload(tmp_path):
     assert spawned == []
 
 
-def test_opt_in_unchanged_and_invalid_cases(tmp_path):
+def test_off_unchanged_and_invalid_cases(tmp_path):
     scheduled = []
     runner = _Runner()
     adapter, _ = _adapter(tmp_path, runner, reachable=True, scheduled=scheduled)
@@ -252,12 +252,14 @@ def test_opt_in_unchanged_and_invalid_cases(tmp_path):
     assert scheduled == []
 
 
-def test_capability_is_opt_in():
+def test_capability_is_on_by_default_with_uci():
     which = lambda name: f"/usr/bin/{name}" if name in {"uci", "ubus"} else None  # noqa: E731
-    assert not detect_platform_capabilities(env={}, command_exists=which).supports_ip_settings
-    assert detect_platform_capabilities(
-        env={"OMADA_CAP_IP_SETTINGS": "true"}, command_exists=which
+    no_uci = lambda name: None  # noqa: E731
+    assert detect_platform_capabilities(env={}, command_exists=which).supports_ip_settings
+    assert not detect_platform_capabilities(
+        env={"OMADA_CAP_IP_SETTINGS": "false"}, command_exists=which
     ).supports_ip_settings
+    assert not detect_platform_capabilities(env={}, command_exists=no_uci).supports_ip_settings
 
 
 def test_dns_only_change_keeps_the_session(tmp_path):

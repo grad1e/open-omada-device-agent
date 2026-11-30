@@ -31,7 +31,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | `SET_REQUEST` acknowledgement | 🟡 Partial; applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
 | Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
-| IP Settings (opt-in) | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; enable with `OMADA_CAP_IP_SETTINGS=true` | [IP Settings](#ip-settings) |
+| IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
 | Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
@@ -105,7 +105,7 @@ identifiers are known.
 | [SNMP](#snmp) | 🟡 |
 | [LLDP](#lldp) | 🟡 |
 | [Site time zone](#site-time-zone) | 🟡 |
-| [IP Settings](#ip-settings) | 🟡 Opt-in |
+| [IP Settings](#ip-settings) | 🟡 |
 | [SSH](#ssh) | ⏸️ Not applied by design |
 | [Rogue AP / interference scan](#rogue-ap--interference-scan) | 🟡 |
 | [Mesh](#mesh) | 🚧 |
@@ -664,10 +664,11 @@ Status: 🟡
 
 ### IP Settings
 
-Status: 🟡 Opt-in
+Status: 🟡
 
 - Device Config → IP Settings sends SET key `lanSetting` (`connType` 0 static / 1 DHCP, `ipAddr`, `netMask`, `gateway`, `preferredDNS`, `alternateDNS`, `useFallBack`, `fallBackIp`, `fallBackMask`, `fallbackGateway`).
-- With `OMADA_CAP_IP_SETTINGS=true` it is applied to `network.<lan>` 2 s after SET_RESPONSE.
+- It is applied to `network.<lan>` 2 s after SET_RESPONSE, as on an EAP. `OMADA_CAP_IP_SETTINGS=false` turns this off (on by default since the agent has `uci`).
+- The controller's default is DHCP, so an AP with a static address on OpenWrt moves to DHCP after adoption (Inferred: from the default `lanSetting`).
 - A detached watchdog restores the whole previous `/etc/config/network` (so other network edits made in that window are reverted too) after 180 s unless the agent opens a TCP connection to the controller from the new address.
 - The ECSP session is restarted so it binds to the new address.
 - After a rollback the controller still holds the bad setting and resends it on a full sync, so the agent skips a change it rolled back (until reboot).
