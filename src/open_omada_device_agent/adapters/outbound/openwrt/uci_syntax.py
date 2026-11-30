@@ -13,14 +13,15 @@ def _normal_mac(mac: str) -> str:
     return ":".join(digits[i:i + 2] for i in range(0, 12, 2))
 
 
-_UCI_SHOW_LINE = re.compile(r"^wireless\.([^.=]+)(?:\.([^=]+))?=(.*)$")
+_UCI_SHOW_LINE = r"^{config}\.([^.=]+)(?:\.([^=]+))?=(.*)$"
 
 
-def parse_uci_show(text: str) -> dict[str, dict[str, str]]:
-    """Parse ``uci show wireless`` into {section: {".type": ..., option: value}}."""
+def parse_uci_show(text: str, config: str = "wireless") -> dict[str, dict[str, str]]:
+    """Parse ``uci show <config>`` into {section: {".type": ..., option: value}}."""
     sections: dict[str, dict[str, str]] = {}
+    pattern = re.compile(_UCI_SHOW_LINE.format(config=re.escape(config)))
     for line in text.splitlines():
-        match = _UCI_SHOW_LINE.match(line.strip())
+        match = pattern.match(line.strip())
         if match is None:
             continue
         name, option, value = match.groups()

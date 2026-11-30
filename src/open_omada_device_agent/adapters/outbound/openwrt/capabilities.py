@@ -123,7 +123,9 @@ def detect_platform_capabilities(
         supports_80211v=_feature(values, "OMADA_CAP_80211V", hostapd_11v),
         supports_wpa_enterprise=_feature(values, "OMADA_CAP_WPA_ENTERPRISE", False),
         supports_radius=_feature(values, "OMADA_CAP_RADIUS", False),
-        supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", False),
+        # SSID VLAN: a bridge per VLAN on an 802.1Q device on br-lan. OpenWrt
+        # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
+        supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),
         supports_dynamic_vlan=_feature(values, "OMADA_CAP_DYNAMIC_VLAN", False),
         supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", False),
         supports_portal=_feature(values, "OMADA_CAP_PORTAL", openwrt and has_opennds),

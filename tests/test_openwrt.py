@@ -10,6 +10,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     build_uci_batch,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 
@@ -289,11 +290,114 @@ def test_builds_network_interface_for_enabled_ssid_vlan_capability():
 
     batch = build_uci_batch(update, _caps(supports_ssid_vlan=True))
 
-    assert "delete network.openomada_vlan30" in batch
+    # Wi-Fi joins only a bridge: one per VLAN, holding the tagged br-lan.30.
+    assert "set network.openomada_vlan30_dev=device" in batch
+    assert "set network.openomada_vlan30_dev.name='br-ovlan30'" in batch
+    assert "set network.openomada_vlan30_dev.type='bridge'" in batch
+    assert "add_list network.openomada_vlan30_dev.ports='br-lan.30'" in batch
     assert "set network.openomada_vlan30=interface" in batch
-    assert "set network.openomada_vlan30.device='br-lan.30'" in batch
+    assert "set network.openomada_vlan30.proto='none'" in batch
+    assert "set network.openomada_vlan30.device='br-ovlan30'" in batch
     assert "commit network" in batch
     assert "set wireless.openomada_2g_lab.network='openomada_vlan30'" in batch
+    # br-lan itself is never touched.
+    assert not any(line.startswith(("set network.lan", "delete network.lan")) for line in batch)
+
+
+def test_ssid_vlan_is_on_by_default_with_uci():
+    which = lambda name: f"/usr/bin/{name}" if name in {"uci", "ubus"} else None  # noqa: E731
+    no_uci = lambda name: None  # noqa: E731
+    assert detect_platform_capabilities(env={}, command_exists=which).supports_ssid_vlan
+    assert not detect_platform_capabilities(
+        env={"OMADA_CAP_SSID_VLAN": "false"}, command_exists=which
+    ).supports_ssid_vlan
+    assert not detect_platform_capabilities(env={}, command_exists=no_uci).supports_ssid_vlan
+
+
+class _NetworkRunner(RecordingRunner):
+    def __init__(self, network_show=""):
+        super().__init__()
+        self.network_show = network_show
+
+    def run(self, args, *, input_text=None):
+        if tuple(args) == ("uci", "-q", "show", "network"):
+            self.calls.append((tuple(args), input_text))
+            return CommandResult(0, self.network_show)
+        return super().run(args, input_text=input_text)
+
+
+def test_ssid_vlan_reloads_netifd_before_wifi():
+    update = parse_config_body(
+        {"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab", "vlanId": 30}]}}
+    )
+    runner = _NetworkRunner()
+
+    result = OpenWrtUciAdapter(runner).reconcile(update, _caps(supports_ssid_vlan=True))
+
+    assert result.applied
+    commands = [call[0] for call in runner.calls]
+    assert commands.index(("ubus", "call", "network", "reload")) < commands.index(("wifi", "reload"))
+
+
+def test_full_sync_removes_ssid_vlans_no_ssid_uses():
+    update = parse_config_body(
+        {"configVersion": 3, "ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab", "vlanId": 30}]}}
+    )
+    network = (
+        "network.lan=interface\n"
+        "network.openomada_vlan30=interface\n"
+        "network.openomada_vlan30_dev=device\n"
+        "network.openomada_vlan40=interface\n"
+        "network.openomada_vlan40_dev=device\n"
+    )
+    runner = _NetworkRunner(network)
+
+    OpenWrtUciAdapter(runner).reconcile(update, _caps(supports_ssid_vlan=True))
+
+    batch = next(call[1] for call in runner.calls if call[0] == ("uci", "-q", "batch"))
+    assert "delete network.openomada_vlan40\n" in batch
+    assert "delete network.openomada_vlan40_dev\n" in batch
+    assert "set network.openomada_vlan30=interface" in batch
+    assert "delete network.lan\n" not in batch
+
+
+def test_ssid_delete_removes_its_vlan_but_keeps_one_still_used():
+    # Observed (lab, 6.3.0.112): deleting an SSID sends only that SSID with
+    # operation 2, so the agent must work out which VLANs are left.
+    update = parse_config_body(
+        {"ssid_2G": {"radioId": 0, "ssid": [{"index": 2, "operation": 2, "ssidName": "gone", "vlanId": 20}]}}
+    )
+    wireless = {
+        "radio0": {".type": "wifi-device", "band": "2g"},
+        "openomada_2g_1": {".type": "wifi-iface", "openomada_managed": "1", "network": "openomada_vlan30"},
+        "openomada_2g_2": {".type": "wifi-iface", "openomada_managed": "1", "network": "openomada_vlan20"},
+    }
+    network = {
+        "lan": {".type": "interface"},
+        "openomada_vlan20": {".type": "interface"},
+        "openomada_vlan20_dev": {".type": "device"},
+        "openomada_vlan30": {".type": "interface"},
+        "openomada_vlan30_dev": {".type": "device"},
+    }
+
+    batch = build_uci_batch(
+        update, _caps(supports_ssid_vlan=True), wireless_state=wireless, network_state=network
+    )
+
+    assert "delete wireless.openomada_2g_2" in batch
+    assert "delete network.openomada_vlan20" in batch
+    assert "delete network.openomada_vlan20_dev" in batch
+    assert not any("openomada_vlan30" in line for line in batch)
+    assert "commit network" in batch
+
+
+def test_ssid_edit_without_vlan_runs_no_network_reload():
+    update = parse_config_body({"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab"}]}})
+    runner = _NetworkRunner()
+
+    OpenWrtUciAdapter(runner).reconcile(update, _caps(supports_ssid_vlan=True))
+
+    assert ("ubus", "call", "network", "reload") not in [call[0] for call in runner.calls]
 
 
 def test_builds_management_vlan_device_mapping_when_configured(monkeypatch):
