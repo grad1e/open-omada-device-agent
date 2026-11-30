@@ -156,6 +156,11 @@ def detect_platform_capabilities(
         # Device Config -> IP Settings rewrites the LAN address, so it is
         # opt-in; a wrong push could cut the AP off from the controller.
         supports_ip_settings=_feature(values, "OMADA_CAP_IP_SETTINGS", False),
+        # Site roaming and band steering run through usteer. Installing it is
+        # the opt-in, as openNDS is for the portal.
+        supports_roaming=_feature(
+            values, "OMADA_CAP_ROAMING", wlan_possible and which("usteerd") is not None
+        ),
         radio_hardware=radio_hardware,
     )
 
@@ -188,6 +193,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_lldp",
         "supports_time_zone",
         "supports_ip_settings",
+        "supports_roaming",
     ):
         if getattr(capabilities, field):
             enabled.append(field.removeprefix("supports_"))

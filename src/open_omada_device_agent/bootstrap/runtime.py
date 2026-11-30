@@ -21,6 +21,7 @@ from ..adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
+from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
 from ..adapters.outbound.openwrt.lldp import OpenWrtLldpAdapter
 from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
@@ -195,6 +196,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 rogue_ap_scanner,
                 OpenWrtNetworkCheck(notifications.put),
                 OpenWrtSnmpAdapter(),
+                OpenWrtUsteerAdapter(capabilities=capabilities),
                 lldp,
                 OpenWrtTimeZoneAdapter(),
                 ip_settings,

@@ -40,6 +40,7 @@ class PlatformCapabilities:
     supports_lldp: bool = False
     supports_time_zone: bool = False
     supports_ip_settings: bool = False
+    supports_roaming: bool = False
     radio_hardware: tuple[RadioHardware, ...] = ()
 
     def hardware_for(self, band: RadioBand) -> RadioHardware | None:
