@@ -68,8 +68,9 @@ def session_fingerprint(profile: object) -> tuple[str, ...]:
     send it again, so it counts as a change like a new component.
     """
     components = component_fingerprint(profile.components_v2())  # type: ignore[attr-defined]
-    lan_setting = getattr(profile, "lan_setting", None)
-    if callable(lan_setting) and lan_setting() is not None:
+    # The switch, not the current report: the report is None for a LAN
+    # protocol Omada has no name for, or when ``uci`` fails.
+    if getattr(profile, "manages_lan_setting", False) is True:
         components = (*components, "local:lanSetting")
     return components
 

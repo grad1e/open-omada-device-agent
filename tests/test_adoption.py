@@ -710,22 +710,21 @@ def test_saved_components_change_only_after_a_full_sync_is_applied():
 def test_turning_on_ip_settings_asks_for_full_sync():
     from open_omada_device_agent.adoption import negotiation_version, session_fingerprint
 
-    class _Profile:
-        def __init__(self, report):
-            self._report = report
+    def profile(report):
+        return GenericOpenWrtAccessPointProfile(
+            AgentSettings.from_environment(),
+            ip_address=lambda: "192.0.2.10",
+            capabilities=PlatformCapabilities(platform="openwrt"),
+            lan_setting=report,
+        )
 
-        def components_v2(self):
-            return {"ssid": "2.0"}
+    off = session_fingerprint(profile(None))
+    on = session_fingerprint(profile(lambda: {"connType": 1}))
+    # LAN proto Omada has no name for (or uci failed): still managed.
+    unknown = session_fingerprint(profile(lambda: None))
 
-        def lan_setting(self):
-            return self._report
-
-    off = session_fingerprint(_Profile(None))
-    on = session_fingerprint(_Profile({"connType": 1}))
-    static = session_fingerprint(_Profile({"connType": 0, "ipAddr": "192.0.2.2"}))
-
-    assert off == ("ssid=2.0",)
-    assert on == static == ("ssid=2.0", "local:lanSetting")
+    assert "local:lanSetting" not in off
+    assert on == unknown == (*off, "local:lanSetting")
     assert negotiation_version(
         managed_reconnect=True, known_config_version=11, known_components=off, components=on
     ) == 0
