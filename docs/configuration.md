@@ -146,7 +146,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_80211V` | auto on OpenWrt with `uci` when the hostapd binary has WNM (`wnm_sleep_mode`; full `wpad` builds, not `wpad-basic`) | Also write `bss_transition` for Load Balance. Forcing it on with `wpad-basic` leaves the radio down |
 | `OMADA_CAP_SSID_VLAN` | on with `uci` | Put an SSID with a VLAN on a bridge with `br-lan.<id>`, so its traffic leaves the LAN ports tagged |
 | `OMADA_CAP_DYNAMIC_VLAN` | `false` | No effect yet. Dynamic VLAN is not implemented and is always refused |
-| `OMADA_CAP_MANAGEMENT_VLAN` | `false` | Accept management VLAN requests |
+| `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards. `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
 | `OMADA_CAP_DHCP_TRACKING` | auto on OpenWrt with `ubus` | Include observed DHCP lease clients |
 | `OMADA_CAP_OPTION82` | `false` | No effect yet. DHCP Option 82 is not implemented and is always refused |
@@ -194,8 +194,6 @@ starting cleanly.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `OMADA_MANAGEMENT_VLAN_INTERFACE` | empty | UCI network interface to update for management VLAN |
-| `OMADA_MANAGEMENT_VLAN_DEVICE` | empty | Base OpenWrt device, for example `br-lan` |
 | `OMADA_HOSTAPD_UBUS_IFACE` | empty | Leave empty. Reconnect and portal logout then find the client on any SSID and band. If set to a hostapd ubus object suffix, for example `phy1-ap0`, only that interface is used |
 | `OMADA_PORTAL_INTERFACE` | empty | Fallback nftables-only portal interface; unused when openNDS is installed |
 | `OMADA_PORTAL_REDIRECT_PORT` | `8080` | Fallback nftables-only local HTTP redirect port; unused when openNDS is installed |

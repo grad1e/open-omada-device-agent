@@ -21,6 +21,14 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- The Management VLAN (the AP's Config → General → Management VLAN) is now
+  applied by default, as on an EAP. The AP's LAN address moves to the VLAN,
+  and SSIDs without a VLAN stay untagged. If the AP cannot reach the
+  controller after 3 minutes, the old network and wireless config come
+  back. `OMADA_MANAGEMENT_VLAN_INTERFACE` and `OMADA_MANAGEMENT_VLAN_DEVICE`
+  are no longer used: `network.lan` must be on br-lan. Set
+  `OMADA_CAP_MANAGEMENT_VLAN=false` to refuse it.
+
 - SSID VLAN is on by default, as on an EAP. An SSID with a VLAN now joins
   bridge `br-ovlan<id>`, whose port `br-lan.<id>` tags its traffic on the
   LAN ports. Before, the SSID was put on `br-lan.<id>` directly, which

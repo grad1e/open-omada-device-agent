@@ -12,12 +12,12 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
-from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .management_vlan import management_vlan_id, untagged_network
 from .vlan_bridge import ssid_vlans_in_use, stale_vlan_bridge_lines, vlan_bridge_lines
 from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
@@ -61,15 +61,11 @@ class OpenWrtUciAdapter:
         self,
         runner: CommandRunner | None = None,
         *,
-        management_vlan_interface: str | None = None,
-        management_vlan_device: str | None = None,
         portal_network: str = "",
         state_file: Path | None = None,
         clock: Callable[[], datetime] = datetime.now,
     ) -> None:
         self._runner = runner or SubprocessRunner()
-        self._management_vlan_interface = management_vlan_interface
-        self._management_vlan_device = management_vlan_device
         self._portal_network = portal_network
         # MAC filter groups, WLAN schedules and their SSID links as last
         # applied. Changes arrive one rule at a time, so the state is saved to
@@ -92,12 +88,7 @@ class OpenWrtUciAdapter:
         capacity_warning = _capacity_warning(update, capabilities) if update.wlan_lists_complete else ""
         if capacity_warning:
             log.warning(capacity_warning)
-        errors = validate_update(
-            update,
-            capabilities,
-            management_vlan_interface=self._management_vlan_interface,
-            management_vlan_device=self._management_vlan_device,
-        )
+        errors = validate_update(update, capabilities)
         for wlan in update.wlans:
             log.info(
                 "SSID %s %s security: pskVer=%s pskCipher=%s pmfMode=%s 802.11r=%s mobilityDomain=%s"
@@ -175,8 +166,6 @@ class OpenWrtUciAdapter:
         batch = build_uci_batch(
             update,
             capabilities,
-            management_vlan_interface=self._management_vlan_interface,
-            management_vlan_device=self._management_vlan_device,
             current_htmodes=self._current_htmodes(update, radios),
             wireless_state=wireless_state,
             portal_network=self._portal_network,
@@ -186,7 +175,9 @@ class OpenWrtUciAdapter:
             schedule_changed=update.schedule is not None,
             now=self._clock(),
             # Without the wireless config every VLAN would look unused.
-            network_state=self._network_state(update) if read_state is not None else None,
+            network_state=self._network_state(update),
+            # Without the wireless config every VLAN would look unused.
+            clean_vlans=read_state is not None,
         )
         if not batch:
             self._commit_state(mac_filter, schedule)
@@ -332,7 +323,11 @@ class OpenWrtUciAdapter:
             log.warning("Could not save wireless state to %s: %s", self._state_file, exc)
 
     def _network_state(self, update: ApplyDeviceConfigurationCommand) -> WirelessState:
-        """``network`` sections, read when SSIDs change (to drop unused VLANs)."""
+        """``network`` sections, read when SSIDs change.
+
+        They show which VLAN bridges are unused and whether a management VLAN
+        moved untagged SSIDs to their own interface.
+        """
         if not (update.wlans or update.wlans_off or update.wlan_lists_complete):
             return {}
         result = self._runner.run(["uci", "-q", "show", "network"])
@@ -373,9 +368,6 @@ class OpenWrtUciAdapter:
 def validate_update(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
-    *,
-    management_vlan_interface: str | None = None,
-    management_vlan_device: str | None = None,
 ) -> tuple[str, ...]:
     errors: list[str] = []
     if (update.radios or update.wlans) and not capabilities.supports_wlan_config:
@@ -421,25 +413,6 @@ def validate_update(
         rssi = advanced.rssi_threshold
         if rssi is not None and rssi.enabled and rssi.value not in RSSI_THRESHOLD_RANGE:
             errors.append(f"RSSI Threshold for {advanced.band.value} must be -100 to -1 dBm")
-    if (
-        update.management_vlan is not None
-        and update.management_vlan.enabled
-        and not capabilities.supports_management_vlan
-    ):
-        errors.append("management VLAN requested but platform capability is disabled")
-    if (
-        update.management_vlan is not None
-        and update.management_vlan.enabled
-        and capabilities.supports_management_vlan
-    ):
-        if update.management_vlan.vlan_id is None:
-            errors.append("enabled management VLAN is missing managementVlanId")
-        interface = config.MANAGEMENT_VLAN_INTERFACE if management_vlan_interface is None else management_vlan_interface
-        device = config.MANAGEMENT_VLAN_DEVICE if management_vlan_device is None else management_vlan_device
-        if not interface or not device:
-            errors.append(
-                "OMADA_MANAGEMENT_VLAN_INTERFACE and OMADA_MANAGEMENT_VLAN_DEVICE are required"
-            )
     return tuple(dict.fromkeys(errors))
 
 
@@ -447,8 +420,6 @@ def build_uci_batch(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
     *,
-    management_vlan_interface: str | None = None,
-    management_vlan_device: str | None = None,
     current_htmodes: Mapping[str, str] | None = None,
     wireless_state: WirelessState | None = None,
     portal_network: str = "",
@@ -458,6 +429,7 @@ def build_uci_batch(
     schedule_changed: bool = False,
     now: datetime | None = None,
     network_state: WirelessState | None = None,
+    clean_vlans: bool = True,
 ) -> tuple[str, ...]:
     lines: list[str] = []
     mac_filter = mac_filter or MacFilterState()
@@ -502,18 +474,17 @@ def build_uci_batch(
     removed = _removed_ssid_sections(update, rebuilt | omitted | set(stale), wireless_state)
     for vlan_id in vlan_ids:
         network_lines.extend(vlan_bridge_lines(vlan_id))
-    if network_state:
+    network_state = network_state or {}
+    if network_state and clean_vlans:
         # VLAN bridges no SSID uses after this SET go, also after a delete.
+        # The management VLAN's bridge stays (management_vlan.py).
         in_use = set(vlan_ids) | ssid_vlans_in_use(wireless_state, rebuilt | omitted | set(removed))
+        management = management_vlan_id(network_state)
+        if management is not None:
+            in_use.add(management)
         network_lines.extend(stale_vlan_bridge_lines(network_state, in_use))
-    if update.management_vlan is not None:
-        network_lines.extend(
-            _management_vlan_lines(
-                update,
-                interface=(config.MANAGEMENT_VLAN_INTERFACE if management_vlan_interface is None else management_vlan_interface),
-                device=(config.MANAGEMENT_VLAN_DEVICE if management_vlan_device is None else management_vlan_device),
-            )
-        )
+    # With a management VLAN on, SSIDs without a VLAN stay untagged on br-lan.
+    untagged = untagged_network(network_state)
     if network_lines:
         lines.extend(network_lines)
         lines.append("commit network")
@@ -569,7 +540,7 @@ def build_uci_batch(
             off = schedule.ssid_off(ssid_id, band, now)
             lines.extend(_schedule_lines(section, wireless_state[section], off))
     for wlan in active_wlans:
-        lines.extend(_wlan_lines(wlan, capabilities, portal_network, radios))
+        lines.extend(_wlan_lines(wlan, capabilities, portal_network, radios, untagged))
         band_index = MAC_FILTER_BANDS.get(wlan.band)
         if band_index is not None:
             policy = mac_filter.policy(wlan.ssid_id, band_index)
@@ -800,10 +771,11 @@ def _wlan_lines(
     capabilities: PlatformCapabilities,
     portal_network: str = "",
     radios: Mapping[RadioBand, str] | None = None,
+    untagged: str = "lan",
 ) -> tuple[str, ...]:
     section = _wlan_section(wlan)
     device = _radio_section(wlan.band, wlan.radio_id, radios or {})
-    network = "lan"
+    network = untagged
     if wlan.vlan.vlan_id is not None and capabilities.supports_ssid_vlan:
         network = f"openomada_vlan{wlan.vlan.vlan_id}"
     elif wlan.portal.enabled and portal_network:
@@ -865,38 +837,6 @@ def _open_agent_ssid(options: Mapping[str, str]) -> bool:
         options.get(".type") == "wifi-iface"
         and options.get("openomada_managed") == "1"
         and options.get("encryption", "none") == "none"
-    )
-
-
-def _management_vlan_lines(
-    update: ApplyDeviceConfigurationCommand,
-    *,
-    interface: str,
-    device: str,
-) -> tuple[str, ...]:
-    management_vlan = update.management_vlan
-    if management_vlan is None:
-        return ()
-    if not interface or not device:
-        return ()
-    if not management_vlan.enabled:
-        return (
-            _set(
-                "network",
-                interface,
-                "device",
-                device,
-            ),
-        )
-    if management_vlan.vlan_id is None:
-        return ()
-    return (
-        _set(
-            "network",
-            interface,
-            "device",
-            f"{device}.{management_vlan.vlan_id}",
-        ),
     )
 
 

@@ -417,3 +417,28 @@ def test_tick_reaches_platform_and_command_ports():
     use_case.tick()
 
     assert ticks == ["platform", "command"]
+
+
+def test_management_vlan_reaches_the_command_ports():
+    # The IP Settings adapter (a command port) applies it with its rollback.
+    from open_omada_device_agent.contexts.networking.domain import ManagementVlan
+
+    platform = RecordingPort()
+    commands = RecordingPort(Result(changed=True))
+    use_case = ApplyDeviceConfiguration(
+        capability_detector=object,
+        platform_ports=(platform,),
+        command_ports=(commands,),
+    )
+
+    use_case.execute(
+        ApplyDeviceConfigurationCommand(
+            sequence_id=1,
+            config_version=None,
+            config_version_inc=1,
+            management_vlan=ManagementVlan(enabled=True, vlan_id=30),
+        )
+    )
+
+    assert len(commands.calls) == 1
+    assert platform.calls == []

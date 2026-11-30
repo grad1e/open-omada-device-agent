@@ -42,7 +42,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
-| Management VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter | [Management VLAN config](#management-vlan-config) |
+| Management VLAN configuration | 🟡 On by default, with the IP Settings rollback | [Management VLAN config](#management-vlan-config) |
 | Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs and names come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges | [Client telemetry](#client-telemetry) |
 | OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
 | Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
@@ -273,7 +273,15 @@ Status: 🟡
 
 Status: 🟡
 
-- Opt-in UCI device remapping via explicit local target variables.
+- On by default on OpenWrt with `uci`. Set `OMADA_CAP_MANAGEMENT_VLAN=false` to refuse it.
+- The controller sends `{"managementVlanEnable": "on", "managementVlanId": 30}` when a LAN network is picked under the AP's Config → General → Management VLAN, and `{"managementVlanEnable": "off"}` with no ID on every full sync while it is off (Observed: lab, 6.3.0.112).
+- The agent moves `network.lan` to bridge `br-ovlan<id>`, the same bridge an SSID on that VLAN uses, with port `br-lan.<id>`. The AP's address, firewall zone and IP Settings stay on `lan`, so its traffic leaves the LAN ports tagged.
+- SSIDs without a VLAN move to a new interface, `openomada_untagged`, on br-lan, so they stay untagged, as on an EAP (Inferred: an EAP keeps them untagged).
+- The old device is saved in `network.lan.openomada_mvlan_device`. "off" puts everything back only when that option is there, so a full sync does not touch an AP the agent did not change.
+- `network.lan` must be on br-lan (`OMADA_OPENWRT_LAN_BRIDGE`). If it is not, the agent refuses the setting.
+- The change uses the IP Settings rollback: the agent answers the SET first, copies the network and wireless config, and puts them back after 3 minutes if it cannot reach the controller. It then does not apply the same change again until the AP reboots.
+- Validated: lab, OpenWrt 25.12.6, uplink without VLAN 30. Setting VLAN 30 moved the AP's address to `br-ovlan30` (port `br-lan.30`) and the AP dropped off the network. Both SSIDs stayed on br-lan with their clients. After 3 minutes the watchdog put the network and wireless config back, the agent reconnected, and no VLAN device was left. Setting Default afterwards changed nothing. No controller `ERROR` lines.
+- Not tested: an uplink that carries the VLAN, where the AP should stay reachable.
 
 ### Client operations
 
@@ -876,7 +884,7 @@ them on a lab controller, never a production one.
 
 ### Management VLAN
 
-- Set a management VLAN on the AP and confirm it stays reachable from the controller, and that a bad VLAN rolls back (est. 10 min).
+- On an uplink that carries the VLAN, set a management VLAN on the AP and confirm it stays reachable from the controller. The rollback of a bad VLAN is Validated (est. 10 min).
 
 ### Fixed-IP reservation
 

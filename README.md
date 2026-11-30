@@ -46,7 +46,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
-| VLANs | 🧪 | SSID VLANs on by default (tagged on the LAN ports); management VLAN optional and not tested on a real network yet |
+| VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
 | Portal guest logout | ⏳ | The logout page a guest opens themselves. Unauthorize from the controller works |
 | Band steering | ⏳ | Load Balance only advertises 802.11k (and 802.11v with the full `wpad` package); nothing moves clients yet |

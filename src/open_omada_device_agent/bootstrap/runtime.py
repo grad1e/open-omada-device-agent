@@ -133,6 +133,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
 
     ip_settings = OpenWrtIpSettings(
         interface=settings.openwrt_lan_interface,
+        lan_bridge=settings.openwrt_lan_bridge,
         controller_endpoint=controller_endpoint,
         on_address_changed=address_changed,
     )
@@ -174,8 +175,6 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             capability_detector=lambda: capabilities,
             platform_ports=(
                 OpenWrtUciAdapter(
-                    management_vlan_interface=settings.management_vlan_interface,
-                    management_vlan_device=settings.management_vlan_device,
                     # Portal SSIDs go to the guest network only once the
                     # bootstrap built or found it.
                     portal_network=settings.portal_network

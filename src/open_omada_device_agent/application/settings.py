@@ -39,8 +39,6 @@ class AgentSettings:
     hostapd_ubus_iface: str
     portal_interface: str
     portal_redirect_port: int
-    management_vlan_interface: str
-    management_vlan_device: str
     openwrt_bootstrap: bool
     openwrt_bootstrap_lan: bool
     openwrt_lan_interface: str
