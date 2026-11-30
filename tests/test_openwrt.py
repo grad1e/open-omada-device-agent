@@ -4,7 +4,6 @@ import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
-import open_omada_device_agent.adapters.outbound.openwrt.uci as openwrt
 from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     OpenWrtUciAdapter,
     build_uci_batch,
@@ -419,35 +418,30 @@ def test_ssid_edit_without_vlan_runs_no_network_reload():
     assert ("ubus", "call", "network", "reload") not in [call[0] for call in runner.calls]
 
 
-def test_builds_management_vlan_device_mapping_when_configured(monkeypatch):
-    monkeypatch.setattr(openwrt.config, "MANAGEMENT_VLAN_INTERFACE", "lan")
-    monkeypatch.setattr(openwrt.config, "MANAGEMENT_VLAN_DEVICE", "br-lan")
-    update = parse_config_body(
-        {"managementVlan": {"managementVlanEnable": "on", "managementVlanId": 99}}
-    )
+def test_management_vlan_keeps_its_bridge_and_untagged_ssids_off_it():
+    # network.lan sits on the VLAN 30 bridge (management_vlan.py). A full
+    # sync with one SSID without a VLAN keeps that bridge and puts the SSID
+    # on the untagged interface, not on lan.
+    update = parse_config_body({"configVersion": 3, "ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab"}]}})
+    network = {
+        "lan": {".type": "interface", "device": "br-ovlan30", "openomada_mvlan_device": "br-lan"},
+        "openomada_untagged": {".type": "interface", "device": "br-lan"},
+        "openomada_vlan30": {".type": "interface"},
+        "openomada_vlan30_dev": {".type": "device"},
+    }
 
-    batch = build_uci_batch(update, _caps(supports_management_vlan=True))
+    batch = build_uci_batch(update, _caps(supports_ssid_vlan=True), network_state=network)
 
-    assert "set network.lan.device='br-lan.99'" in batch
-    assert "commit network" in batch
+    assert "set wireless.openomada_2g_lab.network='openomada_untagged'" in batch
+    assert not any("openomada_vlan30" in line for line in batch)
 
 
-def test_reconcile_rejects_enabled_management_vlan_without_target(monkeypatch):
-    monkeypatch.setattr(openwrt.config, "MANAGEMENT_VLAN_INTERFACE", "")
-    monkeypatch.setattr(openwrt.config, "MANAGEMENT_VLAN_DEVICE", "")
-    update = parse_config_body(
-        {"managementVlan": {"managementVlanEnable": "on", "managementVlanId": 99}}
-    )
-    runner = RecordingRunner()
+def test_untagged_ssid_stays_on_lan_without_management_vlan():
+    update = parse_config_body({"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "lab"}]}})
 
-    result = OpenWrtUciAdapter(runner).reconcile(
-        update,
-        _caps(supports_management_vlan=True),
-    )
+    batch = build_uci_batch(update, _caps(), network_state={"lan": {".type": "interface", "device": "br-lan"}})
 
-    assert result.applied is False
-    assert "OMADA_MANAGEMENT_VLAN_INTERFACE" in result.error
-    assert runner.calls == []
+    assert "set wireless.openomada_2g_lab.network='lan'" in batch
 
 
 def test_reconcile_accepts_portal_free_policy_as_passive_global_config():

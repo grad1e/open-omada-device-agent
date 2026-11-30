@@ -51,8 +51,6 @@ class AgentSettings(RuntimeAgentSettings):
             hostapd_ubus_iface=config.HOSTAPD_UBUS_IFACE,
             portal_interface=config.PORTAL_INTERFACE,
             portal_redirect_port=config.PORTAL_REDIRECT_PORT,
-            management_vlan_interface=config.MANAGEMENT_VLAN_INTERFACE,
-            management_vlan_device=config.MANAGEMENT_VLAN_DEVICE,
             openwrt_bootstrap=config.OPENWRT_BOOTSTRAP,
             openwrt_bootstrap_lan=config.OPENWRT_BOOTSTRAP_LAN,
             openwrt_lan_interface=config.OPENWRT_LAN_INTERFACE,

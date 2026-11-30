@@ -14,6 +14,9 @@ controller, so every change is guarded:
    again on the next full sync. The watchdog records it, and the agent does not
    apply that same change again until the AP reboots.
 
+The Management VLAN (management_vlan.py) runs through the same steps, in
+the same batch when one SET carries both.
+
 In DHCP mode the controller's fallback address is stored in the interface
 (``openomada_fallback``, ``openomada_fallback_gateway``) and added by
 ``dhcp_fallback.DhcpFallback`` while DHCP gets no lease.
@@ -39,7 +42,9 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpSetting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
-from .uci_syntax import uci_quote
+from .management_vlan import build_management_vlan_batch, moves_lan
+from .uci_syntax import parse_uci_show, uci_quote
+from .vlan_bridge import LAN_BRIDGE
 
 log = logging.getLogger("open_omada.ip_settings")
 
@@ -259,6 +264,7 @@ class OpenWrtIpSettings:
         self,
         *,
         interface: str = "lan",
+        lan_bridge: str = LAN_BRIDGE,
         runner: CommandRunner | None = None,
         controller_endpoint: Endpoint = lambda: None,
         connect: Connect | None = None,
@@ -267,11 +273,13 @@ class OpenWrtIpSettings:
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
         network_config: Path = Path("/etc/config/network"),
+        wireless_config: Path = Path("/etc/config/wireless"),
         state_dir: Path = Path("/tmp/open-omada-ip-settings"),
         confirm_timeout: float = CONFIRM_TIMEOUT,
         on_address_changed: Callable[[], None] = lambda: None,
     ) -> None:
         self._interface = interface
+        self._lan_bridge = lan_bridge
         self._runner = runner or SubprocessRunner()
         self._endpoint = controller_endpoint
         self._connect = connect or _tcp_reachable
@@ -280,6 +288,7 @@ class OpenWrtIpSettings:
         self._sleep = sleep
         self._clock = clock
         self._network_config = network_config
+        self._wireless_config = wireless_config
         self._state_dir = state_dir
         self._confirm_timeout = confirm_timeout
         self._on_address_changed = on_address_changed
@@ -299,22 +308,52 @@ class OpenWrtIpSettings:
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
+        batch: list[str] = []
+        moved = False
         setting = update.lan_ip
-        if setting is None:
-            return ReconciliationResult(applied=True, changed=False)
-        if not capabilities.supports_ip_settings:
+        if setting is not None and not capabilities.supports_ip_settings:
             log.info("IP Settings received; not applied (OMADA_CAP_IP_SETTINGS=false or no uci)")
-            return ReconciliationResult(applied=True, changed=False)
-        error = validate_lan_setting(setting)
-        if error:
-            return ReconciliationResult(applied=False, changed=False, error=error)
-        shown = self._runner.run(["uci", "-q", "show", f"network.{self._interface}"])
-        options = parse_interface_show(shown.stdout, self._interface)
-        if not options:
+        elif setting is not None:
+            error = validate_lan_setting(setting)
+            if error:
+                return ReconciliationResult(applied=False, changed=False, error=error)
+            shown = self._runner.run(["uci", "-q", "show", f"network.{self._interface}"])
+            options = parse_interface_show(shown.stdout, self._interface)
+            if not options:
+                return ReconciliationResult(
+                    applied=False, changed=False, error=f"network.{self._interface} not found"
+                )
+            ip_lines = build_ip_batch(setting, options, self._interface)
+            batch += ip_lines
+            moved = bool(ip_lines) and _address_changes(current_lan_setting(options), setting)
+        vlan = update.management_vlan
+        if vlan is not None and vlan.enabled and not capabilities.supports_management_vlan:
             return ReconciliationResult(
-                applied=False, changed=False, error=f"network.{self._interface} not found"
+                applied=False, changed=False,
+                error="management VLAN requested but platform capability is disabled",
             )
-        batch = build_ip_batch(setting, options, self._interface)
+        if vlan is not None and capabilities.supports_management_vlan:
+            network = self._runner.run(["uci", "-q", "show", "network"])
+            wireless = self._runner.run(["uci", "-q", "show", "wireless"])
+            if network.returncode != 0 or wireless.returncode != 0:
+                return ReconciliationResult(
+                    applied=False, changed=False,
+                    error="cannot read the network or wireless config for the management VLAN",
+                )
+            vlan_lines, error = build_management_vlan_batch(
+                vlan,
+                parse_uci_show(network.stdout, "network"),
+                parse_uci_show(wireless.stdout),
+                interface=self._interface,
+                lan_bridge=self._lan_bridge,
+            )
+            if error:
+                return ReconciliationResult(applied=False, changed=False, error=error)
+            if vlan_lines:
+                log.info("Management VLAN: %s in %.0fs", "on " + str(vlan.vlan_id) if vlan.enabled else "off", APPLY_DELAY)
+            batch += vlan_lines
+            # The address moves to another VLAN; the session is bound to the old one.
+            moved = moved or moves_lan(vlan_lines, self._interface)
         if not batch:
             return ReconciliationResult(applied=True, changed=False)
         if self._rolled_back(batch):
@@ -324,10 +363,8 @@ class OpenWrtIpSettings:
             )
             return ReconciliationResult(applied=True, changed=False)
         log.info(
-            "IP Settings: switching %s to %s%s in %.0fs (rollback after %.0fs without the controller)",
+            "IP Settings: changing %s in %.0fs (rollback after %.0fs without the controller)",
             self._interface,
-            setting.mode,
-            f" {static_cidr(setting)}" if setting.mode == "static" else "",
             APPLY_DELAY,
             self._confirm_timeout,
         )
@@ -337,8 +374,6 @@ class OpenWrtIpSettings:
         if not self._busy.acquire(blocking=False):
             log.info("IP Settings: a change is still pending; this one is not applied")
             return ReconciliationResult(applied=True, changed=False)
-        moved = _address_changes(current_lan_setting(options), setting)
-
         def job() -> None:
             try:
                 self._apply(batch, moved=moved)
@@ -366,28 +401,39 @@ class OpenWrtIpSettings:
         token = uuid.uuid4().hex[:12]
         self._state_dir.mkdir(parents=True, exist_ok=True)
         rollback = self._state_dir / f"network.{token}"
+        wireless_rollback = self._state_dir / f"wireless.{token}"
         confirm = self._state_dir / f"confirmed.{token}"
+        wireless = any(line.startswith(("set wireless.", "delete wireless.")) for line in batch)
         shutil.copyfile(self._network_config, rollback)
+        if wireless:
+            shutil.copyfile(self._wireless_config, wireless_rollback)
+        commits = ["commit network", *(["commit wireless"] if wireless else [])]
 
         result = self._runner.run(
-            ["uci", "-q", "batch"], input_text="\n".join([*batch, "commit network"]) + "\n"
+            ["uci", "-q", "batch"], input_text="\n".join([*batch, *commits]) + "\n"
         )
         if result.returncode != 0:
             self._runner.run(["uci", "revert", "network"])
+            if wireless:
+                self._runner.run(["uci", "revert", "wireless"])
             log.warning("IP Settings: uci batch failed; nothing changed")
             rollback.unlink(missing_ok=True)
+            wireless_rollback.unlink(missing_ok=True)
             return
 
         self._spawn(_watchdog_script(
             rollback=rollback,
             confirm=confirm,
             network_config=self._network_config,
+            wireless=(wireless_rollback, self._wireless_config) if wireless else None,
             timeout=self._confirm_timeout,
             rejected=self._rejected_file,
             fingerprint=_fingerprint(batch),
         ))
         started = self._clock()
         self._runner.run(["/etc/init.d/network", "reload"])
+        if wireless:
+            self._runner.run(["wifi", "reload"])
         if moved:
             # The controller session is bound to the old address.
             self._on_address_changed()
@@ -429,16 +475,23 @@ def _watchdog_script(
     timeout: float,
     rejected: Path,
     fingerprint: str,
+    wireless: tuple[Path, Path] | None = None,
 ) -> str:
     # The change is recorded as rolled back (and the copy removed) only when
     # the old config was really put back; otherwise the copy is kept for a
     # manual restore and the agent may retry the change.
+    # The wireless copy, when there is one, goes back first: the network
+    # reload then brings up SSIDs on the networks they had.
+    wireless_copy, wireless_config = wireless if wireless else (None, None)
+    restore_wireless = f"cp '{wireless_copy}' '{wireless_config}' && " if wireless_copy else ""
+    reload_wifi = "wifi reload; " if wireless_copy else ""
+    remove = f"'{rollback}'" + (f" '{wireless_copy}'" if wireless_copy else "")
     return (
         f"sleep {int(timeout)}; "
-        f"if [ -f '{confirm}' ]; then rm -f '{confirm}' '{rollback}' '{rejected}'; exit 0; fi; "
-        f"if cp '{rollback}' '{network_config}'; then "
-        "/etc/init.d/network reload; "
-        f"rm -f '{rollback}'; echo {fingerprint} > '{rejected}'; "
+        f"if [ -f '{confirm}' ]; then rm -f '{confirm}' {remove} '{rejected}'; exit 0; fi; "
+        f"if {restore_wireless}cp '{rollback}' '{network_config}'; then "
+        f"/etc/init.d/network reload; {reload_wifi}"
+        f"rm -f {remove}; echo {fingerprint} > '{rejected}'; "
         "logger -t open-omada 'IP Settings rolled back: controller unreachable'; "
         "else "
         f"logger -t open-omada 'IP Settings rollback FAILED: restore {network_config} from {rollback} by hand'; "

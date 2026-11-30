@@ -213,11 +213,6 @@ HOSTAPD_UBUS_IFACE = os.getenv("OMADA_HOSTAPD_UBUS_IFACE", "").strip()
 PORTAL_INTERFACE = os.getenv("OMADA_PORTAL_INTERFACE", "").strip()
 PORTAL_REDIRECT_PORT = _int("OMADA_PORTAL_REDIRECT_PORT", 8080)
 
-# Optional management VLAN reconciliation. These must be explicit because the
-# wrong OpenWrt network target can move the AP out of reach.
-MANAGEMENT_VLAN_INTERFACE = os.getenv("OMADA_MANAGEMENT_VLAN_INTERFACE", "").strip()
-MANAGEMENT_VLAN_DEVICE = os.getenv("OMADA_MANAGEMENT_VLAN_DEVICE", "").strip()
-
 # OpenWrt bootstrap. These settings are applied idempotently before ECSP
 # discovery so a Wi-Fi-only OpenWrt device can create br-lan, bind openNDS, and
 # optionally expose lab management on the WAN uplink.

@@ -127,7 +127,9 @@ def detect_platform_capabilities(
         # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
         supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),
         supports_dynamic_vlan=_feature(values, "OMADA_CAP_DYNAMIC_VLAN", False),
-        supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", False),
+        # Management VLAN: network.lan moves to the VLAN bridge, with the IP
+        # Settings rollback (management_vlan.py, ip_settings.py).
+        supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", openwrt and has_uci),
         supports_portal=_feature(values, "OMADA_CAP_PORTAL", openwrt and has_opennds),
         supports_dhcp_tracking=_feature(values, "OMADA_CAP_DHCP_TRACKING", openwrt and has_ubus),
         supports_option82=_feature(values, "OMADA_CAP_OPTION82", False),
