@@ -20,7 +20,6 @@ from ....application.contracts import PlatformCapabilities
 
 log = logging.getLogger("open_omada.openwrt.device_commands")
 
-NFT_CLIENT_TABLE = "openomada_clients"
 
 
 @dataclass(frozen=True)
@@ -154,7 +153,6 @@ class OpenWrtClientControlAdapter:
         runner: CommandRunner | None = None,
         *,
         hostapd_iface: str | None = None,
-        block_interface: str | None = None,
         blocklist: HostapdClientBlocklist | None = None,
         rate_limits: ClientRateLimits | None = None,
     ) -> None:
@@ -164,9 +162,6 @@ class OpenWrtClientControlAdapter:
         self._rate_limits = rate_limits
         self._hostapd_iface = (
             config.HOSTAPD_UBUS_IFACE if hostapd_iface is None else hostapd_iface
-        )
-        self._block_interface = (
-            config.CLIENT_BLOCK_INTERFACE if block_interface is None else block_interface
         )
 
     def validate_update(
@@ -204,7 +199,6 @@ class OpenWrtClientControlAdapter:
 
         needs_hostapd = False
         needs_block = False
-        needs_nft_block = False
         for operation in update.client_operations:
             code = operation.operation_code
             try:
@@ -225,11 +219,6 @@ class OpenWrtClientControlAdapter:
                 needs_hostapd = True
             elif code in _BAN_CODES:
                 needs_block = True
-                # Lock to AP never adds the nftables rule.
-                needs_nft_block = needs_nft_block or code in {
-                    ClientOperationCode.BLOCK,
-                    ClientOperationCode.UNBLOCK,
-                }
                 try:
                     if not is_unicast_mac(MacAddress(operation.client_mac).value):
                         errors.append(
@@ -248,12 +237,6 @@ class OpenWrtClientControlAdapter:
             errors.append(f"invalid hostapd ubus interface: {self._hostapd_iface!r}")
         if needs_block and not capabilities.has_ubus:
             errors.append("client block/unblock requires ubus")
-        # The nftables rule is an optional extra on top of the Wi-Fi block.
-        if needs_nft_block and self._block_interface:
-            if not capabilities.has_nft:
-                errors.append("OMADA_CLIENT_BLOCK_INTERFACE requires nft")
-            elif not _valid_interface(self._block_interface):
-                errors.append(f"invalid client block interface: {self._block_interface!r}")
         return tuple(dict.fromkeys(errors))
 
     def reconcile(
@@ -538,57 +521,7 @@ class OpenWrtClientControlAdapter:
         )
         if error:
             return DeviceCommandResult(applied=False, error=error)
-        # Lock to AP only keeps the client off this AP's Wi-Fi. The optional
-        # nftables rule drops all its traffic, which is for Block only.
-        if reason != BLOCK or not self._block_interface:
-            return DeviceCommandResult(applied=True, changed=changed)
-        result = self._set_client_block_nft(mac, blocked=blocked)
-        return DeviceCommandResult(
-            applied=result.applied, changed=changed or result.changed, error=result.error
-        )
-
-    def _set_client_block_nft(self, mac: str, *, blocked: bool) -> DeviceCommandResult:
-        ensured = self._ensure_client_block_table()
-        if not ensured.applied:
-            return ensured
-        action = "add" if blocked else "delete"
-        result = self._runner.run(
-            [
-                "nft",
-                action,
-                "element",
-                "bridge",
-                NFT_CLIENT_TABLE,
-                "blocked_macs",
-                "{",
-                mac,
-                "}",
-            ]
-        )
-        if result.returncode != 0:
-            if not blocked and _is_missing_nft_element(result):
-                return DeviceCommandResult(applied=True, changed=ensured.changed)
-            return DeviceCommandResult(
-                applied=False,
-                changed=ensured.changed,
-                error=(result.stderr or result.stdout or f"nft {action} element failed").strip(),
-            )
-        return DeviceCommandResult(applied=True, changed=True)
-
-    def _ensure_client_block_table(self) -> DeviceCommandResult:
-        existing = self._runner.run(["nft", "list", "table", "bridge", NFT_CLIENT_TABLE])
-        if existing.returncode == 0:
-            return DeviceCommandResult(applied=True, changed=False)
-        loaded = self._runner.run(
-            ["nft", "-f", "-"],
-            input_text=build_client_block_nftables_rules(self._block_interface),
-        )
-        if loaded.returncode != 0:
-            return DeviceCommandResult(
-                applied=False,
-                error=(loaded.stderr or loaded.stdout or "nft client table load failed").strip(),
-            )
-        return DeviceCommandResult(applied=True, changed=True)
+        return DeviceCommandResult(applied=True, changed=changed)
 
 
 _BAN_CODES = frozenset(
@@ -600,36 +533,6 @@ _BAN_CODES = frozenset(
         ClientOperationCode.LOCK_ALLOW,
     }
 )
-
-
-def build_client_block_nftables_rules(interface: str) -> str:
-    if not _valid_interface(interface):
-        raise ValueError(f"invalid client block interface: {interface!r}")
-    return "\n".join(
-        (
-            f"table bridge {NFT_CLIENT_TABLE} {{",
-            "  set blocked_macs {",
-            "    type ether_addr",
-            "  }",
-            "  chain forward {",
-            "    type filter hook forward priority -300; policy accept;",
-            f"    iifname \"{interface}\" ether saddr @blocked_macs drop",
-            "  }",
-            "}",
-        )
-    ) + "\n"
-
-
-def _is_missing_nft_element(result: object) -> bool:
-    text = " ".join(
-        str(value).lower()
-        for value in (getattr(result, "stderr", ""), getattr(result, "stdout", ""))
-    )
-    return "no such file" in text or "does not exist" in text or "not found" in text
-
-
-def _valid_interface(value: str) -> bool:
-    return bool(re.fullmatch(r"[A-Za-z0-9_.:-]{1,32}", value))
 
 
 def _valid_object_suffix(value: str) -> bool:

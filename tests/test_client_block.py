@@ -80,7 +80,6 @@ def _op(code, mac=MAC):
 
 
 def _adapter(hostapd, tmp_path, **kwargs):
-    kwargs.setdefault("block_interface", "")
     blocklist = HostapdClientBlocklist(tmp_path / "blocks.json", hostapd)
     return OpenWrtClientControlAdapter(hostapd, blocklist=blocklist, **kwargs), blocklist
 
@@ -240,7 +239,7 @@ def test_block_fails_when_list_cannot_be_saved(tmp_path):
     hostapd = _Hostapd()
     (tmp_path / "dir").mkdir()
     blocklist = HostapdClientBlocklist(tmp_path / "dir", hostapd)  # a directory
-    adapter = OpenWrtClientControlAdapter(hostapd, block_interface="", blocklist=blocklist)
+    adapter = OpenWrtClientControlAdapter(hostapd, blocklist=blocklist)
 
     result = adapter.reconcile(_op(0), _caps())
 
@@ -268,17 +267,6 @@ def test_block_needs_ubus_but_not_nft_or_interface(tmp_path):
     assert "client block/unblock requires ubus" in adapter.validate_update(
         _op(0), _caps(has_ubus=False)
     )
-
-
-def test_block_interface_still_adds_nftables_rule(tmp_path):
-    hostapd = _Hostapd()
-    adapter, _ = _adapter(hostapd, tmp_path, block_interface="br-lan")
-
-    result = adapter.reconcile(_op(0), _caps())
-
-    assert result.applied is True
-    assert all(MAC in bans for bans in hostapd.bans.values())
-    assert ("nft", "add", "element", "bridge", "openomada_clients", "blocked_macs", "{", MAC, "}") in hostapd.calls
 
 
 def test_unreadable_state_file_starts_empty(tmp_path):
@@ -337,7 +325,7 @@ def test_block_reports_no_change_when_every_ban_fails_for_known_mac(tmp_path):
 
 def test_adapter_reads_no_block_file_until_used(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    OpenWrtClientControlAdapter(_Hostapd(), block_interface="")
+    OpenWrtClientControlAdapter(_Hostapd())
     assert list(tmp_path.iterdir()) == []
 
 
@@ -593,16 +581,6 @@ def test_new_interface_gets_locked_clients_too(tmp_path):
     assert MAC in hostapd.bans["phy1-ap1"]
 
 
-def test_lock_does_not_touch_the_nftables_block_rule(tmp_path):
-    hostapd = _Hostapd()
-    adapter, _ = _adapter(hostapd, tmp_path, block_interface="br-guest")
-
-    result = adapter.reconcile(_op(6), _caps())
-
-    assert result.applied
-    assert not any(args[0] == "nft" for args in hostapd.calls)
-
-
 def test_lock_allow_lifts_a_lock_ban_here(tmp_path):
     # LOCK_ALLOW (10) goes to the AP the client is locked to.
     hostapd = _Hostapd()
@@ -729,9 +707,11 @@ def test_lock_of_a_broadcast_mac_is_refused(tmp_path):
     assert any("broadcast" in error for error in errors)
 
 
-def test_lock_works_without_nft_even_with_a_block_interface_set(tmp_path):
+def test_block_and_lock_need_no_nft(tmp_path):
     hostapd = _Hostapd()
-    adapter, _ = _adapter(hostapd, tmp_path, block_interface="br-guest")
+    adapter, _ = _adapter(hostapd, tmp_path)
+    assert adapter.reconcile(_op(0), _caps(has_nft=False)).applied
+    assert not any(args[0] == "nft" for args in hostapd.calls)
 
     result = adapter.reconcile(_op(6), _caps(has_nft=False))
 

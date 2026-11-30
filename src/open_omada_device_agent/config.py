@@ -203,11 +203,9 @@ LED_TRIGGER_PATH = os.getenv("OMADA_LED_TRIGGER_PATH", "").strip()
 LED_LOCATE_TRIGGER = os.getenv("OMADA_LED_LOCATE_TRIGGER", "timer")
 LED_DEFAULT_TRIGGER = os.getenv("OMADA_LED_DEFAULT_TRIGGER", "none")
 
-# Optional client operations. Reconnect/deauth uses OpenWrt hostapd ubus
-# objects, while block/unblock uses an nftables bridge table to drop traffic
-# from the client MAC after association.
+# Optional client operations. Reconnect, Block and Lock to AP use OpenWrt
+# hostapd ubus objects.
 HOSTAPD_UBUS_IFACE = os.getenv("OMADA_HOSTAPD_UBUS_IFACE", "").strip()
-CLIENT_BLOCK_INTERFACE = os.getenv("OMADA_CLIENT_BLOCK_INTERFACE", "").strip()
 
 # Optional captive-portal fallback. On OpenWrt, openNDS is preferred when
 # installed. These settings are used only by the older nftables-only redirect

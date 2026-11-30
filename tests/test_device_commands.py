@@ -9,7 +9,6 @@ from open_omada_device_agent.adapters.outbound.openwrt.client_rates import Clien
 from open_omada_device_agent.adapters.outbound.openwrt.device_commands import (
     OpenWrtClientControlAdapter,
     SysfsLedAdapter,
-    build_client_block_nftables_rules,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
@@ -30,13 +29,9 @@ def _caps(**overrides):
 @dataclass
 class RecordingRunner:
     calls: list[tuple[tuple[str, ...], str | None]] = field(default_factory=list)
-    client_table_exists: bool = True
 
     def run(self, args, *, input_text=None):
-        command = tuple(args)
-        self.calls.append((command, input_text))
-        if command == ("nft", "list", "table", "bridge", "openomada_clients"):
-            return CommandResult(returncode=0 if self.client_table_exists else 1)
+        self.calls.append((tuple(args), input_text))
         return CommandResult(returncode=0)
 
 
@@ -146,7 +141,6 @@ def test_openwrt_client_control_reconnects_client_through_hostapd_ubus():
     result = OpenWrtClientControlAdapter(
         runner,
         hostapd_iface="wlan0",
-        block_interface="br-guest",
     ).reconcile(update, _caps())
 
     assert result.applied is True
@@ -285,42 +279,6 @@ def test_openwrt_client_control_rejects_client_config_without_opennds():
     assert "requires openNDS" in result.error
 
 
-def test_openwrt_client_control_blocks_client_with_bridge_nftables(tmp_path):
-    update = parse_config_body(
-        {"clientOperation": [{"clientMac": "aa:bb:cc:dd:ee:ff", "operation": 0}]}
-    )
-    runner = RecordingRunner(client_table_exists=False)
-
-    result = OpenWrtClientControlAdapter(
-        runner,
-        hostapd_iface="wlan0",
-        block_interface="br-guest",
-        blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
-    ).reconcile(update, _caps())
-
-    assert result.applied is True
-    assert result.changed is True
-    # The Wi-Fi block comes first; the nftables rule is the optional extra.
-    assert runner.calls.pop(0)[0] == ("ubus", "list", "hostapd.*")
-    assert runner.calls[0][0] == ("nft", "list", "table", "bridge", "openomada_clients")
-    assert runner.calls[1][0] == ("nft", "-f", "-")
-    assert "table bridge openomada_clients" in (runner.calls[1][1] or "")
-    assert runner.calls[2] == (
-        (
-            "nft",
-            "add",
-            "element",
-            "bridge",
-            "openomada_clients",
-            "blocked_macs",
-            "{",
-            "aa:bb:cc:dd:ee:ff",
-            "}",
-        ),
-        None,
-    )
-
-
 def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables(tmp_path):
     update = parse_config_body(
         {
@@ -335,7 +293,6 @@ def test_openwrt_client_control_applies_rate_limits_with_bridge_nftables(tmp_pat
     result = OpenWrtClientControlAdapter(
         runner,
         hostapd_iface="wlan0",
-        block_interface="br-guest",
         rate_limits=ClientRateLimits(tmp_path / "rates.json", runner),
     ).reconcile(update, _caps(supports_client_rate_limits=True))
 
@@ -368,17 +325,10 @@ def test_openwrt_client_control_rejects_rate_limits_when_capability_is_disabled(
     result = OpenWrtClientControlAdapter(
         RecordingRunner(),
         hostapd_iface="wlan0",
-        block_interface="br-guest",
     ).reconcile(update, _caps(supports_client_rate_limits=False))
 
     assert result.applied is False
     assert "client rate-limit requested" in result.error
-
-
-def test_build_client_block_nftables_rules_validates_interface():
-    rules = build_client_block_nftables_rules("br-guest")
-
-    assert "iifname \"br-guest\" ether saddr @blocked_macs drop" in rules
 
 
 class _KernelLed:
@@ -548,13 +498,13 @@ def test_openwrt_client_control_accepts_repeated_portal_login():
 
 
 def test_openwrt_client_control_keeps_changed_when_a_later_step_fails(tmp_path):
-    # Rate limits load, then blocking a client fails: the result still says
+    # Rate limits load, then reconnecting a client fails: the result still says
     # the AP changed.
-    class FailingBlockRunner(RecordingRunner):
+    class FailingReconnectRunner(RecordingRunner):
         def run(self, args, *, input_text=None):
-            if tuple(args[:3]) == ("nft", "add", "element"):
+            if tuple(args[:2]) == ("ubus", "call"):
                 self.calls.append((tuple(args), input_text))
-                return CommandResult(returncode=1, stderr="nft add failed")
+                return CommandResult(returncode=1, stderr="ubus call failed")
             return super().run(args, input_text=input_text)
 
     update = parse_config_body(
@@ -563,46 +513,21 @@ def test_openwrt_client_control_keeps_changed_when_a_later_step_fails(tmp_path):
                 "action": 0,
                 "clientRateLimit": [{"mac": "02:aa:bb:cc:dd:01", "down": 1024, "up": 512}],
             },
-            "clientOperation": [{"clientMac": "02:aa:bb:cc:dd:02", "operation": 0}],
+            "clientOperation": [{"clientMac": "02:aa:bb:cc:dd:02", "operation": 2}],
         }
     )
 
-    runner = FailingBlockRunner()
+    runner = FailingReconnectRunner()
     result = OpenWrtClientControlAdapter(
         runner,
         blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
         rate_limits=ClientRateLimits(tmp_path / "rates.json", runner),
         hostapd_iface="wlan0",
-        block_interface="br-guest",
     ).reconcile(update, _caps(supports_client_rate_limits=True))
 
     assert result.applied is False
     assert result.changed is True
-    assert "nft add failed" in result.error
-
-
-def test_openwrt_client_control_keeps_changed_when_block_table_was_created(tmp_path):
-    # The block table is created, then adding the client fails.
-    class FailingAddRunner(RecordingRunner):
-        def run(self, args, *, input_text=None):
-            if tuple(args[:3]) == ("nft", "add", "element"):
-                self.calls.append((tuple(args), input_text))
-                return CommandResult(returncode=1, stderr="nft add failed")
-            return super().run(args, input_text=input_text)
-
-    update = parse_config_body({"clientOperation": [{"clientMac": "02:aa:bb:cc:dd:02", "operation": 0}]})
-
-    runner = FailingAddRunner(client_table_exists=False)
-    result = OpenWrtClientControlAdapter(
-        runner,
-        blocklist=HostapdClientBlocklist(tmp_path / "blocks.json", runner),
-        hostapd_iface="wlan0",
-        block_interface="br-guest",
-    ).reconcile(update, _caps())
-
-    assert result.applied is False
-    assert result.changed is True
-    assert "nft add failed" in result.error
+    assert result.error
 
 
 def test_full_sync_without_rate_config_clears_saved_limits(tmp_path):
