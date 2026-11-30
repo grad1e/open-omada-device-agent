@@ -571,6 +571,19 @@ Status: 🟡
 - OFDMA (`ofdma`) is not applied. The agent hides the controller's OFDMA checkbox and reports OFDMA as on for Wi-Fi 6 radios, so the key is not expected. OpenWrt has no switch for it.
 - Other `qosConfig_*` WMM/EDCA fields are accepted without local changes.
 
+### Site roaming settings (Wireless Features)
+
+- Nothing is applied and nothing is built. The controller did not send these settings to the AP.
+  - Observed: lab, 6.3.0.112. Each of these was changed and saved on its own: Fast Roaming on, Non-Stick Roaming on and off, Ping-Pong Roaming Suppression on (threshold 4), AI Roaming on, and Band Steering from Prefer 5 GHz / 6 GHz to Balance. Every save succeeded.
+  - Observed: every save sent only two SETs, one with `wirelessAdv_2G` and `wirelessAdv_5G` and one with `controllerSetting`. The radio values were the same as before the save. `controllerSetting` held only `logoutDomain`.
+  - Observed: no `roaming` key, no roaming command and no other SET key arrived. No SSID SET came for Fast Roaming either.
+- The controller lists these features as Incompatible for this AP, so it probably skips them (Inferred).
+  - The Fast Roaming checkbox only means something on the controller side. 802.11r is still set per SSID.
+- The key `roaming` has the type `IssuedRoamingInfo`. Its fields are `fastRoaming`, `aiRoaming`, `nonStickRoaming`, `nonPingpangRoaming`, `dualBand11kReport`, `forceDisassociation`, `probeClients`, `requestNeighbor` and `fullNeighborIntv`, plus neighbour, topology and ping-pong lists (Observed: controller 6.3.0.112 message classes).
+  - Unknown: when a real EAP gets this key. It looks tied to the EAP's own roaming engine, which OpenWrt does not have.
+- OpenWrt has no switch for Non-Stick, Ping-Pong or AI Roaming. These need a steering daemon such as `usteer` (see Parked work).
+- Band Steering also sent nothing. It is covered by the same parked `usteer` work.
+
 ### Network Check
 
 Status: 🟡
@@ -796,7 +809,7 @@ What would unblock it:
 Why it is parked:
 
 - Keys the agent does not know are refused with a local error, after the known keys in the same SET are applied.
-- Settings not used in the lab yet (for example SSID rate limits, band steering, roaming, ACL, mesh, reboot schedule, device account) may send such keys.
+- Settings not used in the lab yet (for example SSID rate limits, ACL, mesh, reboot schedule, device account) may send such keys.
 
 What would unblock it:
 
