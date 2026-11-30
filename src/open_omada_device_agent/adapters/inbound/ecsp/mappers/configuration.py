@@ -24,6 +24,9 @@ from .....contexts.wireless.domain import (
 from .....contexts.wireless.schedule import (
     ScheduleAssocRule, ScheduleChange, ScheduleListRule, SchedulePeriod,
 )
+from .....contexts.wireless.steering import (
+    BandSteeringMode, BandSteeringSettings, RoamingSettings,
+)
 from .....shared.domain import SecretValue
 
 AccessPointConfigUpdate = ApplyDeviceConfigurationCommand
@@ -116,6 +119,8 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "lldp",
     "snmp",
     "timeSetting",
+    "roaming",
+    "bandSteering",
     "wifiControlLed",
 } | set(NETWORK_CHECK_KEYS)
 
@@ -224,6 +229,8 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         rogue_ap_scan=body.get("rogueApScan") is not None,
         network_checks=_parse_network_checks(body),
         snmp=_parse_snmp(body.get("snmp")),
+        roaming=_parse_roaming(body.get("roaming")),
+        band_steering=_parse_band_steering(body.get("bandSteering")),
         lldp=_parse_lldp(body.get("lldp")),
         time_zone=parse_time_zone(body),
         lan_ip=_parse_lan_setting(body.get("lanSetting")),
@@ -347,6 +354,47 @@ def _parse_snmp(raw: Any) -> SnmpConfig | None:
         v3_privacy_mode=number("v3PrivacyMode", 1),
         v3_privacy_password=secret("v3PrivacyPassword"),
     )
+
+
+def _parse_roaming(raw: Any) -> RoamingSettings | None:
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "roaming")
+    # Ping-Pong Suppression also sends ``pingpangParameter`` (15 thresholds).
+    # Nothing uses them, so they are not read.
+
+    def flag(key: str) -> bool:
+        return bool(_optional_bool(data.get(key)))
+
+    return RoamingSettings(
+        non_stick=flag("nonStickRoaming"),
+        ping_pong_suppression=flag("nonPingpangRoaming"),
+        ai_roaming=flag("aiRoaming"),
+        fast_roaming=flag("fastRoaming"),
+        dual_band=flag("dualBand"),
+        force_disassociation=flag("forceDisassoc"),
+    )
+
+
+def _parse_band_steering(raw: Any) -> BandSteeringSettings | None:
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "bandSteering")
+    mode = _optional_int(data.get("mode"))
+    if mode is None:
+        # bandSteer 1.0 sends ``enable`` and thresholds but no mode; the
+        # agent advertises 1.1. Read it as on/off just in case (Observed:
+        # lab, 1.0 sends the same body for Prefer and Balance).
+        enabled = _optional_bool(data.get("enable"))
+        if enabled is None:
+            raise ValueError("bandSteering needs mode or enable")
+        return BandSteeringSettings(
+            BandSteeringMode.PREFER_HIGH_BAND if enabled else BandSteeringMode.DISABLE
+        )
+    try:
+        return BandSteeringSettings(BandSteeringMode(mode))
+    except ValueError:
+        raise ValueError(f"unknown bandSteering mode {mode}") from None
 
 
 def _parse_network_checks(body: Mapping[str, Any]) -> tuple[NetworkCheckRequest, ...]:

@@ -12,6 +12,7 @@ from ..contexts.wireless.domain import (
     MacFilterChange, RadioAdvancedConfig, RadioBand, RadioConfig, WirelessNetwork,
 )
 from ..contexts.wireless.schedule import ScheduleChange
+from ..contexts.wireless.steering import BandSteeringSettings, RoamingSettings
 
 @dataclass(frozen=True)
 class ApplyDeviceConfigurationCommand:
@@ -44,6 +45,8 @@ class ApplyDeviceConfigurationCommand:
     rogue_ap_scan: bool = False
     network_checks: tuple[NetworkCheckRequest, ...] = ()
     snmp: SnmpConfig | None = None
+    roaming: RoamingSettings | None = None
+    band_steering: BandSteeringSettings | None = None
     lldp: LldpConfig | None = None
     time_zone: TimeZoneSetting | None = None
     lan_ip: LanIpSetting | None = None

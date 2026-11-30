@@ -192,3 +192,23 @@ def test_rejects_unknown_platform_and_radio_band():
 
     with pytest.raises(ValueError, match="OMADA_RADIO_BANDS"):
         detect_platform_capabilities(env={"OMADA_RADIO_BANDS": "7g"})
+
+
+def test_roaming_follows_usteer_and_can_be_turned_off():
+    def which(name):
+        tools = {"uci", "ubus", "hostapd", "usteerd"}
+        return f"/usr/bin/{name}" if name in tools else None
+
+    def without_usteer(name):
+        return None if name == "usteerd" else which(name)
+
+    on = detect_platform_capabilities(env={"OMADA_PLATFORM": "openwrt"}, command_exists=which)
+    off = detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt", "OMADA_CAP_ROAMING": "false"}, command_exists=which
+    )
+    missing = detect_platform_capabilities(env={"OMADA_PLATFORM": "openwrt"}, command_exists=without_usteer)
+
+    assert on.supports_roaming is True
+    assert "roaming" in capability_summary(on)
+    assert off.supports_roaming is False
+    assert missing.supports_roaming is False
