@@ -33,6 +33,8 @@ class _Usteer:
     def run(self, args, *, input_text=None):
         self.calls.append(tuple(args))
         if args[:3] == ["uci", "-q", "show"]:
+            if self.section is None:
+                return CommandResult(1)
             lines = [f"usteer.{self.section}=usteer"]
             lines += [f"usteer.{self.section}.{k}='{v}'" for k, v in self.options.items() if k != ".type"]
             return CommandResult(0, "\n".join(lines) + "\n")
@@ -228,3 +230,14 @@ def test_force_disassociation_alone_kicks_nobody():
     _apply(runner, {"roaming": {**ROAMING_OFF, "forceDisassoc": 1}})
 
     assert "min_snr" not in runner.options
+
+
+def test_missing_usteer_config_is_a_soft_error():
+    runner = _Usteer(show="")
+
+    result = _apply(runner, {"bandSteering": {"mode": 1}})
+
+    # Applied, so the other domains of the SET still go through.
+    assert result.applied and not result.changed
+    assert "no config section" in result.error
+    assert not any(c[:3] == ("uci", "-q", "batch") for c in runner.calls)

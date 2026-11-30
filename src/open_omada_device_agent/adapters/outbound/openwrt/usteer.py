@@ -153,8 +153,12 @@ class OpenWrtUsteerAdapter:
 
         section, options = self._read()
         if section is None:
+            # A soft error: refusing the SET would also skip the other
+            # domains in it and, after a component change, ask for a full
+            # sync again on every reconnect.
+            log.warning("usteer has no config section (/etc/config/usteer); roaming settings not applied")
             return ReconciliationResult(
-                applied=False, changed=False, error="usteer has no config section (/etc/config/usteer)"
+                applied=True, changed=False, error="usteer has no config section (/etc/config/usteer)"
             )
         band = (
             band_steering.mode
