@@ -43,5 +43,16 @@ class PlatformCapabilities:
     supports_roaming: bool = False
     radio_hardware: tuple[RadioHardware, ...] = ()
 
+    @property
+    def supports_band_steering(self) -> bool:
+        """usteer moves 2.4 GHz clients to a 5 GHz radio of the same AP with
+        802.11v requests, so it needs both bands and hostapd with 802.11v."""
+        return (
+            self.supports_roaming
+            and self.supports_80211v
+            and RadioBand.TWO_G in self.radio_bands
+            and RadioBand.FIVE_G in self.radio_bands
+        )
+
     def hardware_for(self, band: RadioBand) -> RadioHardware | None:
         return next((hw for hw in self.radio_hardware if hw.band is band), None)

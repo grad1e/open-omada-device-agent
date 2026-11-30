@@ -8,7 +8,7 @@ What each setting does here (usteer 2025.10.04, read from its source):
 - Band Steering sets ``band_steering_interval``. Every 2 minutes usteer asks
   2.4 GHz clients with a good signal to move to 5 GHz with an 802.11v BSS
   Transition request. It never kicks. It needs hostapd with 802.11v (full
-  ``wpad``) and clients that support it. Balance is applied like Prefer
+  ``wpad``), a 2.4 GHz and a 5 GHz radio, and clients that support it. Balance is applied like Prefer
   5 GHz: usteer only balances by client count by refusing associations,
   with no way back for the client.
 - Ping-Pong Suppression and AI Roaming have no usteer counterpart. They are
@@ -73,10 +73,10 @@ def parse_usteer_show(text: str) -> tuple[str | None, dict[str, str]]:
 
 
 def desired_options(
-    band: BandSteeringMode, non_stick: bool, *, has_80211v: bool
+    band: BandSteeringMode, non_stick: bool, *, can_steer: bool
 ) -> dict[str, str | None]:
     """Values for the owned options; None deletes the option."""
-    steer = band is not BandSteeringMode.DISABLE and has_80211v
+    steer = band is not BandSteeringMode.DISABLE and can_steer
     running = steer or non_stick
     return {
         "enabled": "1" if running else "0",
@@ -112,7 +112,7 @@ class OpenWrtUsteerAdapter:
         if section is None or options.get(MARK_MANAGED) == "1":
             return
         log.info("usteer found but not set up by the agent yet; stopping it until the controller turns roaming or band steering on")
-        self._write(section, options, BandSteeringMode.DISABLE, False, has_80211v=False)
+        self._write(section, options, BandSteeringMode.DISABLE, False, can_steer=False)
 
     def reconcile(
         self,
@@ -137,8 +137,8 @@ class OpenWrtUsteerAdapter:
         if band_steering is not None:
             if band_steering.mode is BandSteeringMode.BALANCE:
                 log.info("Band Steering Balance is applied like Prefer 5 GHz (usteer has no safe balancing)")
-            if band_steering.mode is not BandSteeringMode.DISABLE and not capabilities.supports_80211v:
-                log.info("Band Steering needs 802.11v (full wpad); not applied")
+            if band_steering.mode is not BandSteeringMode.DISABLE and not capabilities.supports_band_steering:
+                log.info("Band Steering needs 2.4 and 5 GHz radios and 802.11v (full wpad); not applied")
 
         section, options = self._read()
         if section is None:
@@ -153,7 +153,7 @@ class OpenWrtUsteerAdapter:
         non_stick = (
             roaming.non_stick if roaming is not None else options.get(MARK_NON_STICK) == "1"
         )
-        return self._write(section, options, band, non_stick, has_80211v=capabilities.supports_80211v)
+        return self._write(section, options, band, non_stick, can_steer=capabilities.supports_band_steering)
 
     def _read(self) -> tuple[str | None, dict[str, str]]:
         shown = self._runner.run(["uci", "-q", "show", "usteer"])
@@ -166,13 +166,13 @@ class OpenWrtUsteerAdapter:
         band: BandSteeringMode,
         non_stick: bool,
         *,
-        has_80211v: bool,
+        can_steer: bool,
     ) -> ReconciliationResult:
         wanted: dict[str, str | None] = {
             MARK_MANAGED: "1",
             MARK_BAND: str(band.value),
             MARK_NON_STICK: "1" if non_stick else "0",
-            **desired_options(band, non_stick, has_80211v=has_80211v),
+            **desired_options(band, non_stick, can_steer=can_steer),
         }
         lines = []
         for option, value in wanted.items():

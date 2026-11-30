@@ -86,9 +86,10 @@ def ap_components_v2(
         # devMisc.supportRoaming is not needed (Observed: lab). Versions are
         # the EAP683 UR template's. bandSteer 1.1 sends {"mode": 0|1|2}; 1.0
         # sends thresholds with no mode (Observed). Band steering moves
-        # clients with 802.11v requests only, so it needs full wpad.
+        # 2.4 GHz clients to 5 GHz with 802.11v requests only, so it needs
+        # full wpad and both bands.
         components["roaming"] = "1.3"
-        if capabilities.supports_80211v:
+        if capabilities.supports_band_steering:
             components["bandSteer"] = "1.1"
     if capabilities.supports_rogue_ap_scan:
         # Controller 6.3.0.111 model templates list rogueAp=3.0 and

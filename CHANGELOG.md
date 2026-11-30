@@ -9,14 +9,17 @@ All notable changes to this project are documented in this file.
 - Non-Stick Roaming and Band Steering from the site settings, through
   `usteer` when it is installed (`OMADA_CAP_ROAMING`). Non-Stick sets
   usteer's `min_snr` to -75 dBm, so clients weaker than that are
-  disconnected. Band Steering asks 2.4 GHz clients to move to 5 GHz with
-  802.11v requests; it needs the full `wpad` package. Balance works like
+  disconnected and cannot connect. Band Steering asks 2.4 GHz clients to
+  move to 5 GHz with 802.11v requests; it needs the full `wpad` package and
+  both bands. Balance works like
   Prefer 5 GHz. Ping-Pong Suppression and AI Roaming are logged, not applied.
   usteer is stopped while none of these is on, including right after it is
   installed.
 - After its list of advertised features changes (for example when usteer is
   installed), the agent asks the controller for a full config sync once, so
-  settings the controller held back reach the AP without a new Save.
+  settings the controller held back reach the AP without a new Save. The
+  first start after this update does this too; the lab sync restarted no
+  radio.
 - Probe Response Threshold. A Custom value set under Management Frame Control
   in the site settings now reaches the radio as `rssi_ignore_probe_request`, so
   the AP ignores probe requests weaker than it. Off and Auto remove it. The
