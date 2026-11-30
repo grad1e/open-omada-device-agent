@@ -8,11 +8,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
@@ -20,6 +18,7 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .vlan_bridge import ssid_vlans_in_use, stale_vlan_bridge_lines, vlan_bridge_lines
 from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
     _radio_advanced_lines,
@@ -55,8 +54,6 @@ log = logging.getLogger("open_omada.openwrt.uci")
 
 # Omada RSSI Threshold range (dBm) accepted for hostapd rssi_reject_assoc_rssi.
 RSSI_THRESHOLD_RANGE = range(-100, 0)
-# SSID VLANs are tagged on top of the LAN bridge.
-LAN_BRIDGE = "br-lan"
 
 
 class OpenWrtUciAdapter:
@@ -460,7 +457,7 @@ def build_uci_batch(
     schedule: ScheduleState | None = None,
     schedule_changed: bool = False,
     now: datetime | None = None,
-    network_state: Mapping[str, Mapping[str, Any]] | None = None,
+    network_state: WirelessState | None = None,
 ) -> tuple[str, ...]:
     lines: list[str] = []
     mac_filter = mac_filter or MacFilterState()
@@ -504,11 +501,11 @@ def build_uci_batch(
     omitted = {_wlan_section(wlan) for wlan in omitted_wlans} - set(stale)
     removed = _removed_ssid_sections(update, rebuilt | omitted | set(stale), wireless_state)
     for vlan_id in vlan_ids:
-        network_lines.extend(_ssid_vlan_lines(vlan_id))
+        network_lines.extend(vlan_bridge_lines(vlan_id))
     if network_state:
         # VLAN bridges no SSID uses after this SET go, also after a delete.
-        in_use = set(vlan_ids) | _ssid_vlans_in_use(wireless_state, rebuilt | omitted | set(removed))
-        network_lines.extend(_stale_ssid_vlan_lines(network_state, in_use))
+        in_use = set(vlan_ids) | ssid_vlans_in_use(wireless_state, rebuilt | omitted | set(removed))
+        network_lines.extend(stale_vlan_bridge_lines(network_state, in_use))
     if update.management_vlan is not None:
         network_lines.extend(
             _management_vlan_lines(
@@ -869,57 +866,6 @@ def _open_agent_ssid(options: Mapping[str, str]) -> bool:
         and options.get("openomada_managed") == "1"
         and options.get("encryption", "none") == "none"
     )
-
-
-_SSID_VLAN_SECTION = re.compile(r"^openomada_vlan(\d+)(_dev)?$")
-
-
-def _ssid_vlan_lines(vlan_id: int) -> tuple[str, ...]:
-    """A bridge for SSID VLAN ``vlan_id`` with the tagged LAN as its port.
-
-    Wi-Fi joins only a bridge, so the SSID cannot sit on ``br-lan.<id>``
-    itself. The bridge holds ``br-lan.<id>``, which netifd creates as an
-    802.1Q device on top of br-lan: frames from the SSID leave through the
-    LAN ports tagged with ``vlan_id``. br-lan is not changed, so this cannot
-    cut the AP off its network.
-    """
-    interface = f"openomada_vlan{vlan_id}"
-    device = f"{interface}_dev"
-    bridge = f"br-ovlan{vlan_id}"
-    return (
-        f"delete network.{device}",
-        f"set network.{device}=device",
-        _set("network", device, "name", bridge),
-        _set("network", device, "type", "bridge"),
-        _set("network", device, "bridge_empty", "1"),
-        f"add_list network.{device}.ports='{LAN_BRIDGE}.{vlan_id}'",
-        f"delete network.{interface}",
-        f"set network.{interface}=interface",
-        _set("network", interface, "proto", "none"),
-        _set("network", interface, "device", bridge),
-    )
-
-
-def _ssid_vlans_in_use(wireless_state: WirelessState, replaced: set[str]) -> set[int]:
-    """SSID VLANs used by SSIDs this SET leaves as they are."""
-    in_use = set()
-    for name, options in wireless_state.items():
-        if name in replaced or options.get(".type") != "wifi-iface":
-            continue
-        match = _SSID_VLAN_SECTION.match(options.get("network", ""))
-        if match and not match.group(2):
-            in_use.add(int(match.group(1)))
-    return in_use
-
-
-def _stale_ssid_vlan_lines(network_state: Mapping[str, Mapping[str, Any]], keep: set[int]) -> list[str]:
-    """Remove the agent's SSID VLAN bridges no SSID uses any more."""
-    lines = []
-    for section in sorted(network_state):
-        match = _SSID_VLAN_SECTION.match(section)
-        if match and int(match.group(1)) not in keep:
-            lines.append(f"delete network.{section}")
-    return lines
 
 
 def _management_vlan_lines(
