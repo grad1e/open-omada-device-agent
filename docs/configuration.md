@@ -144,7 +144,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_80211R` | auto when `hostapd -v11r` succeeds | Accept 802.11r fast roaming (FT-PSK and FT-SAE) |
 | `OMADA_CAP_80211K` | auto on OpenWrt with `uci` and hostapd installed | Accept the SSID's Load Balance setting and write `ieee80211k` |
 | `OMADA_CAP_80211V` | auto on OpenWrt with `uci` when the hostapd binary has WNM (`wnm_sleep_mode`; full `wpad` builds, not `wpad-basic`) | Also write `bss_transition` for Load Balance. Forcing it on with `wpad-basic` leaves the radio down |
-| `OMADA_CAP_SSID_VLAN` | `false` | Accept SSID VLAN mapping |
+| `OMADA_CAP_SSID_VLAN` | on with `uci` | Put an SSID with a VLAN on a bridge with `br-lan.<id>`, so its traffic leaves the LAN ports tagged |
 | `OMADA_CAP_DYNAMIC_VLAN` | `false` | No effect yet. Dynamic VLAN is not implemented and is always refused |
 | `OMADA_CAP_MANAGEMENT_VLAN` | `false` | Accept management VLAN requests |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |

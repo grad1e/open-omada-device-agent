@@ -41,7 +41,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
-| SSID VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter | [SSID VLAN config](#ssid-vlan-config) |
+| SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
 | Management VLAN configuration | 🟡 Opt-in OpenWrt UCI adapter | [Management VLAN config](#management-vlan-config) |
 | Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs and names come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges | [Client telemetry](#client-telemetry) |
 | OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
@@ -261,7 +261,12 @@ Status: 🟡
 
 Status: 🟡
 
-- Opt-in UCI network interface mapping.
+- On by default on OpenWrt with `uci`. Set `OMADA_CAP_SSID_VLAN=false` to refuse SSIDs with a VLAN.
+- The controller sends `vlanId` and `vlanPoolIds` in each SSID (Observed: lab, 6.3.0.112, VLAN 20 by VLAN ID sent `"vlanId": 20, "vlanPoolIds": ["20"]`). The agent uses `vlanId` only. A pool of several VLAN IDs is not applied (Unknown what `vlanId` holds then).
+- For each VLAN the agent adds bridge `br-ovlan<id>` with one port, `br-lan.<id>`. netifd makes that port an 802.1Q device on top of br-lan, so frames from the SSID leave the LAN ports tagged. br-lan itself is not changed, so this cannot cut the AP off its network.
+- The agent reloads netifd before `wifi reload`, so the bridge exists when the SSID joins it.
+- When an SSID is changed or deleted, VLAN bridges that no SSID uses any more are removed.
+- Validated: lab, an open SSID on VLAN 20 joined `br-ovlan20` on both radios, and ARP sent from the bridge left through `br-lan.20`. Changing the SSID to VLAN 21 removed the VLAN 20 bridge, and deleting the SSID removed VLAN 21. No controller `ERROR` lines. A client on the VLAN was not tested: the lab uplink has no VLAN 20.
 - Dynamic VLAN, Option 82 and RADIUS for an SSID are always refused, whatever `OMADA_CAP_DYNAMIC_VLAN`, `OMADA_CAP_OPTION82` and `OMADA_CAP_RADIUS` say. Nothing applies them yet.
 
 ### Management VLAN config

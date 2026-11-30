@@ -21,6 +21,12 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- SSID VLAN is on by default, as on an EAP. An SSID with a VLAN now joins
+  bridge `br-ovlan<id>`, whose port `br-lan.<id>` tags its traffic on the
+  LAN ports. Before, the SSID was put on `br-lan.<id>` directly, which
+  Wi-Fi cannot join. VLAN bridges no SSID uses any more are removed. Set
+  `OMADA_CAP_SSID_VLAN=false` to refuse SSIDs with a VLAN.
+
 - Client rate limits are on by default when the kernel accepts an nftables
   bridge table (stock OpenWrt 25.12 does). Set
   `OMADA_CAP_CLIENT_RATE_LIMITS=false` to turn them off.
