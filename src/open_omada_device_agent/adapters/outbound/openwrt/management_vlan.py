@@ -37,9 +37,22 @@ def management_vlan_active(network_state: Mapping[str, Mapping[str, str]], inter
     return bool(network_state.get(interface, {}).get(SAVED_DEVICE_OPTION))
 
 
-def untagged_network(network_state: Mapping[str, Mapping[str, str]], interface: str = "lan") -> str:
+def untagged_network(
+    network_state: Mapping[str, Mapping[str, str]],
+    wireless_state: WirelessState | None = None,
+    interface: str = "lan",
+) -> str:
     """The network an SSID without a VLAN joins."""
-    return UNTAGGED_INTERFACE if management_vlan_active(network_state, interface) else interface
+    if network_state:
+        return UNTAGGED_INTERFACE if management_vlan_active(network_state, interface) else interface
+    # The network config could not be read: the SSIDs show where the
+    # untagged ones went, so they do not land on the management VLAN.
+    if any(
+        options.get(".type") == "wifi-iface" and options.get("network") == UNTAGGED_INTERFACE
+        for options in (wireless_state or {}).values()
+    ):
+        return UNTAGGED_INTERFACE
+    return interface
 
 
 def management_vlan_id(network_state: Mapping[str, Mapping[str, str]], interface: str = "lan") -> int | None:
@@ -83,6 +96,13 @@ def build_management_vlan_batch(
     vlan_id = setting.vlan_id
     if vlan_id is None:
         return [], "enabled management VLAN is missing managementVlanId"
+    # VLAN bridges sit on br-lan and the SSID code knows only "lan"
+    # (vlan_bridge.py, uci.py), so other names are refused.
+    if interface != "lan" or lan_bridge != LAN_BRIDGE:
+        return [], (
+            f"management VLAN needs interface lan on {LAN_BRIDGE} "
+            f"(OMADA_OPENWRT_LAN_INTERFACE/BRIDGE are {interface}/{lan_bridge})"
+        )
     base = saved or device
     if base != lan_bridge:
         return [], f"management VLAN needs {section} on {lan_bridge} (it is on {base or 'no device'})"

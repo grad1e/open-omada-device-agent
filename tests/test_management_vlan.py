@@ -90,6 +90,17 @@ def test_refuses_without_an_id_or_when_lan_is_not_on_the_lan_bridge():
     assert "not found" in build_management_vlan_batch(ON_30, {}, {})[1]
 
 
+def test_refuses_a_non_default_lan_bridge_or_interface():
+    # VLAN bridges always use port br-lan.<id>, so another bridge would leave
+    # the AP on a bridge with no port.
+    other_bridge = {"lan": {".type": "interface", "device": "br-lan2"}}
+    lines, error = build_management_vlan_batch(ON_30, other_bridge, {}, lan_bridge="br-lan2")
+    assert lines == [] and "br-lan2" in error
+    other_interface = {"mgmt": {".type": "interface", "device": "br-lan"}}
+    lines, error = build_management_vlan_batch(ON_30, other_interface, {}, interface="mgmt")
+    assert lines == [] and "mgmt" in error
+
+
 def test_capability_is_on_by_default_with_uci():
     which = lambda name: f"/usr/bin/{name}" if name in {"uci", "ubus"} else None  # noqa: E731
     assert detect_platform_capabilities(env={}, command_exists=which).supports_management_vlan
