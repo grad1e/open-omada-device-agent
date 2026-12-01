@@ -14,6 +14,7 @@ from pathlib import Path
 
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
+from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
@@ -379,6 +380,7 @@ def validate_update(
             errors.append(f"SSID band {wlan.band.value} is not supported")
         if wlan.vlan.vlan_id is not None and not capabilities.supports_ssid_vlan:
             errors.append("SSID VLAN requested but platform capability is disabled")
+        errors.extend(_vlan_pool_errors(wlan))
         # Dynamic VLAN, Option 82 and RADIUS are refused whatever their
         # OMADA_CAP_* switch says: nothing writes them yet, and accepting
         # them would tell the controller a setting works that is not applied.
@@ -413,6 +415,27 @@ def validate_update(
         if rssi is not None and rssi.enabled and rssi.value not in RSSI_THRESHOLD_RANGE:
             errors.append(f"RSSI Threshold for {advanced.band.value} must be -100 to -1 dBm")
     return tuple(dict.fromkeys(errors))
+
+
+def _vlan_pool_errors(wlan: WirelessNetwork) -> list[str]:
+    """Refuse an SSID whose VLAN pool holds more than one VLAN.
+
+    The controller puts the pool's first ID in ``vlanId`` (Observed: lab,
+    6.3.0.112, pool ``20,21-22`` sent ``vlanId`` 20). How an EAP spreads
+    clients over the pool is Unknown, so applying only the first VLAN would
+    report a setting that is not applied.
+    """
+    pool = wlan.vlan.vlan_pool_ids
+    try:
+        ids = expand_vlan_pool(pool)
+    except InvalidVlanId as exc:
+        return [f"SSID {wlan.name!r}: {exc}"]
+    if len(ids) > 1:
+        return [
+            f"SSID {wlan.name!r} uses a VLAN pool ({','.join(pool)}); "
+            "only one VLAN per SSID is supported"
+        ]
+    return []
 
 
 def build_uci_batch(

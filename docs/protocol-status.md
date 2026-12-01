@@ -262,7 +262,9 @@ Status: 🟡
 Status: 🟡
 
 - On by default on OpenWrt with `uci`. Set `OMADA_CAP_SSID_VLAN=false` to refuse SSIDs with a VLAN.
-- The controller sends `vlanId` and `vlanPoolIds` in each SSID (Observed: lab, 6.3.0.112, VLAN 20 by VLAN ID sent `"vlanId": 20, "vlanPoolIds": ["20"]`). The agent uses `vlanId` only. A pool of several VLAN IDs is not applied (Unknown what `vlanId` holds then).
+- The controller sends `vlanId` and `vlanPoolIds` in each SSID (Observed: lab, 6.3.0.112, VLAN 20 by VLAN ID sent `"vlanId": 20, "vlanPoolIds": ["20"]`). The agent uses `vlanId` only.
+- A VLAN pool sends the IDs as typed, ranges included, and its first ID as `vlanId` (Observed: lab, 6.3.0.112, pool `20,21-22` sent `"vlanId": 20, "vlanPoolIds": ["20", "21-22"]`). The agent refuses an SSID whose pool holds more than one VLAN, and a pool entry that is not an ID or a range. Like other refused SSID settings, this fails the whole SET. Before, the SSID was put on the first VLAN only and the SET reported success.
+  - Validated: lab, 6.3.0.112. Changing a test SSID to pool `20,21` failed the SET locally with a message naming the SSID, and nothing on the AP changed. Changing it to VLAN 21 alone applied and removed the unused VLAN 20 bridge. Deleting it removed VLAN 21. No controller `ERROR` lines.
 - For each VLAN the agent adds bridge `br-ovlan<id>` with one port, `br-lan.<id>`. netifd makes that port an 802.1Q device on top of br-lan, so frames from the SSID leave the LAN ports tagged. br-lan itself is not changed, so this cannot cut the AP off its network.
 - The agent reloads netifd before `wifi reload`, so the bridge exists when the SSID joins it.
 - When an SSID is changed or deleted, VLAN bridges that no SSID uses any more are removed.
@@ -906,13 +908,14 @@ What would unblock it:
 
 Why it is parked:
 
-- An SSID can use a VLAN pool. The controller sends `vlanPoolIds` next to `vlanId`. The agent uses `vlanId` only, so a pool of several IDs is not applied (see [SSID VLAN config](#ssid-vlan-config)).
-- What `vlanId` holds when the pool has several IDs is Unknown.
+- An SSID can use a VLAN pool (VLAN → Custom → By VLAN ID, for example `20,21-22`). The agent refuses a pool of more than one VLAN (see [SSID VLAN config](#ssid-vlan-config)).
+- How an EAP spreads clients over the pool's VLANs is Unknown.
+- hostapd has no setting that spreads clients over VLANs without RADIUS (Inferred: OpenWrt 25.12 wireless schema).
 
 What would unblock it:
 
-- Set a pool of `20,21` on a lab SSID and capture the SET (est. 15 min).
-- Then spread clients over the VLANs, or refuse pools of more than one ID (est. 1–2 h).
+- Watch a real EAP with a pool: which VLAN does each client get, and does it stay the same after a reconnect? (est. 20 min).
+- Then build the same on OpenWrt, if hostapd or a helper can do it (Unknown effort).
 
 ## Waiting for a real EAP or switch
 

@@ -7,6 +7,7 @@ from open_omada_device_agent.contexts.wireless.domain import RadioBand
 from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     OpenWrtUciAdapter,
     build_uci_batch,
+    validate_update,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt.capabilities import detect_platform_capabilities
@@ -280,6 +281,51 @@ def test_reconcile_rejects_vlan_when_capability_is_disabled():
     assert result.applied is False
     assert "SSID VLAN requested" in result.error
     assert runner.calls == []
+
+
+def test_ssid_with_a_vlan_pool_is_refused():
+    # Observed: lab, 6.3.0.112, pool 20,21-22.
+    update = parse_config_body(
+        {"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "pool", "vlanId": 20, "vlanPoolIds": ["20", "21-22"]}]}}
+    )
+    runner = RecordingRunner()
+
+    result = OpenWrtUciAdapter(runner).reconcile(update, _caps(supports_ssid_vlan=True))
+
+    assert result.applied is False
+    assert "SSID 'pool' uses a VLAN pool (20,21-22)" in result.error
+    assert runner.calls == []
+
+
+def test_one_range_entry_with_two_vlans_is_a_pool():
+    update = parse_config_body(
+        {"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "pool", "vlanId": 20, "vlanPoolIds": ["20-21"]}]}}
+    )
+
+    assert any("VLAN pool" in error for error in validate_update(update, _caps(supports_ssid_vlan=True)))
+
+
+def test_malformed_vlan_pool_entry_is_refused():
+    update = parse_config_body(
+        {"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "pool", "vlanId": 20, "vlanPoolIds": ["20", "x"]}]}}
+    )
+
+    errors = validate_update(update, _caps(supports_ssid_vlan=True))
+
+    assert any("not a VLAN ID or range" in error for error in errors)
+
+
+def test_single_vlan_with_its_pool_entry_still_applies():
+    # Observed: VLAN 20 by VLAN ID sends "vlanId": 20, "vlanPoolIds": ["20"].
+    for pool in (["20"], ["20-20"], [], None):
+        ssid = {"ssidName": "lab", "vlanId": 20}
+        if pool is not None:
+            ssid["vlanPoolIds"] = pool
+        update = parse_config_body({"ssid_2G": {"radioId": 0, "ssid": [ssid]}})
+
+        assert validate_update(update, _caps(supports_ssid_vlan=True)) == ()
+        batch = build_uci_batch(update, _caps(supports_ssid_vlan=True))
+        assert "set wireless.openomada_2g_lab.network='openomada_vlan20'" in batch
 
 
 def test_builds_network_interface_for_enabled_ssid_vlan_capability():

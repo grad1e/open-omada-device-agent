@@ -30,6 +30,30 @@ class VlanAssignment:
     dynamic_vlan_mode: int | None = None
     dhcp_option82: DhcpOption82 | None = None
 
+
+def expand_vlan_pool(entries: tuple[str, ...]) -> frozenset[int]:
+    """The VLAN IDs in an SSID's VLAN pool.
+
+    The controller sends the IDs as typed, ranges included: a pool of
+    ``20,21-22`` arrives as ``["20", "21-22"]`` (Observed: lab, 6.3.0.112).
+    Raises InvalidVlanId for an entry that is not an ID or a range of IDs.
+    """
+    ids: set[int] = set()
+    for entry in entries:
+        text = str(entry).strip()
+        first, dash, last = text.partition("-")
+        try:
+            start = int(first)
+            end = int(last) if dash else start
+        except ValueError:
+            raise InvalidVlanId(f"VLAN pool entry is not a VLAN ID or range: {text!r}") from None
+        if start > end:
+            raise InvalidVlanId(f"VLAN pool range is reversed: {text!r}")
+        VlanId(start)
+        VlanId(end)
+        ids.update(range(start, end + 1))
+    return frozenset(ids)
+
 @dataclass(frozen=True)
 class ManagementVlan:
     enabled: bool
