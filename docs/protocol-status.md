@@ -282,6 +282,7 @@ Status: 🟡
 - If `uci show network` fails during an SSID change, the agent keeps SSIDs without a VLAN on `openomada_untagged` when the current SSIDs are there.
 - With the VLAN on, br-lan carries the uplink too, so openNDS is never started on it.
 - The change uses the IP Settings rollback: the agent answers the SET first, copies the network and wireless config, and puts them back after 3 minutes if it cannot reach the controller. It then does not apply the same change again until the AP reboots.
+- The watchdog puts back the whole wireless config. If an SSID or radio changes in those 3 minutes and the rollback then runs, that change is undone too.
 - Validated: lab, OpenWrt 25.12.6, uplink without VLAN 30. Setting VLAN 30 moved the AP's address to `br-ovlan30` (port `br-lan.30`) and the AP dropped off the network. Both SSIDs stayed on br-lan (bridge membership checked during the change; their clients were still connected after the rollback). After 3 minutes the watchdog put the network and wireless config back, the agent reconnected, and no VLAN device was left. Setting Default afterwards changed nothing. No controller `ERROR` lines.
 - Validated: same lab, agent restarted 25 seconds after the change. After the restart, `network.lan` stayed on `br-ovlan30` and both SSIDs stayed on `openomada_untagged`. The watchdog still put the config back after 3 minutes. On reconnect the controller sent VLAN 30 again, and the agent did not apply it, as expected after a rollback.
 - Not tested: an uplink that carries the VLAN, where the AP should stay reachable.
@@ -760,6 +761,10 @@ Known gaps deliberately not being worked on now, and why.
 - [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
+- [RADIUS and WPA-Enterprise SSIDs](#radius-and-wpa-enterprise-ssids)
+- [Dynamic VLAN](#dynamic-vlan)
+- [DHCP Option 82](#dhcp-option-82)
+- [SSID VLAN pools](#ssid-vlan-pools)
 
 ### Guest logout (portal logout domain)
 
@@ -861,13 +866,64 @@ What would unblock it:
 
 - Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture).
 
+### RADIUS and WPA-Enterprise SSIDs
+
+Why it is parked:
+
+- WPA-Enterprise SSIDs (`securityMode` 2, see [WPA mode, PMF and Security](#wpa-mode-pmf-and-security)) and RADIUS for an SSID (see [SSID VLAN config](#ssid-vlan-config)) are refused. Nothing applies them yet.
+- OpenWrt has the `wifi-iface` options for it: `auth_server`, `auth_port`, `auth_secret`, `acct_server`, `nasid`, `dae_client` (Observed: OpenWrt 25.12 wireless schema).
+- The lab AP has `wpad-basic-mbedtls`, which has no WPA-Enterprise. It needs the full `wpad` package. The capability should turn on only when full `wpad` is there.
+- Unknown: whether Omada's RADIUS MAC authentication maps to OpenWrt's `macfilter` or needs something else.
+
+What would unblock it:
+
+- Install full `wpad` on the lab AP, capture the SSID's RADIUS fields from the controller, map them to the options above, and test with a RADIUS server (est. half a day).
+
+### Dynamic VLAN
+
+Why it is parked:
+
+- A RADIUS server can put each client on its own VLAN. The agent refuses this today.
+- OpenWrt has `dynamic_vlan`, `vlan_tagged_interface`, `vlan_bridge` and `vlan_naming` for it (Observed: OpenWrt 25.12 wireless schema).
+- It needs RADIUS first, and it would use the same VLAN bridges as [SSID VLAN config](#ssid-vlan-config).
+
+What would unblock it:
+
+- RADIUS working, then a lab test with a RADIUS server that returns a VLAN (est. one day).
+
+### DHCP Option 82
+
+Why it is parked:
+
+- The SSID item carries `dhcpOp82`. The agent refuses it when it is on.
+- No OpenWrt wireless option or hostapd setting adds Option 82 (Observed: OpenWrt 25.12 wireless schema and `ap.uc`). No path is known.
+
+What would unblock it:
+
+- A way to add Option 82 to client DHCP requests on OpenWrt, for example a DHCP relay on the AP. Unknown effort.
+
+### SSID VLAN pools
+
+Why it is parked:
+
+- An SSID can use a VLAN pool. The controller sends `vlanPoolIds` next to `vlanId`. The agent uses `vlanId` only, so a pool of several IDs is not applied (see [SSID VLAN config](#ssid-vlan-config)).
+- What `vlanId` holds when the pool has several IDs is Unknown.
+
+What would unblock it:
+
+- Set a pool of `20,21` on a lab SSID and capture the SET (est. 15 min).
+- Then spread clients over the VLANs, or refuse pools of more than one ID (est. 1–2 h).
+
 ## Waiting for a real EAP or switch
 
-These need a real Omada EAP or switch, or a second AP, next to the agent. Run
-them on a lab controller, never a production one.
+Most of these need a real Omada EAP or switch, a second AP, or an uplink that
+carries VLANs. Run them on a lab controller, never a production one.
 
 - [Portal logout](#portal-logout)
 - [Management VLAN](#management-vlan)
+- [SSID VLAN with a client](#ssid-vlan-with-a-client)
+- [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)
+- [IP Settings rollback across a reboot](#ip-settings-rollback-across-a-reboot)
 - [Fixed-IP reservation](#fixed-ip-reservation)
 - [MAC filter on a real client](#mac-filter-on-a-real-client)
 - [802.11r roaming](#80211r-roaming)
@@ -888,6 +944,24 @@ them on a lab controller, never a production one.
 ### Management VLAN
 
 - On an uplink that carries the VLAN, set a management VLAN on the AP and confirm it stays reachable from the controller. The rollback of a bad VLAN is Validated (est. 10 min).
+- With the VLAN working, force a full sync (or restart the agent) and confirm nothing changes on the AP. Unit tests cover this, but no test runs it through the whole agent.
+
+### SSID VLAN with a client
+
+- On an uplink that carries VLAN 20, put a test SSID on VLAN 20 and connect a phone: does it get an address from the VLAN 20 network and reach the internet?
+- The lab showed that frames leave tagged, but no client has used a VLAN SSID yet (est. 15 min).
+- A quicker partial check: run a temporary DHCP server on `br-ovlan20` on the AP. This proves Wi-Fi to bridge, not the tag on the wire.
+
+### Non-Stick Roaming with two APs
+
+- Put the agent's AP and a real EAP on one SSID with Non-Stick on. Connect a phone near the agent's AP, then walk to the EAP: does the phone move after the agent's roam suggestion, or only when the signal drops out? (est. 20 min).
+- Repeat with Load Balance off and Band Steering off. The lab test had both on, so a client's reaction without them is not tested.
+- The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
+
+### IP Settings rollback across a reboot
+
+- This needs only the AP. Set an IP Setting that cuts the AP off, then power-cycle the AP inside the 180 s window.
+- Read from the code, the AP boots with the bad address and nothing restores the old one. Confirm this, then decide whether the copy and the watchdog should live on flash (est. 15 min for the test).
 
 ### Fixed-IP reservation
 
