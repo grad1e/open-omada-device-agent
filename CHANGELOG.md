@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An SSID with a VLAN pool of more than one VLAN (for example `20,21-22`)
+  is now refused, and the SET fails with a message naming the SSID. Before,
+  the agent put the SSID on the first VLAN only and told the controller it
+  worked. An SSID with one VLAN works as before.
+
 - Block and Unblock no longer fail when `OMADA_CLIENT_BLOCK_INTERFACE` is
   set. The option added an nftables rule that never loaded on OpenWrt. It
   is removed: the hostapd ban already keeps a blocked client off every SSID
