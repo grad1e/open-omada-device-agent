@@ -42,14 +42,16 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
 | Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP keeps the client off the other APs |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
-| IP Settings | ✅ | Optional; rolls back if the controller can't be reached from the new address |
+| IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address |
+| Client rate limits | ✅ | On by default when the kernel supports it; tested with a phone |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
 | VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
 | Portal guest logout | ⏳ | The logout page a guest opens themselves. Unauthorize from the controller works |
-| Band steering | ⏳ | Load Balance only advertises 802.11k (and 802.11v with the full `wpad` package); nothing moves clients yet |
+| Band steering, Non-Stick Roaming | 🧪 | Need the full `wpad` package; Band Steering also needs `usteer`. Roaming between two APs not tested yet |
+| RADIUS, WPA-Enterprise, dynamic VLAN | ⏳ | Refused for now; needs the full `wpad` package |
 | Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
 | Mesh | ⏳ | |
 | Switch or gateway devices | ⏳ | This agent is for access points |
