@@ -263,6 +263,7 @@ Status: 🟡
 
 - On by default on OpenWrt with `uci`. Set `OMADA_CAP_SSID_VLAN=false` to refuse SSIDs with a VLAN.
 - The controller sends `vlanId` and `vlanPoolIds` in each SSID (Observed: lab, 6.3.0.112, VLAN 20 by VLAN ID sent `"vlanId": 20, "vlanPoolIds": ["20"]`). The agent uses `vlanId` only.
+- Picking a LAN network instead (VLAN → Custom → By Network) sends VLAN numbers too, not network IDs (Observed: lab, 6.3.0.112, network on VLAN 23 sent `"vlanId": 23, "vlanPoolIds": ["23"]`, applied).
 - A VLAN pool sends the IDs as typed, ranges included, and its first ID as `vlanId` (Observed: lab, 6.3.0.112, pool `20,21-22` sent `"vlanId": 20, "vlanPoolIds": ["20", "21-22"]`). The agent refuses an SSID whose pool holds more than one VLAN, and a pool entry that is not an ID or a range. Like other refused SSID settings, this fails the whole SET. Before, the SSID was put on the first VLAN only and the SET reported success.
   - Validated: lab, 6.3.0.112. Changing a test SSID to pool `20,21` failed the SET locally with a message naming the SSID, and nothing on the AP changed. Changing it to VLAN 21 alone applied and removed the unused VLAN 20 bridge. Deleting it removed VLAN 21. No controller `ERROR` lines.
 - For each VLAN the agent adds bridge `br-ovlan<id>` with one port, `br-lan.<id>`. netifd makes that port an 802.1Q device on top of br-lan, so frames from the SSID leave the LAN ports tagged. br-lan itself is not changed, so this cannot cut the AP off its network.
