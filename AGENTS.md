@@ -101,6 +101,16 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
   `feat(scope): ...`, `fix(scope): ...`, `docs(scope): ...`, imperative mood.
 - Add a `CHANGELOG.md` entry under **Unreleased** for every user-visible
   change.
+- Every pull request updates the docs before it merges, so anyone can see
+  where things stand and pick the work up. In the same pull request:
+  - `docs/protocol-status.md`: the feature's section (what it does, the wire
+    format seen, what was tested and how, with evidence labels), what is not
+    tested, and known limits.
+  - The "Parked work" and "Waiting for a real EAP or switch" lists: add or
+    update open items with why, what would unblock them, the steps and an
+    estimate. Remove items the pull request finishes.
+  - The README "What works" table, `docs/configuration.md` and
+    `.env.example` when they change.
 - Stage files by name (`git add <file>`), not `git add .`, and read
   `git diff --cached` before committing.
 - Keep refactors, formatting and features in separate commits.
