@@ -19,7 +19,7 @@ from .....contexts.wireless.domain import (
     MacFilterAssocRule, MacFilterChange, MacFilterListRule,
     CaptivePortalIntent, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     WirelessDhcpOption82Intent,
-    RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
+    SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
 from .....contexts.wireless.schedule import (
     ScheduleAssocRule, ScheduleChange, ScheduleListRule, SchedulePeriod,
@@ -911,9 +911,8 @@ def _optional_active_mapping(value: Any) -> Mapping[str, Any] | None:
 # WPA-Enterprise SSID item (Observed, lab, Controller 6.3.0.112):
 # ``radiusAuth`` {"servers": [{"ip", "port", "pwd"}]} from the SSID's RADIUS
 # profile, and ``wpaServer``/``wpaPort``/``wpaKey`` repeating its first server.
-# ``radiusAccounting`` is {"enable": false} when accounting is off; its form
-# when on is taken to match ``radiusAuth`` (Inferred).
-SECURITY_WPA_ENTERPRISE = 2
+# ``radiusAccounting`` is {"enable": false} when accounting is off, and has
+# the same ``servers`` list as ``radiusAuth`` when on (Observed).
 
 
 def _radius_servers(section: Mapping[str, Any] | None) -> tuple[RadiusServer, ...]:

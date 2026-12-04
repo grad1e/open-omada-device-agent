@@ -219,11 +219,13 @@ Status: 🟡
 - The agent writes OpenWrt's `encryption` (`wpa`, `wpa2`, `wpa-mixed` with `+tkip+ccmp` or `+ccmp`; `wpa3-mixed`, `wpa3+ccmp`, `wpa3+gcmp256`, `wpa3-192`), `auth_server` (a list), `auth_port`, `auth_secret`, the same `acct_*` options for accounting, `nasid`, `wpa_group_rekey` and `ieee80211w`.
 - WPA3 Transition on 6 GHz is written as WPA3 only, as for WPA3-Personal.
 - The default NAS-ID is the AP's MAC as `AA-BB-CC-DD-EE-FF` (Inferred: format a real EAP uses unknown).
+- "Follow Device Name" uses `OMADA_DEVICE_NAME`, the name the agent reports at adoption. A name set later in the controller is not used.
+- PMF "Disable" is not written for WPA3 modes, since WPA3 needs PMF. WPA3-only modes always get PMF mandatory from OpenWrt.
 - With 802.11r on, it writes FT over the air with key holders from the controller's key, or OpenWrt's own derivation when there is none (tests only).
 - It is refused, and the SET fails with a message naming the SSID, when:
   - hostapd has no EAP (`wpad-basic`). `OMADA_CAP_WPA_ENTERPRISE` and `OMADA_CAP_RADIUS` default to `hostapd -veap`.
-  - the running wpad is an old build that was replaced on disk. This happens after swapping `wpad-basic` for full `wpad` without restarting it. That hostapd rejects the RADIUS options and the whole radio stays down (Observed: lab, OpenWrt 25.12.6). The agent logs a warning to run `/etc/init.d/wpad restart`.
-  - WPA3 192-bit is chosen and `hostapd -vsuiteb192` fails.
+  - the running wpad is an old build that was replaced on disk. This happens after swapping `wpad-basic` for full `wpad`, or upgrading wpad, without restarting it. That hostapd rejects the RADIUS options and the whole radio stays down (Observed: lab, OpenWrt 25.12.6). The agent logs a warning to run `/etc/init.d/wpad restart`.
+  - WPA3 192-bit is chosen and `OMADA_CAP_WPA3_ENTERPRISE_192` is off (auto when `hostapd -vsuiteb192` succeeds).
   - there is no server, a server has a bad address, port or secret, or the servers have different ports or secrets. OpenWrt has one port and one secret for all servers of an SSID.
   - accounting is on but no server could be read, or RADIUS MAC authentication is on (see [RADIUS MAC authentication](#radius-mac-authentication)).
   - the rekey period or NAS-ID is out of range.

@@ -28,11 +28,13 @@ CommandSucceeds = Callable[[tuple[str, ...]], bool]
 OPENWRT_AP_UC = "/usr/share/ucode/wifi/ap.uc"
 
 # Exits 0 when a running wpad or hostapd binary was replaced on disk.
+# pidof can also return procd's ujail wrapper, so only the wpad and hostapd
+# paths count.
 STALE_WPAD_PROBE = (
     "sh",
     "-c",
     "for p in $(pidof wpad hostapd); do "
-    "readlink /proc/$p/exe | grep -q '(deleted)' && exit 0; done; exit 1",
+    "readlink /proc/$p/exe | grep -qE '/(wpad|hostapd) [(]deleted[)]$' && exit 0; done; exit 1",
 )
 
 # A dry run (``nft -c``) of the kind of table client rate limits load.
@@ -81,8 +83,8 @@ def detect_platform_capabilities(
     # stays down (Observed on OpenWrt 25.12), so treat EAP as missing.
     if hostapd_eap and succeeds(STALE_WPAD_PROBE):
         LOGGER.warning(
-            "WPA-Enterprise is off: the running wpad is an old build that was "
-            "replaced on disk. Run /etc/init.d/wpad restart, then restart the agent."
+            "WPA-Enterprise is off: the running wpad was replaced on disk (a package "
+            "swap or upgrade). Run /etc/init.d/wpad restart, then restart the agent."
         )
         hostapd_eap = False
     hostapd_suiteb192 = hostapd_eap and succeeds(("hostapd", "-vsuiteb192"))
@@ -148,7 +150,7 @@ def detect_platform_capabilities(
         supports_80211v=_feature(values, "OMADA_CAP_80211V", hostapd_11v),
         supports_wpa_enterprise=_feature(values, "OMADA_CAP_WPA_ENTERPRISE", hostapd_eap),
         supports_radius=_feature(values, "OMADA_CAP_RADIUS", hostapd_eap),
-        supports_wpa3_enterprise_192=hostapd_suiteb192,
+        supports_wpa3_enterprise_192=_feature(values, "OMADA_CAP_WPA3_ENTERPRISE_192", hostapd_suiteb192),
         # SSID VLAN: a bridge per VLAN on an 802.1Q device on br-lan. OpenWrt
         # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
         supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),
@@ -223,6 +225,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_80211v",
         "supports_wpa_enterprise",
         "supports_radius",
+        "supports_wpa3_enterprise_192",
         "supports_ssid_vlan",
         "supports_dynamic_vlan",
         "supports_management_vlan",

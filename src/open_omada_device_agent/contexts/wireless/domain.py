@@ -99,6 +99,10 @@ class RadioAdvancedConfig:
     # Probe Response Threshold in dBm (``probeRespThres``): enabled in Custom mode.
     probe_response_threshold: ClientLimit | None = None
 
+# SSID item ``securityMode`` for WPA-Enterprise (Observed, Controller 6.3.0.112).
+SECURITY_WPA_ENTERPRISE = 2
+
+
 @dataclass(frozen=True)
 class RadiusServer:
     """One RADIUS server of an SSID's RADIUS profile."""

@@ -328,3 +328,62 @@ def test_stale_wpad_daemon_turns_eap_off(caplog):
     assert not caps.supports_wpa_enterprise
     assert not caps.supports_wpa3_enterprise_192
     assert "/etc/init.d/wpad restart" in caplog.text
+
+
+def test_suite_b_switch_turns_192_bit_off():
+    caps = _detect({EAP, SUITE_B}, {"OMADA_CAP_WPA3_ENTERPRISE_192": "false"})
+
+    assert caps.supports_wpa_enterprise
+    assert not caps.supports_wpa3_enterprise_192
+
+
+def test_stale_probe_counts_only_wpad_and_hostapd():
+    from open_omada_device_agent.adapters.outbound.openwrt.capabilities import STALE_WPAD_PROBE
+
+    script = STALE_WPAD_PROBE[2]
+    assert "/(wpad|hostapd) [(]deleted[)]$" in script
+    assert "ujail" not in script
+
+
+@pytest.mark.parametrize(
+    ("cipher", "pmf", "expected"),
+    [
+        (3, 3, None),  # wpa3-mixed: Disable is never written
+        (3, 2, "1"),
+        (3, 1, "2"),
+        (6, 2, None),  # wpa3 only: OpenWrt forces mandatory
+        (6, 1, "2"),
+    ],
+)
+def test_wpa3_pmf(cipher, pmf, expected):
+    options = _options(_update(wpaVer=4, wpaCipher=cipher, pmfMode=pmf))
+
+    assert options.get("ieee80211w") == expected
+
+
+@pytest.mark.parametrize(
+    ("fast_transition", "caps", "message"),
+    [
+        ({"enable11r": True, "mobilityDomain": "", "keyRrb": "00" * 16}, {}, "4-digit hex mobility domain"),
+        ({"enable11r": True, "mobilityDomain": "zz12"}, {}, "4-digit hex mobility domain"),
+        ({"enable11r": True, "mobilityDomain": "a1b2", "keyRrb": "abc"}, {}, "not 32 or 64 hex digits"),
+        ({"enable11r": True, "mobilityDomain": "a1b2"}, {"supports_80211r": False}, "802.11r capability is disabled"),
+    ],
+)
+def test_fast_roaming_refusals(fast_transition, caps, message):
+    errors = validate_update(_update(fastTransition=fast_transition), _caps(**caps))
+
+    assert any(message in error for error in errors)
+
+
+def test_fast_roaming_is_ignored_for_wpa_v1():
+    update = _update(wpaVer=1, fastTransition={"enable11r": True, "mobilityDomain": ""})
+
+    assert validate_update(update, _caps()) == ()
+    assert "ieee80211r" not in _options(update)
+
+
+def test_legacy_wpa_server_without_port_uses_1812():
+    update = _update(radiusAuth={"enable": True}, wpaPort=None)
+
+    assert _options(update)["auth_port"] == "1812"
