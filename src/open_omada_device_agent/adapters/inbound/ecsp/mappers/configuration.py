@@ -19,7 +19,7 @@ from .....contexts.wireless.domain import (
     MacFilterAssocRule, MacFilterChange, MacFilterListRule,
     CaptivePortalIntent, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     WirelessDhcpOption82Intent,
-    WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
+    RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
 from .....contexts.wireless.schedule import (
     ScheduleAssocRule, ScheduleChange, ScheduleListRule, SchedulePeriod,
@@ -523,6 +523,11 @@ def _parse_ssid_item(
             radius_auth=_optional_active_mapping(data.get("radiusAuth")),
             radius_accounting=_optional_active_mapping(data.get("radiusAccounting")),
             radius_mac_auth=_optional_active_mapping(data.get("macAuth")),
+            radius_auth_servers=_radius_auth_servers(data),
+            radius_acct_servers=_radius_servers(_optional_active_mapping(data.get("radiusAccounting"))),
+            group_rekey_seconds=_optional_int(data.get("wpaKeyUpdate")),
+            nas_id_mode=_nas_id_mode(data.get("wpaEntNasid")),
+            nas_id=_nas_id(data.get("wpaEntNasid")),
             pmf_mode=_optional_int(data.get("pmfMode")),
             fast_roaming=(
                 _optional_bool(fast_transition.get("enable11r"))
@@ -901,6 +906,55 @@ def _optional_active_mapping(value: Any) -> Mapping[str, Any] | None:
         if key in data and not _optional_bool(data.get(key)):
             return None
     return data
+
+
+# WPA-Enterprise SSID item (Observed, lab, Controller 6.3.0.112):
+# ``radiusAuth`` {"servers": [{"ip", "port", "pwd"}]} from the SSID's RADIUS
+# profile, and ``wpaServer``/``wpaPort``/``wpaKey`` repeating its first server.
+# ``radiusAccounting`` is {"enable": false} when accounting is off; its form
+# when on is taken to match ``radiusAuth`` (Inferred).
+SECURITY_WPA_ENTERPRISE = 2
+
+
+def _radius_servers(section: Mapping[str, Any] | None) -> tuple[RadiusServer, ...]:
+    servers = section.get("servers") if section else None
+    if not isinstance(servers, list):
+        return ()
+    parsed = []
+    for server in servers:
+        if not isinstance(server, Mapping) or not server.get("ip"):
+            continue
+        port = _optional_int(server.get("port"))
+        parsed.append(
+            RadiusServer(
+                host=str(server["ip"]).strip(),
+                port=port if port is not None else 0,
+                secret=SecretValue(str(server.get("pwd") or "")),
+            )
+        )
+    return tuple(parsed)
+
+
+def _radius_auth_servers(data: Mapping[str, Any]) -> tuple[RadiusServer, ...]:
+    servers = _radius_servers(_optional_active_mapping(data.get("radiusAuth")))
+    if servers or _optional_int(data.get("securityMode")) != SECURITY_WPA_ENTERPRISE or not data.get("wpaServer"):
+        return servers
+    port = _optional_int(data.get("wpaPort"))
+    return (
+        RadiusServer(
+            host=str(data["wpaServer"]).strip(),
+            port=port if port is not None else 1812,
+            secret=SecretValue(str(data.get("wpaKey") or "")),
+        ),
+    )
+
+
+def _nas_id_mode(value: Any) -> int | None:
+    return _optional_int(value.get("mode")) if isinstance(value, Mapping) else None
+
+
+def _nas_id(value: Any) -> str | None:
+    return _optional_str(value.get("nasid")) if isinstance(value, Mapping) else None
 
 
 def _optional_int(value: Any) -> int | None:

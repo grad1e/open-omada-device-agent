@@ -1,6 +1,7 @@
-"""SSID Security (securityMode): only None and WPA-Personal are applied.
+"""SSID Security (securityMode): None, WPA-Personal, OWE and WPA-Enterprise.
 
-Anything else gets no key from OpenWrt's point of view, so writing it would
+WPA-Enterprise needs full wpad (tests/test_wpa_enterprise.py). Anything else
+gets no key from OpenWrt's point of view, so writing it would
 create an open network; those SSIDs are refused instead.
 """
 import pytest
@@ -67,7 +68,7 @@ def test_none_is_open_even_with_a_leftover_key():
 @pytest.mark.parametrize(
     ("ssid", "message"),
     [
-        ({"securityMode": 2, "radiusAuth": {"servers": []}}, "WPA-Enterprise is not supported"),
+        ({"securityMode": 2, "radiusAuth": {"servers": []}}, "WPA-Enterprise needs hostapd with EAP"),
         ({"securityMode": 4}, "PPSK is not supported"),
         ({"securityMode": 5}, "PPSK is not supported"),
         ({"securityMode": 0, "oweEnable": True}, "OWE (Enhanced Open) is not supported"),

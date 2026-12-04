@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
+from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
@@ -32,6 +33,8 @@ from .uci_radio import (
     valid_dtim,
 )
 from .uci_security import (
+    SECURITY_WPA_ENTERPRISE,
+    _enterprise_lines,
     _fast_transition_lines,
     _owe_requested,
     _owe_transition,
@@ -65,8 +68,13 @@ class OpenWrtUciAdapter:
         portal_network: str = "",
         state_file: Path | None = None,
         clock: Callable[[], datetime] = datetime.now,
+        device_mac: str | None = None,
+        device_name: str | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
+        # For the WPA-Enterprise NAS-Identifier ("MAC address" or "device name").
+        self._device_mac = config.MAC if device_mac is None else device_mac
+        self._device_name = config.DEVICE_NAME if device_name is None else device_name
         self._portal_network = portal_network
         # MAC filter groups, WLAN schedules and their SSID links as last
         # applied. Changes arrive one rule at a time, so the state is saved to
@@ -178,6 +186,8 @@ class OpenWrtUciAdapter:
             network_state=self._network_state(update),
             # Without the wireless config every VLAN would look unused.
             clean_vlans=read_state is not None,
+            device_mac=self._device_mac,
+            device_name=self._device_name,
         )
         if not batch:
             self._commit_state(mac_filter, schedule)
@@ -397,12 +407,15 @@ def validate_update(
         if wlan.load_balance and not capabilities.supports_80211k:
             errors.append("Load Balance requested but the 802.11k capability is disabled")
         errors.extend(_rate_control_errors(wlan))
-        if (
+        # RADIUS is applied for WPA-Enterprise only (checked with its
+        # security mode). PPSK with RADIUS and RADIUS MAC authentication on
+        # other SSIDs are not implemented.
+        if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE and (
             wlan.security.radius_auth is not None
             or wlan.security.radius_accounting is not None
             or wlan.security.radius_mac_auth is not None
         ):
-            errors.append("RADIUS for an SSID is not implemented")
+            errors.append("RADIUS for an SSID is only supported with WPA-Enterprise")
     if update.radio_advanced and not capabilities.supports_wlan_config:
         errors.append("platform does not support WLAN configuration")
     for advanced in update.radio_advanced:
@@ -452,6 +465,8 @@ def build_uci_batch(
     now: datetime | None = None,
     network_state: WirelessState | None = None,
     clean_vlans: bool = True,
+    device_mac: str = "",
+    device_name: str = "",
 ) -> tuple[str, ...]:
     lines: list[str] = []
     mac_filter = mac_filter or MacFilterState()
@@ -562,7 +577,9 @@ def build_uci_batch(
             off = schedule.ssid_off(ssid_id, band, now)
             lines.extend(_schedule_lines(section, wireless_state[section], off))
     for wlan in active_wlans:
-        lines.extend(_wlan_lines(wlan, capabilities, portal_network, radios, untagged))
+        lines.extend(
+            _wlan_lines(wlan, capabilities, portal_network, radios, untagged, device_mac, device_name)
+        )
         band_index = MAC_FILTER_BANDS.get(wlan.band)
         if band_index is not None:
             policy = mac_filter.policy(wlan.ssid_id, band_index)
@@ -794,6 +811,8 @@ def _wlan_lines(
     portal_network: str = "",
     radios: Mapping[RadioBand, str] | None = None,
     untagged: str = "lan",
+    device_mac: str = "",
+    device_name: str = "",
 ) -> tuple[str, ...]:
     section = _wlan_section(wlan)
     device = _radio_section(wlan.band, wlan.radio_id, radios or {})
@@ -830,6 +849,8 @@ def _wlan_lines(
         lines.append(_set("wireless", section, "key", psk_key.reveal()))
         lines.extend(_pmf_lines(section, wlan.security))
         lines.extend(_fast_transition_lines(section, wlan.security))
+    elif wlan.security.security_mode == SECURITY_WPA_ENTERPRISE:
+        lines.extend(_enterprise_lines(section, wlan, device_mac, device_name))
     elif _owe_requested(wlan) and capabilities.supports_owe:
         # OpenWrt forces PMF (ieee80211w 2) for owe. With owe_transition it
         # also runs an open SSID with this name and a hidden OWE SSID named

@@ -100,6 +100,14 @@ class RadioAdvancedConfig:
     probe_response_threshold: ClientLimit | None = None
 
 @dataclass(frozen=True)
+class RadiusServer:
+    """One RADIUS server of an SSID's RADIUS profile."""
+    host: str
+    port: int
+    secret: SecretValue = field(repr=False)
+
+
+@dataclass(frozen=True)
 class WirelessSecurity:
     security_mode: int | None = None
     auth_type: int | None = None
@@ -110,9 +118,18 @@ class WirelessSecurity:
     psk_configured: bool = False
     psk_key: SecretValue | None = field(default=None, repr=False)
     radius_profile_id: str | None = None
-    radius_auth: Mapping[str, Any] | None = None
-    radius_accounting: Mapping[str, Any] | None = None
-    radius_mac_auth: Mapping[str, Any] | None = None
+    # Raw controller sections. They hold the RADIUS secrets: keep them out of repr.
+    radius_auth: Mapping[str, Any] | None = field(default=None, repr=False)
+    radius_accounting: Mapping[str, Any] | None = field(default=None, repr=False)
+    radius_mac_auth: Mapping[str, Any] | None = field(default=None, repr=False)
+    # WPA-Enterprise: RADIUS servers, GTK rekey period in seconds (``wpaKeyUpdate``,
+    # 0 = off) and the NAS-Identifier (``wpaEntNasid``: mode 0 = MAC address,
+    # 1 = device name, 2 = custom text).
+    radius_auth_servers: tuple[RadiusServer, ...] = ()
+    radius_acct_servers: tuple[RadiusServer, ...] = ()
+    group_rekey_seconds: int | None = None
+    nas_id_mode: int | None = None
+    nas_id: str | None = None
     pmf_mode: int | None = None
     fast_roaming: bool | None = None
     # 802.11r: mobility domain (4 hex digits) and the 128-bit key the
