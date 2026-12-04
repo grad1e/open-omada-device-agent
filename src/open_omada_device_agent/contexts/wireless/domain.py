@@ -109,6 +109,8 @@ class RadiusServer:
     host: str
     port: int
     secret: SecretValue = field(repr=False)
+    # RadSec (RADIUS over TLS, ``radSecEnable``). Not supported on OpenWrt.
+    radsec: bool = False
 
 
 @dataclass(frozen=True)
@@ -134,6 +136,14 @@ class WirelessSecurity:
     group_rekey_seconds: int | None = None
     nas_id_mode: int | None = None
     nas_id: str | None = None
+    # Accounting Interim Update period in seconds (``updateInterval`` when
+    # ``updateEnable``), or None when off.
+    acct_interim_seconds: int | None = None
+    # RADIUS CoA (``radiusCoa``): requested, and its secret.
+    coa_requested: bool = False
+    coa_secret: SecretValue | None = field(default=None, repr=False)
+    # RADIUS Proxy through the controller (``proxyId``/``proxyPort``).
+    radius_proxy: bool = False
     pmf_mode: int | None = None
     fast_roaming: bool | None = None
     # 802.11r: mobility domain (4 hex digits) and the 128-bit key the

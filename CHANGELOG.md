@@ -60,7 +60,9 @@ All notable changes to this project are documented in this file.
 
 - WPA-Enterprise SSIDs with RADIUS now work. The agent writes the RADIUS
   servers from the site's RADIUS profile, accounting, the NAS-ID, the group
-  key rekey period and PMF. It needs the full `wpad` package; with
+  key rekey period, PMF and accounting interim updates. RADIUS CoA
+  (Disconnect) is off unless you set `OMADA_CAP_RADIUS_COA=true`: in the lab
+  it crashed hostapd. RadSec and RADIUS Proxy are refused. It needs the full `wpad` package; with
   `wpad-basic` these SSIDs are still refused. WPA2-Enterprise was tested
   with a phone (PEAP/MSCHAPv2) and RADIUS accounting. RADIUS MAC
   authentication is still refused. If the old wpad is still running after

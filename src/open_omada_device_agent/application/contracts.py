@@ -28,6 +28,9 @@ class PlatformCapabilities:
     supports_radius: bool = False
     # WPA3-Enterprise 192-bit (Suite-B 192): hostapd built with it.
     supports_wpa3_enterprise_192: bool = False
+    # RADIUS CoA/Disconnect (hostapd radius_das). Off by default: it crashed
+    # hostapd on OpenWrt 25.12 (see capabilities.py).
+    supports_radius_coa: bool = False
     supports_ssid_vlan: bool = False
     supports_dynamic_vlan: bool = False
     supports_management_vlan: bool = False

@@ -387,3 +387,116 @@ def test_legacy_wpa_server_without_port_uses_1812():
     update = _update(radiusAuth={"enable": True}, wpaPort=None)
 
     assert _options(update)["auth_port"] == "1812"
+
+
+# RADIUS profile options. Interim Update and CoA as Observed in the lab;
+# RadSec and Proxy field names Inferred from the controller's message classes.
+COA_SECRET = "made-up-coa-secret"  # not a real secret
+ACCOUNTING = {
+    "enable": True,
+    "servers": [{"ip": "192.0.2.10", "port": 1813, "pwd": SECRET}],
+    "updateEnable": True,
+    "updateInterval": 120,
+}
+
+
+def test_interim_update_is_applied():
+    options = _options(_update(radiusAccounting=ACCOUNTING))
+
+    assert options["acct_interval"] == "120"
+
+
+def test_interim_update_off_writes_nothing():
+    options = _options(_update(radiusAccounting={**ACCOUNTING, "updateEnable": False}))
+
+    assert "acct_interval" not in options
+
+
+@pytest.mark.parametrize("interval", [30, 90000])
+def test_interim_update_out_of_range_is_refused(interval):
+    errors = validate_update(_update(radiusAccounting={**ACCOUNTING, "updateInterval": interval}), _caps())
+
+    assert any("interim update period" in error for error in errors)
+
+
+def test_coa_is_refused_unless_opted_in():
+    errors = validate_update(_update(radiusCoa={"servers": [{"pwd": COA_SECRET}]}), _caps())
+
+    assert any("OMADA_CAP_RADIUS_COA=true" in error for error in errors)
+
+
+def test_coa_capability_is_opt_in():
+    assert not _detect({EAP}).supports_radius_coa
+    assert _detect({EAP}, {"OMADA_CAP_RADIUS_COA": "true"}).supports_radius_coa
+    assert not _detect(set(), {"OMADA_CAP_RADIUS_COA": "true"}).supports_radius_coa
+
+
+def test_coa_is_applied_for_the_first_auth_server():
+    update = _update(radiusCoa={"servers": [{"pwd": COA_SECRET}]})
+    caps = _caps(supports_radius_coa=True)
+
+    assert validate_update(update, caps) == ()
+    options = _options(update, caps)
+    assert options["dae_client"] == "192.0.2.10"
+    assert options["dae_secret"] == COA_SECRET
+    assert options["dae_port"] == "3799"
+    assert COA_SECRET not in repr(update)
+
+
+def test_coa_off_writes_nothing():
+    assert "dae_client" not in _options(_update())
+    assert "dae_client" not in _options(_update(radiusCoa={"servers": []}))
+
+
+def test_coa_without_password_is_refused():
+    errors = validate_update(_update(radiusCoa={"servers": [{"pwd": ""}]}), _caps(supports_radius_coa=True))
+
+    assert any("RADIUS CoA is on, but it has no password" in error for error in errors)
+
+
+def test_coa_with_a_host_name_server_is_refused():
+    update = _update(
+        radiusAuth={"servers": [{"ip": "radius.example.test", "port": 1812, "pwd": SECRET}]},
+        radiusCoa={"servers": [{"pwd": COA_SECRET}]},
+    )
+
+    errors = validate_update(update, _caps(supports_radius_coa=True))
+
+    assert any("first authentication server as an IP address" in error for error in errors)
+    assert not any(COA_SECRET in error for error in errors)
+
+
+@pytest.mark.parametrize("section", ["radiusAuth", "radiusAccounting"])
+def test_radsec_is_refused(section):
+    servers = [{"ip": "192.0.2.10", "port": 2083, "pwd": SECRET, "radSecEnable": True}]
+    overrides = {section: {"enable": True, "servers": servers}}
+
+    errors = validate_update(_update(**overrides), _caps())
+
+    assert any("RadSec" in error for error in errors)
+
+
+def test_radsec_false_is_accepted():
+    servers = [{"ip": "192.0.2.10", "port": 1812, "pwd": SECRET, "radSecEnable": False}]
+
+    assert validate_update(_update(radiusAuth={"servers": servers}), _caps()) == ()
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"radiusAuth": {"servers": [{"ip": "192.0.2.10", "port": 1812, "pwd": SECRET}], "proxyId": "p1"}},
+        {"radiusAccounting": {**ACCOUNTING, "proxyPort": 1814}},
+        {"radiusCoa": {"servers": [{"pwd": COA_SECRET}], "proxyId": "p1"}},
+    ],
+)
+def test_radius_proxy_is_refused(overrides):
+    errors = validate_update(_update(**overrides), _caps())
+
+    assert any("RADIUS Proxy" in error for error in errors)
+
+
+def test_vlan_assignment_is_refused():
+    errors = validate_update(_update(dyVlanMode=1), _caps())
+
+    assert any("dynamic VLAN" in error for error in errors)

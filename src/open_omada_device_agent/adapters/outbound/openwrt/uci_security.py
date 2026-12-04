@@ -254,6 +254,11 @@ ENTERPRISE_ENCRYPTION = {
 # ``wpaKeyUpdate``: group key (GTK) rekey period in seconds, 0 = off. The
 # editor allows 30-86400 (Observed).
 GROUP_REKEY_RANGE = range(30, 86401)
+# ``radiusAccounting.updateInterval``: the editor allows 60-86400 (Observed).
+ACCT_INTERIM_RANGE = range(60, 86401)
+# RADIUS CoA/Disconnect port. The controller sends no port; 3799 is the
+# RFC 5176 port and OpenWrt's default (Inferred: what an EAP listens on).
+COA_PORT = 3799
 # ``wpaEntNasid.mode`` (Observed): 0 = "Default (TP-Link: MAC Address)",
 # 1 = "Follow Device Name", 2 = "Custom" with ``nasid``.
 NAS_ID_MAC = 0
@@ -300,6 +305,14 @@ def _enterprise_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities
     errors.extend(_radius_server_errors("accounting", security.radius_acct_servers))
     if security.radius_mac_auth is not None:
         errors.append("RADIUS MAC authentication is not supported")
+    if any(server.radsec for server in (*security.radius_auth_servers, *security.radius_acct_servers)):
+        errors.append("RadSec (RADIUS over TLS) is not supported")
+    if security.radius_proxy:
+        errors.append("RADIUS Proxy through the controller is not supported")
+    interim = security.acct_interim_seconds
+    if interim is not None and interim not in ACCT_INTERIM_RANGE:
+        errors.append(f"accounting interim update period {interim} s is outside 60-86400")
+    errors.extend(_coa_errors(security, capabilities))
     rekey = security.group_rekey_seconds
     if rekey and rekey not in GROUP_REKEY_RANGE:
         errors.append(f"group key update period {rekey} s is outside 30-86400")
@@ -337,12 +350,38 @@ def _radius_server_errors(role: str, servers: tuple[RadiusServer, ...]) -> list[
     return errors
 
 
-def _valid_radius_host(host: str) -> bool:
+def _coa_errors(security: WirelessSecurity, capabilities: PlatformCapabilities) -> list[str]:
+    if not security.coa_requested:
+        return []
+    if not capabilities.supports_radius_coa:
+        return [
+            "RADIUS CoA is off on this AP (it crashed hostapd on OpenWrt 25.12); "
+            "set OMADA_CAP_RADIUS_COA=true to try it"
+        ]
+    secret = security.coa_secret.reveal() if security.coa_secret is not None else ""
+    if not secret:
+        return ["RADIUS CoA is on, but it has no password"]
+    if any(char in "\n\r\0" for char in secret):
+        return ["RADIUS CoA password contains a line break or NUL character"]
+    # hostapd takes CoA only from one client, given as an IP address. The
+    # controller names none, so the agent uses the first authentication
+    # server (Inferred: an EAP accepts CoA from its RADIUS server).
+    auth = security.radius_auth_servers
+    if auth and not _is_ip(auth[0].host):
+        return ["RADIUS CoA needs the first authentication server as an IP address, not a host name"]
+    return []
+
+
+def _is_ip(host: str) -> bool:
     try:
         ipaddress.ip_address(host)
         return True
     except ValueError:
-        return bool(_HOSTNAME.fullmatch(host))
+        return False
+
+
+def _valid_radius_host(host: str) -> bool:
+    return _is_ip(host) or bool(_HOSTNAME.fullmatch(host))
 
 
 def _nas_id_errors(security: WirelessSecurity) -> list[str]:
@@ -393,6 +432,14 @@ def _enterprise_lines(
         lines += [f"add_list wireless.{section}.acct_server='{uci_quote(server.host)}'" for server in acct]
         lines.append(_set("wireless", section, "acct_port", str(acct[0].port)))
         lines.append(_set("wireless", section, "acct_secret", acct[0].secret.reveal()))
+        if security.acct_interim_seconds:
+            lines.append(_set("wireless", section, "acct_interval", str(security.acct_interim_seconds)))
+    if security.coa_requested and security.coa_secret is not None:
+        lines += [
+            _set("wireless", section, "dae_client", auth[0].host),
+            _set("wireless", section, "dae_secret", security.coa_secret.reveal()),
+            _set("wireless", section, "dae_port", str(COA_PORT)),
+        ]
     nas_id = _nas_identifier(security, device_mac, device_name)
     if nas_id:
         lines.append(_set("wireless", section, "nasid", nas_id))
