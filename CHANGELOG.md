@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The agent's debug text for a SET no longer includes Wi-Fi keys or RADIUS
+  secrets.
+
 - An SSID with a VLAN pool of more than one VLAN (for example `20,21-22`)
   is now refused, and the SET fails with a message naming the SSID. Before,
   the agent put the SSID on the first VLAN only and told the controller it
