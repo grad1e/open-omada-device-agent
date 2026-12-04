@@ -245,7 +245,7 @@ Status: 🟡
   - A phone joined with PEAP/MSCHAPv2: the server sent Access-Accept, hostapd logged EAP success and the 4-way handshake.
   - With accounting on in the RADIUS profile, hostapd sent Accounting-Request Start for the phone.
 - Not tested: WPA3-Enterprise modes, 802.11r with Enterprise, more than one server, roaming, and how a real EAP formats the default NAS-ID.
-- Validated: lab, interim updates. `acct_interval` 120 was written for both radios and RadiusTest stayed up.
+- Validated: lab, interim updates. `acct_interval` 120 was written for both radios, RadiusTest stayed up, and the lab RADIUS server received Interim-Update packets for the phone. Interim Update on without an interval is refused.
 - Known limits: hostapd takes CoA from one client only, so with two authentication servers only the first can send CoA.
 
 #### OWE
@@ -813,6 +813,8 @@ Known gaps deliberately not being worked on now, and why.
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [RADIUS MAC authentication](#radius-mac-authentication)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
+- [RadSec](#radsec)
+- [RADIUS Proxy](#radius-proxy)
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
@@ -940,6 +942,32 @@ What would unblock it:
 
 - Turn it on for a test SSID in the lab controller, capture the `macAuth` fields, then map them and test with the lab RADIUS server (est. 2–3 h).
 
+### RadSec
+
+Why it is parked:
+
+- RadSec (RADIUS over TLS) on an authentication or accounting server of the RADIUS profile is refused (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
+- OpenWrt has no `wifi-iface` option for RADIUS over TLS. hostapd would need a TLS RADIUS client, or a local RadSec proxy (for example `radsecproxy`) that the agent runs and points hostapd at.
+- The controller form needs a CA certificate and a client certificate from a Certificate Profile. Unknown: how the controller sends them to the AP.
+- The field name `radSecEnable` comes from the controller's message classes (Inferred). It was not captured.
+
+What would unblock it:
+
+- Make a test CA and client certificate, add them as a Certificate Profile in the lab controller, turn RadSec on, and capture the SET (est. 1 h).
+- Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
+
+### RADIUS Proxy
+
+Why it is parked:
+
+- RADIUS Proxy in the RADIUS profile is refused.
+- With it on, the controller runs its own RADIUS proxy server and relays the AP's RADIUS to the real server. The controller refused to save it until its proxy server was started ("The proxy server is not started", Observed).
+- Unknown: the address, port and secret the AP should then use. The fields `proxyId` and `proxyPort` come from the controller's message classes (Inferred).
+
+What would unblock it:
+
+- Start the controller's RADIUS proxy in the lab, turn Proxy on in the profile, capture the SET, and check where a real EAP sends its RADIUS (est. 1–2 h). Mapping it is likely small, since it is plain RADIUS to another address.
+
 ### Dynamic VLAN
 
 Why it is parked:
@@ -947,10 +975,11 @@ Why it is parked:
 - A RADIUS server can put each client on its own VLAN. The agent refuses this today.
 - OpenWrt has `dynamic_vlan`, `vlan_tagged_interface`, `vlan_bridge` and `vlan_naming` for it (Observed: OpenWrt 25.12 wireless schema).
 - RADIUS now works for WPA-Enterprise SSIDs. Dynamic VLAN would use it and the same VLAN bridges as [SSID VLAN config](#ssid-vlan-config).
+- The RADIUS profile's "VLAN Assignment for Wireless Network" sends `dyVlanMode` 1 in the SSID item (Observed: lab, 6.3.0.112). The agent refuses it, and the SET fails.
 
 What would unblock it:
 
-- RADIUS working, then a lab test with a RADIUS server that returns a VLAN (est. one day).
+- Have the lab FreeRADIUS return a VLAN for the test user, map `dyVlanMode` 1 to `dynamic_vlan`, and test with a phone on a VLAN the uplink carries (est. one day).
 
 ### DHCP Option 82
 

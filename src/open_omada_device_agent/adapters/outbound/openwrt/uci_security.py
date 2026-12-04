@@ -310,7 +310,9 @@ def _enterprise_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities
     if security.radius_proxy:
         errors.append("RADIUS Proxy through the controller is not supported")
     interim = security.acct_interim_seconds
-    if interim is not None and interim not in ACCT_INTERIM_RANGE:
+    if security.acct_interim_requested and interim is None:
+        errors.append("accounting interim update is on, but no interval was sent")
+    elif interim is not None and interim not in ACCT_INTERIM_RANGE:
         errors.append(f"accounting interim update period {interim} s is outside 60-86400")
     errors.extend(_coa_errors(security, capabilities))
     rekey = security.group_rekey_seconds
