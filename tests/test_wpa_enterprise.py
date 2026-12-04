@@ -500,3 +500,11 @@ def test_vlan_assignment_is_refused():
     errors = validate_update(_update(dyVlanMode=1), _caps())
 
     assert any("dynamic VLAN" in error for error in errors)
+
+
+def test_interim_update_on_without_interval_is_refused():
+    accounting = {key: value for key, value in ACCOUNTING.items() if key != "updateInterval"}
+
+    errors = validate_update(_update(radiusAccounting=accounting), _caps())
+
+    assert any("no interval was sent" in error for error in errors)

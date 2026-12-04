@@ -138,6 +138,7 @@ class WirelessSecurity:
     nas_id: str | None = None
     # Accounting Interim Update period in seconds (``updateInterval`` when
     # ``updateEnable``), or None when off.
+    acct_interim_requested: bool = False
     acct_interim_seconds: int | None = None
     # RADIUS CoA (``radiusCoa``): requested, and its secret.
     coa_requested: bool = False

@@ -528,6 +528,7 @@ def _parse_ssid_item(
             group_rekey_seconds=_optional_int(data.get("wpaKeyUpdate")),
             nas_id_mode=_nas_id_mode(data.get("wpaEntNasid")),
             nas_id=_nas_id(data.get("wpaEntNasid")),
+            acct_interim_requested=_acct_interim_requested(_optional_active_mapping(data.get("radiusAccounting"))),
             acct_interim_seconds=_acct_interim(_optional_active_mapping(data.get("radiusAccounting"))),
             coa_requested=_coa_requested(data.get("radiusCoa")),
             coa_secret=_coa_secret(data.get("radiusCoa")),
@@ -946,8 +947,12 @@ def _radius_servers(section: Mapping[str, Any] | None) -> tuple[RadiusServer, ..
 # and RADIUS Proxy (``proxyId``/``proxyPort``) are named from the
 # controller's message classes (Inferred: the form needs certificates or the
 # controller's proxy server, so they were not captured).
+def _acct_interim_requested(section: Mapping[str, Any] | None) -> bool:
+    return bool(section and _optional_bool(section.get("updateEnable")))
+
+
 def _acct_interim(section: Mapping[str, Any] | None) -> int | None:
-    if not section or not _optional_bool(section.get("updateEnable")):
+    if not _acct_interim_requested(section):
         return None
     return _optional_int(section.get("updateInterval"))
 
