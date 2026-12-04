@@ -132,6 +132,10 @@ class OpenWrtStartupBootstrap:
             command_count += result.command_count
             warnings.extend(result.warnings)
 
+        dhcp_warning = self._lan_dhcp_server_warning()
+        if dhcp_warning:
+            warnings.append(dhcp_warning)
+
         for warning in warnings:
             log.warning(warning)
         if changed:
@@ -814,6 +818,45 @@ class OpenWrtStartupBootstrap:
             return ""
         return result.stdout.strip()
 
+    def _lan_dhcp_server_warning(self) -> str | None:
+        """Warn when the AP still serves DHCP or IPv6 RA on its LAN.
+
+        A fresh OpenWrt device is a router with its own DHCP server. As an AP
+        it would hand out addresses next to the real router. The agent only
+        warns: turning the server off on a device someone still uses as a
+        router would cut off its clients.
+        """
+        lan = self._config.lan_interface
+        result = self._runner.run(("uci", "-q", "show", "dhcp"))
+        if result.returncode != 0:
+            return None
+        sections = _uci_sections(result.stdout, "dhcp")
+        options = next(
+            (values for values in sections.values() if values.get("") == "dhcp" and values.get("interface") == lan),
+            None,
+        )
+        if options is None or options.get("ignore") == "1":
+            return None
+        served: list[str] = []
+        if self._service_enabled("dnsmasq") or (
+            options.get("dhcpv4") == "server" and self._service_enabled("odhcpd")
+        ):
+            served.append("DHCP")
+        if self._service_enabled("odhcpd"):
+            served.extend(name for name, option in (("DHCPv6", "dhcpv6"), ("IPv6 RA", "ra")) if options.get(option) == "server")
+        if not served:
+            return None
+        return (
+            f"This AP serves {', '.join(served)} on its '{lan}' network, so it may hand out addresses "
+            "next to your router. If it is used only as an AP, turn this off: "
+            f"uci set dhcp.{lan}.ignore='1'; uci set dhcp.{lan}.dhcpv6='disabled'; "
+            f"uci set dhcp.{lan}.ra='disabled'; uci commit dhcp; /etc/init.d/dnsmasq restart; "
+            "/etc/init.d/odhcpd restart (see docs/install-openwrt.md)."
+        )
+
+    def _service_enabled(self, name: str) -> bool:
+        return self._runner.run((f"/etc/init.d/{name}", "enabled")).returncode == 0
+
     def _find_section_by_option(self, config: str, option: str, value: str) -> str | None:
         result = self._runner.run(("uci", "-q", "show", config))
         if result.returncode != 0:
@@ -824,6 +867,18 @@ class OpenWrtStartupBootstrap:
                 continue
             return line[len(config) + 1 : -len(suffix)]
         return None
+
+
+def _uci_sections(show: str, config: str) -> dict[str, dict[str, str]]:
+    """Parse `uci show <config>` into {section: {option: value}}; "" holds the type."""
+    sections: dict[str, dict[str, str]] = {}
+    for line in show.splitlines():
+        key, sep, value = line.partition("=")
+        if not sep or not key.startswith(f"{config}."):
+            continue
+        section, _, option = key[len(config) + 1 :].partition(".")
+        sections.setdefault(section, {})[option] = value.strip().strip("'")
+    return sections
 
 
 def _warning(message: str) -> OpenWrtBootstrapResult:

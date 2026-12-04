@@ -178,6 +178,9 @@ logread -e open_omada | tail -n 30      # agent log
 /etc/init.d/open-omada-agent restart    # restart the agent
 ```
 
+If the log says the AP serves DHCP on its LAN, step 1 was skipped. Run the
+commands from that warning, or the ones in step 1.
+
 To update, pull the latest code and run the script again without `--env`
 (the AP keeps its `.env`):
 

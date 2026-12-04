@@ -55,6 +55,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- At startup the agent logs a warning if the AP still runs its own DHCP
+  server (or DHCPv6 or IPv6 RA) on the LAN. A fresh OpenWrt device does,
+  and as an AP it would hand out addresses next to your router. The warning
+  gives the commands to turn it off. The agent does not change the setting
+  itself.
+
 - Non-Stick Roaming from the site settings. The agent asks a client to roam
   with an 802.11v request when its signal stays below -72 dBm for about
   10 seconds. The client picks the AP, which can be a real EAP. It is never
