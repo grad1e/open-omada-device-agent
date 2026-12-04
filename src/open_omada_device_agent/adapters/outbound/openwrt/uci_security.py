@@ -5,7 +5,13 @@ import ipaddress
 import re
 
 from ....application.contracts import PlatformCapabilities
-from ....contexts.wireless.domain import RadioBand, RadiusServer, WirelessNetwork, WirelessSecurity
+from ....contexts.wireless.domain import (
+    SECURITY_WPA_ENTERPRISE,
+    RadioBand,
+    RadiusServer,
+    WirelessNetwork,
+    WirelessSecurity,
+)
 from ....shared.domain import SecretValue
 from .uci_syntax import _set, _truthy, uci_quote
 
@@ -24,9 +30,6 @@ from .uci_syntax import _set, _truthy, uci_quote
 # (when the OWE capability is on) and WPA-Personal are applied: anything else
 # would otherwise come up as an open network, since OpenWrt gets no key for it.
 SECURITY_NONE = 0
-
-
-SECURITY_WPA_ENTERPRISE = 2
 
 
 SECURITY_WPA_PERSONAL = 3
@@ -398,8 +401,12 @@ def _enterprise_lines(
     version, _ = _enterprise_key(security)
     if version != ENTERPRISE_VERSION_WPA and security.pmf_mode in PMF_IEEE80211W:
         value = PMF_IEEE80211W[security.pmf_mode]
-        # WPA3-only modes need PMF: OpenWrt forces it, and "Disable" is hidden.
-        if not (encryption.startswith("wpa3") and encryption != "wpa3-mixed" and value != "2"):
+        # WPA3 needs PMF, so "Disable" is never written for it (as for
+        # WPA3-Personal). WPA3-only modes need it mandatory: OpenWrt forces
+        # that, so only "Mandatory" is written for them.
+        wpa3 = encryption.startswith("wpa3")
+        wpa3_only = wpa3 and encryption != "wpa3-mixed"
+        if not (wpa3 and value == "0") and not (wpa3_only and value != "2"):
             lines.append(_set("wireless", section, "ieee80211w", value))
     if security.fast_roaming and version != ENTERPRISE_VERSION_WPA:
         # FT-EAP: the APs exchange keys with the key holders below. Without a

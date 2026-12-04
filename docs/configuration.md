@@ -141,7 +141,8 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_WPA2_PSK` | auto on OpenWrt with `uci` | Accept WPA-Personal WLANs: WPA-PSK, WPA2-PSK and WPA/WPA2-PSK, with Auto (TKIP+AES) or AES |
 | `OMADA_CAP_WPA3_PSK` | auto when `hostapd -vsae` succeeds | Accept WPA2-PSK/WPA3-SAE WLANs (`sae-mixed`) |
 | `OMADA_CAP_OWE` | auto when `hostapd -vowe` succeeds and `/usr/share/ucode/wifi/ap.uc` has `owe-transition` (OpenWrt 25.12) | Report OWE support to the controller (`devCap.supportOwe`) and accept OWE (Enhanced Open) SSIDs. They are written as `encryption owe` with `owe_transition 1`: an open SSID plus a hidden OWE SSID named `<name>OWE`, so each one uses two of `OMADA_MAX_SSIDS` (one on 6 GHz, which gets OWE only). When off, OWE SSIDs are refused |
-| `OMADA_CAP_WPA_ENTERPRISE` | auto when `hostapd -veap` succeeds (full `wpad`, not `wpad-basic`) and the running wpad is not an old build replaced on disk | Accept WPA-Enterprise SSIDs. WPA3 192-bit also needs `hostapd -vsuiteb192`. When off, they are refused |
+| `OMADA_CAP_WPA_ENTERPRISE` | auto when `hostapd -veap` succeeds (full `wpad`, not `wpad-basic`) and the running wpad is not an old build replaced on disk | Accept WPA-Enterprise SSIDs. When off, they are refused |
+| `OMADA_CAP_WPA3_ENTERPRISE_192` | auto when WPA-Enterprise is on and `hostapd -vsuiteb192` succeeds | Accept WPA3-Enterprise 192-bit SSIDs (`wpa3-192`) |
 | `OMADA_CAP_RADIUS` | same as `OMADA_CAP_WPA_ENTERPRISE` | Write the SSID's RADIUS authentication and accounting servers. When off, WPA-Enterprise SSIDs are refused |
 | `OMADA_CAP_80211R` | auto when `hostapd -v11r` succeeds | Accept 802.11r fast roaming (FT-PSK and FT-SAE) |
 | `OMADA_CAP_80211K` | auto on OpenWrt with `uci` and hostapd installed | Accept the SSID's Load Balance setting and write `ieee80211k` |
