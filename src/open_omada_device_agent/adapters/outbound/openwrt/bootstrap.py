@@ -91,8 +91,14 @@ class OpenWrtStartupBootstrap:
         self.guest_ready = False
 
     def apply(self, capabilities: PlatformCapabilities) -> OpenWrtBootstrapResult:
-        if not self._config.enabled or capabilities.platform != "openwrt":
+        if capabilities.platform != "openwrt":
             return OpenWrtBootstrapResult(applied=True)
+        if not self._config.enabled:
+            # The DHCP check only reads, so it runs with the bootstrap off too.
+            dhcp_warning = self._lan_dhcp_server_warning() if capabilities.has_uci else None
+            if dhcp_warning:
+                log.warning(dhcp_warning)
+            return OpenWrtBootstrapResult(applied=True, warnings=(dhcp_warning,) if dhcp_warning else ())
         if not capabilities.has_uci:
             return OpenWrtBootstrapResult(
                 applied=True,
@@ -835,23 +841,31 @@ class OpenWrtStartupBootstrap:
             (values for values in sections.values() if values.get("") == "dhcp" and values.get("interface") == lan),
             None,
         )
-        if options is None or options.get("ignore") == "1":
+        # dnsmasq and odhcpd read `ignore` as a uci boolean.
+        if options is None or options.get("ignore", "").lower() in UCI_TRUE:
             return None
+        dnsmasq = self._service_enabled("dnsmasq")
+        odhcpd = self._service_enabled("odhcpd")
         served: list[str] = []
-        if self._service_enabled("dnsmasq") or (
-            options.get("dhcpv4") == "server" and self._service_enabled("odhcpd")
-        ):
+        # dnsmasq adds no DHCPv4 range when dhcpv4 is 'disabled' (Observed:
+        # /etc/init.d/dnsmasq, OpenWrt 25.12.6). odhcpd serves DHCPv4 only
+        # when it is 'server'.
+        dhcpv4 = options.get("dhcpv4", "")
+        if (dnsmasq and dhcpv4 != "disabled") or (odhcpd and dhcpv4 == "server"):
             served.append("DHCP")
-        if self._service_enabled("odhcpd"):
+        if odhcpd:
             served.extend(name for name, option in (("DHCPv6", "dhcpv6"), ("IPv6 RA", "ra")) if options.get(option) == "server")
         if not served:
             return None
+        commands = [f"uci set dhcp.{lan}.ignore='1'"]
+        if odhcpd:
+            commands += [f"uci set dhcp.{lan}.dhcpv6='disabled'", f"uci set dhcp.{lan}.ra='disabled'"]
+        commands.append("uci commit dhcp")
+        commands += [f"/etc/init.d/{name} restart" for name, on in (("dnsmasq", dnsmasq), ("odhcpd", odhcpd)) if on]
         return (
             f"This AP serves {', '.join(served)} on its '{lan}' network, so it may hand out addresses "
-            "next to your router. If it is used only as an AP, turn this off: "
-            f"uci set dhcp.{lan}.ignore='1'; uci set dhcp.{lan}.dhcpv6='disabled'; "
-            f"uci set dhcp.{lan}.ra='disabled'; uci commit dhcp; /etc/init.d/dnsmasq restart; "
-            "/etc/init.d/odhcpd restart (see docs/install-openwrt.md)."
+            f"next to your router. If it is used only as an AP, turn this off: {'; '.join(commands)} "
+            "(see docs/install-openwrt.md)."
         )
 
     def _service_enabled(self, name: str) -> bool:
@@ -867,6 +881,9 @@ class OpenWrtStartupBootstrap:
                 continue
             return line[len(config) + 1 : -len(suffix)]
         return None
+
+
+UCI_TRUE = frozenset({"1", "true", "yes", "on", "enabled"})
 
 
 def _uci_sections(show: str, config: str) -> dict[str, dict[str, str]]:
