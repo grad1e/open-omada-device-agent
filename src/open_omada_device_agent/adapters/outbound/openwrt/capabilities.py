@@ -151,6 +151,10 @@ def detect_platform_capabilities(
         supports_wpa_enterprise=_feature(values, "OMADA_CAP_WPA_ENTERPRISE", hostapd_eap),
         supports_radius=_feature(values, "OMADA_CAP_RADIUS", hostapd_eap),
         supports_wpa3_enterprise_192=_feature(values, "OMADA_CAP_WPA3_ENTERPRISE_192", hostapd_suiteb192),
+        # RADIUS CoA is opt-in. On the lab AP (OpenWrt 25.12.6, wpad-mbedtls
+        # 2025.08.26, two radios) every Disconnect-Request dropped the client
+        # and then crashed hostapd, so all Wi-Fi restarted (Observed).
+        supports_radius_coa=hostapd_eap and _feature(values, "OMADA_CAP_RADIUS_COA", False),
         # SSID VLAN: a bridge per VLAN on an 802.1Q device on br-lan. OpenWrt
         # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
         supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),
@@ -226,6 +230,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_wpa_enterprise",
         "supports_radius",
         "supports_wpa3_enterprise_192",
+        "supports_radius_coa",
         "supports_ssid_vlan",
         "supports_dynamic_vlan",
         "supports_management_vlan",

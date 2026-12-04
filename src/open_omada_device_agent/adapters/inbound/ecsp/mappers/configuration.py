@@ -528,6 +528,10 @@ def _parse_ssid_item(
             group_rekey_seconds=_optional_int(data.get("wpaKeyUpdate")),
             nas_id_mode=_nas_id_mode(data.get("wpaEntNasid")),
             nas_id=_nas_id(data.get("wpaEntNasid")),
+            acct_interim_seconds=_acct_interim(_optional_active_mapping(data.get("radiusAccounting"))),
+            coa_requested=_coa_requested(data.get("radiusCoa")),
+            coa_secret=_coa_secret(data.get("radiusCoa")),
+            radius_proxy=_radius_proxy(data),
             pmf_mode=_optional_int(data.get("pmfMode")),
             fast_roaming=(
                 _optional_bool(fast_transition.get("enable11r"))
@@ -929,9 +933,48 @@ def _radius_servers(section: Mapping[str, Any] | None) -> tuple[RadiusServer, ..
                 host=str(server["ip"]).strip(),
                 port=port if port is not None else 0,
                 secret=SecretValue(str(server.get("pwd") or "")),
+                radsec=bool(_optional_bool(server.get("radSecEnable"))),
             )
         )
     return tuple(parsed)
+
+
+# Captured from the RADIUS profile (Observed, lab, Controller 6.3.0.112):
+# Interim Update arrives in ``radiusAccounting`` as ``updateEnable`` and
+# ``updateInterval``. RADIUS CoA arrives as ``radiusCoa`` {"servers":
+# [{"pwd"}]}, and is left out when off. RadSec (``radSecEnable`` per server)
+# and RADIUS Proxy (``proxyId``/``proxyPort``) are named from the
+# controller's message classes (Inferred: the form needs certificates or the
+# controller's proxy server, so they were not captured).
+def _acct_interim(section: Mapping[str, Any] | None) -> int | None:
+    if not section or not _optional_bool(section.get("updateEnable")):
+        return None
+    return _optional_int(section.get("updateInterval"))
+
+
+def _coa_requested(value: Any) -> bool:
+    section = _optional_mapping(value)
+    servers = section.get("servers") if section else None
+    return isinstance(servers, list) and bool(servers)
+
+
+def _coa_secret(value: Any) -> SecretValue | None:
+    section = _optional_mapping(value)
+    servers = section.get("servers") if section else None
+    if not isinstance(servers, list):
+        return None
+    for server in servers:
+        if isinstance(server, Mapping) and server.get("pwd"):
+            return SecretValue(str(server["pwd"]))
+    return None
+
+
+def _radius_proxy(data: Mapping[str, Any]) -> bool:
+    for key in ("radiusAuth", "radiusAccounting", "radiusCoa"):
+        section = _optional_mapping(data.get(key))
+        if section and (section.get("proxyId") or _optional_int(section.get("proxyPort"))):
+            return True
+    return False
 
 
 def _radius_auth_servers(data: Mapping[str, Any]) -> tuple[RadiusServer, ...]:

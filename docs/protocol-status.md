@@ -216,6 +216,14 @@ Status: 🟡
   - The controller's plain "WPA-Enterprise" mode is WPA1 (`wpaVer` 1). The UI warns that it is not secure.
   - `wpaKeyUpdate`: group key rekey period in seconds, 0 for off (UI range 30–86400).
   - `wpaEntNasid` {`mode`}: 0 Default (MAC), 1 device name, 2 Custom with `nasid`.
+- RADIUS profile options (Observed: lab, toggling each one in the LabRadius profile and capturing the SET, unless marked otherwise):
+  - Interim Update: `radiusAccounting` gets `updateEnable` and `updateInterval` (seconds, UI range 60–86400). The agent writes `acct_interval`.
+  - RADIUS CoA: a new SSID field `radiusCoa` {`servers`: [{`pwd`}]}, left out when off. It has no client address and no port. CoA is refused unless `OMADA_CAP_RADIUS_COA=true`. Then the agent writes `dae_client` (the first authentication server, which must be an IP address), `dae_secret` and `dae_port` 3799 (Inferred: an EAP accepts CoA from its RADIUS server on the RFC 5176 port).
+    - Why it is opt-in (Observed: lab, OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26, two radios): hostapd listened on 3799, and a Disconnect-Request from the lab RADIUS server dropped the phone. Then hostapd crashed and netifd restarted both radios, so all Wi-Fi was down for about 25 s. This happened twice in a row.
+    - hostapd answered only requests that carry Message-Authenticator. Without it, it sent no reply.
+  - Require Message-Authenticator (on by default) and the accounting Timeout are not sent to the AP at all.
+  - VLAN Assignment for Wireless sets `dyVlanMode` 1. It is refused (see [Dynamic VLAN](#dynamic-vlan)).
+  - RadSec (`radSecEnable` per server) and RADIUS Proxy (`proxyId`, `proxyPort` in `radiusAuth`, `radiusAccounting` and `radiusCoa`) are refused. Their names come from the controller's message classes (Inferred). RadSec could not be saved without certificates. Proxy needs the controller's own RADIUS proxy server, which relays RADIUS for the AP.
 - The agent writes OpenWrt's `encryption` (`wpa`, `wpa2`, `wpa-mixed` with `+tkip+ccmp` or `+ccmp`; `wpa3-mixed`, `wpa3+ccmp`, `wpa3+gcmp256`, `wpa3-192`), `auth_server` (a list), `auth_port`, `auth_secret`, the same `acct_*` options for accounting, `nasid`, `wpa_group_rekey` and `ieee80211w`.
 - WPA3 Transition on 6 GHz is written as WPA3 only, as for WPA3-Personal.
 - The default NAS-ID is the AP's MAC as `AA-BB-CC-DD-EE-FF` (Inferred: format a real EAP uses unknown).
@@ -228,6 +236,8 @@ Status: 🟡
   - WPA3 192-bit is chosen and `OMADA_CAP_WPA3_ENTERPRISE_192` is off (auto when `hostapd -vsuiteb192` succeeds).
   - there is no server, a server has a bad address, port or secret, or the servers have different ports or secrets. OpenWrt has one port and one secret for all servers of an SSID.
   - accounting is on but no server could be read, or RADIUS MAC authentication is on (see [RADIUS MAC authentication](#radius-mac-authentication)).
+  - RadSec or RADIUS Proxy is on, or CoA is on and `OMADA_CAP_RADIUS_COA` is off. With the switch on: CoA has no password, or the first authentication server is a host name.
+  - the interim update period is outside 60–86400.
   - the rekey period or NAS-ID is out of range.
 - Secrets are not logged, and the SET body is kept out of debug output. Before this change the debug text of a SET included Wi-Fi keys.
 - Validated: lab, Jio AP (OpenWrt 25.12.6, `wpad-mbedtls`), Controller 6.3.0.112, FreeRADIUS 3.2.7 on the lab Mac:
@@ -235,6 +245,8 @@ Status: 🟡
   - A phone joined with PEAP/MSCHAPv2: the server sent Access-Accept, hostapd logged EAP success and the 4-way handshake.
   - With accounting on in the RADIUS profile, hostapd sent Accounting-Request Start for the phone.
 - Not tested: WPA3-Enterprise modes, 802.11r with Enterprise, more than one server, roaming, and how a real EAP formats the default NAS-ID.
+- Validated: lab, interim updates. `acct_interval` 120 was written for both radios and RadiusTest stayed up.
+- Known limits: hostapd takes CoA from one client only, so with two authentication servers only the first can send CoA.
 
 #### OWE
 
@@ -800,6 +812,7 @@ Known gaps deliberately not being worked on now, and why.
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [RADIUS MAC authentication](#radius-mac-authentication)
+- [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
@@ -903,6 +916,18 @@ Why it is parked:
 What would unblock it:
 
 - Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture).
+
+### RADIUS CoA crashes hostapd
+
+Why it is parked:
+
+- RADIUS CoA (Disconnect) is written only with `OMADA_CAP_RADIUS_COA=true` (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
+- On the lab AP each Disconnect-Request dropped the client and then crashed hostapd, which restarted all Wi-Fi (Observed: OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26, a WPA-Enterprise SSID on two radios).
+- Unknown: whether it is the two radios sharing port 3799 in one hostapd process, and whether a newer wpad fixes it.
+
+What would unblock it:
+
+- Repeat the test with the SSID on one radio, then with a newer wpad. If one radio works, write `dae_*` on one radio only, or report the bug to OpenWrt (est. 1–2 h).
 
 ### RADIUS MAC authentication
 
