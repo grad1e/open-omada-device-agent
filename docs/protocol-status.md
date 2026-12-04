@@ -203,7 +203,36 @@ Status: 🟡
 #### WPA mode, PMF and Security
 
 - WPA Mode, PMF and 802.11r from the SSID editor (Configuration Result still lists PMF as not supported: Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support; Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied) (Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}) map to `encryption` (`psk`/`psk2`/`psk-mixed` + `+tkip+ccmp` or `+ccmp`, `sae-mixed`), `ieee80211w` and `ieee80211r`.
-- The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, and WPA-Enterprise (2) and PPSK (4, 5) are refused rather than created open (codes other than 3 Inferred from the controller's Security list).
+- The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, WPA-Enterprise (2, Observed) needs a RADIUS server (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)), and PPSK (4, 5) is refused rather than created open (PPSK codes Inferred from the controller's Security list).
+
+#### WPA-Enterprise and RADIUS
+
+- An SSID with Security WPA-Enterprise (`securityMode` 2) gets its RADIUS servers from the site's RADIUS profile.
+- Wire format (Observed: lab, Controller 6.3.0.112):
+  - `radiusAuth` {`servers`: [{`ip`, `port`, `pwd`}]}. `wpaServer`, `wpaPort` and `wpaKey` repeat the first server. The agent uses them only when there is no `servers` list.
+  - `radiusAccounting` {`enable`: false} when off. When on it has the same `servers` list as `radiusAuth`.
+  - `macAuth` {`enable`}.
+  - `wpaVer` 1 WPA, 2 WPA2, 3 WPA/WPA2, 4 WPA3. `wpaCipher` 1 Auto (TKIP+AES), 3 AES. With WPA3: 3 Transition, 6 Only CCMP-128, 4 Only GCMP-256, 5 192-bit.
+  - The controller's plain "WPA-Enterprise" mode is WPA1 (`wpaVer` 1). The UI warns that it is not secure.
+  - `wpaKeyUpdate`: group key rekey period in seconds, 0 for off (UI range 30–86400).
+  - `wpaEntNasid` {`mode`}: 0 Default (MAC), 1 device name, 2 Custom with `nasid`.
+- The agent writes OpenWrt's `encryption` (`wpa`, `wpa2`, `wpa-mixed` with `+tkip+ccmp` or `+ccmp`; `wpa3-mixed`, `wpa3+ccmp`, `wpa3+gcmp256`, `wpa3-192`), `auth_server` (a list), `auth_port`, `auth_secret`, the same `acct_*` options for accounting, `nasid`, `wpa_group_rekey` and `ieee80211w`.
+- WPA3 Transition on 6 GHz is written as WPA3 only, as for WPA3-Personal.
+- The default NAS-ID is the AP's MAC as `AA-BB-CC-DD-EE-FF` (Inferred: format a real EAP uses unknown).
+- With 802.11r on, it writes FT over the air with key holders from the controller's key, or OpenWrt's own derivation when there is none (tests only).
+- It is refused, and the SET fails with a message naming the SSID, when:
+  - hostapd has no EAP (`wpad-basic`). `OMADA_CAP_WPA_ENTERPRISE` and `OMADA_CAP_RADIUS` default to `hostapd -veap`.
+  - the running wpad is an old build that was replaced on disk. This happens after swapping `wpad-basic` for full `wpad` without restarting it. That hostapd rejects the RADIUS options and the whole radio stays down (Observed: lab, OpenWrt 25.12.6). The agent logs a warning to run `/etc/init.d/wpad restart`.
+  - WPA3 192-bit is chosen and `hostapd -vsuiteb192` fails.
+  - there is no server, a server has a bad address, port or secret, or the servers have different ports or secrets. OpenWrt has one port and one secret for all servers of an SSID.
+  - accounting is on but no server could be read, or RADIUS MAC authentication is on (see [RADIUS MAC authentication](#radius-mac-authentication)).
+  - the rekey period or NAS-ID is out of range.
+- Secrets are not logged, and the SET body is kept out of debug output. Before this change the debug text of a SET included Wi-Fi keys.
+- Validated: lab, Jio AP (OpenWrt 25.12.6, `wpad-mbedtls`), Controller 6.3.0.112, FreeRADIUS 3.2.7 on the lab Mac:
+  - A WPA2-Enterprise / AES SSID with a custom NAS-ID and a 3600 s rekey came up on both radios.
+  - A phone joined with PEAP/MSCHAPv2: the server sent Access-Accept, hostapd logged EAP success and the 4-way handshake.
+  - With accounting on in the RADIUS profile, hostapd sent Accounting-Request Start for the phone.
+- Not tested: WPA3-Enterprise modes, 802.11r with Enterprise, more than one server, roaming, and how a real EAP formats the default NAS-ID.
 
 #### OWE
 
@@ -270,7 +299,8 @@ Status: 🟡
 - The agent reloads netifd before `wifi reload`, so the bridge exists when the SSID joins it.
 - When an SSID is changed or deleted, VLAN bridges that no SSID uses any more are removed.
 - Validated: lab, an open SSID on VLAN 20 joined `br-ovlan20` on both radios, and ARP sent from the bridge left through `br-lan.20`. Changing the SSID to VLAN 21 removed the VLAN 20 bridge, and deleting the SSID removed VLAN 21. No controller `ERROR` lines. A client on the VLAN was not tested: the lab uplink has no VLAN 20.
-- Dynamic VLAN, Option 82 and RADIUS for an SSID are always refused, whatever `OMADA_CAP_DYNAMIC_VLAN`, `OMADA_CAP_OPTION82` and `OMADA_CAP_RADIUS` say. Nothing applies them yet.
+- Dynamic VLAN and Option 82 are always refused, whatever `OMADA_CAP_DYNAMIC_VLAN` and `OMADA_CAP_OPTION82` say. Nothing applies them yet.
+- RADIUS for an SSID works only with WPA-Enterprise (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
 
 ### Management VLAN config
 
@@ -767,7 +797,7 @@ Known gaps deliberately not being worked on now, and why.
 - [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
-- [RADIUS and WPA-Enterprise SSIDs](#radius-and-wpa-enterprise-ssids)
+- [RADIUS MAC authentication](#radius-mac-authentication)
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
@@ -872,18 +902,16 @@ What would unblock it:
 
 - Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture).
 
-### RADIUS and WPA-Enterprise SSIDs
+### RADIUS MAC authentication
 
 Why it is parked:
 
-- WPA-Enterprise SSIDs (`securityMode` 2, see [WPA mode, PMF and Security](#wpa-mode-pmf-and-security)) and RADIUS for an SSID (see [SSID VLAN config](#ssid-vlan-config)) are refused. Nothing applies them yet.
-- OpenWrt has the `wifi-iface` options for it: `auth_server`, `auth_port`, `auth_secret`, `acct_server`, `nasid`, `dae_client` (Observed: OpenWrt 25.12 wireless schema).
-- The lab AP has `wpad-basic-mbedtls`, which has no WPA-Enterprise. It needs the full `wpad` package. The capability should turn on only when full `wpad` is there.
-- Unknown: whether Omada's RADIUS MAC authentication maps to OpenWrt's `macfilter` or needs something else.
+- WPA-Enterprise and RADIUS work (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)). An SSID with RADIUS MAC authentication on (`macAuth.enable`) is still refused.
+- Unknown: the `macAuth` fields when it is on, and whether it maps to hostapd's `macaddr_acl 2` (OpenWrt `macfilter` with RADIUS) or needs something else.
 
 What would unblock it:
 
-- Install full `wpad` on the lab AP, capture the SSID's RADIUS fields from the controller, map them to the options above, and test with a RADIUS server (est. half a day).
+- Turn it on for a test SSID in the lab controller, capture the `macAuth` fields, then map them and test with the lab RADIUS server (est. 2–3 h).
 
 ### Dynamic VLAN
 
@@ -891,7 +919,7 @@ Why it is parked:
 
 - A RADIUS server can put each client on its own VLAN. The agent refuses this today.
 - OpenWrt has `dynamic_vlan`, `vlan_tagged_interface`, `vlan_bridge` and `vlan_naming` for it (Observed: OpenWrt 25.12 wireless schema).
-- It needs RADIUS first, and it would use the same VLAN bridges as [SSID VLAN config](#ssid-vlan-config).
+- RADIUS now works for WPA-Enterprise SSIDs. Dynamic VLAN would use it and the same VLAN bridges as [SSID VLAN config](#ssid-vlan-config).
 
 What would unblock it:
 

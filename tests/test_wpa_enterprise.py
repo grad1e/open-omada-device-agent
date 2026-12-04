@@ -1,0 +1,330 @@
+"""WPA-Enterprise SSIDs with RADIUS.
+
+The SSID item is shaped like the one Observed in the lab (Controller
+6.3.0.112): ``radiusAuth.servers`` from the RADIUS profile, ``wpaServer``,
+``wpaPort`` and ``wpaKey`` repeating the first server, ``wpaVer``,
+``wpaCipher``, ``wpaKeyUpdate`` and ``wpaEntNasid``. Addresses and secrets
+are made up.
+"""
+import pytest
+
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.uci import (
+    OpenWrtUciAdapter,
+    build_uci_batch,
+    validate_update,
+)
+from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+
+SECRET = "lab-radius-secret"  # made up
+OTHER = "other-radius-secret"  # made up
+MAC = "02:aa:bb:cc:dd:01"
+
+
+def _caps(**overrides):
+    values = {
+        "platform": "openwrt",
+        "radio_bands": (RadioBand.TWO_G, RadioBand.FIVE_G, RadioBand.SIX_G),
+        "max_ssids": 4,
+        "supports_wlan_config": True,
+        "supports_wpa2_psk": True,
+        "supports_wpa_enterprise": True,
+        "supports_radius": True,
+        "supports_80211r": True,
+    }
+    values.update(overrides)
+    return PlatformCapabilities(**values)
+
+
+def _item(**overrides):
+    item = {
+        "index": 2,
+        "id": 963,
+        "ssidName": "corp-lab",
+        "operation": 1,
+        "securityMode": 2,
+        "wpaVer": 2,
+        "wpaCipher": 3,
+        "pmfMode": 3,
+        "wpaKeyUpdate": 0,
+        "wpaEntNasid": {"mode": 0},
+        "radiusAuth": {"servers": [{"ip": "192.0.2.10", "port": 1812, "pwd": SECRET}]},
+        "radiusAccounting": {"enable": False},
+        "macAuth": {"enable": False},
+        "wpaServer": "192.0.2.10",
+        "wpaPort": 1812,
+        "wpaKey": SECRET,
+        "fastTransition": {"enable11r": False},
+    }
+    item.update(overrides)
+    return item
+
+
+def _update(key="ssid_2G", radio_id=0, **overrides):
+    return parse_config_body({key: {"radioId": radio_id, "ssid": [_item(**overrides)]}})
+
+
+def _options(update, caps=None, section="openomada_2g_2"):
+    batch = build_uci_batch(update, caps or _caps(), device_mac=MAC, device_name="Lab-AP")
+    prefix = f"wireless.{section}."
+    options = {}
+    for line in batch:
+        verb, _, rest = line.partition(" ")
+        if not rest.startswith(prefix) or "=" not in rest:
+            continue
+        name, value = rest[len(prefix):].split("=", 1)
+        value = value.strip("'")
+        if verb == "add_list":
+            options.setdefault(name, []).append(value)
+        else:
+            options[name] = value
+    return options
+
+
+def test_lab_wpa2_enterprise_ssid_is_applied():
+    update = _update()
+
+    assert validate_update(update, _caps()) == ()
+    options = _options(update)
+    assert options["encryption"] == "wpa2+ccmp"
+    assert options["auth_server"] == ["192.0.2.10"]
+    assert options["auth_port"] == "1812"
+    assert options["auth_secret"] == SECRET
+    assert options["nasid"] == "02-AA-BB-CC-DD-01"
+    assert options["ieee80211w"] == "0"
+    assert "acct_server" not in options
+    assert "wpa_group_rekey" not in options
+
+
+@pytest.mark.parametrize(
+    ("version", "cipher", "encryption"),
+    [
+        (1, 1, "wpa+tkip+ccmp"),
+        (1, 3, "wpa+ccmp"),
+        (2, 1, "wpa2+tkip+ccmp"),
+        (2, 3, "wpa2+ccmp"),
+        (3, 1, "wpa-mixed+tkip+ccmp"),
+        (3, 3, "wpa-mixed+ccmp"),
+        (4, 3, "wpa3-mixed"),
+        (4, 6, "wpa3+ccmp"),
+        (4, 4, "wpa3+gcmp256"),
+        (4, 5, "wpa3-192"),
+    ],
+)
+def test_every_wpa_mode_maps_to_openwrt(version, cipher, encryption):
+    update = _update(wpaVer=version, wpaCipher=cipher, pmfMode=1 if version == 4 else 3)
+    caps = _caps(supports_wpa3_enterprise_192=True)
+
+    assert validate_update(update, caps) == ()
+    assert _options(update, caps)["encryption"] == encryption
+
+
+def test_wpa3_transition_on_6ghz_is_wpa3_only():
+    update = _update(key="ssid_6G", radio_id=2, wpaVer=4, wpaCipher=3, pmfMode=2)
+
+    assert _options(update, section="openomada_6g_2")["encryption"] == "wpa3+ccmp"
+
+
+def test_wpa3_192_needs_suite_b():
+    errors = validate_update(_update(wpaVer=4, wpaCipher=5, pmfMode=1), _caps())
+
+    assert any("Suite-B 192" in error for error in errors)
+
+
+def test_unknown_mode_codes_are_refused():
+    errors = validate_update(_update(wpaVer=4, wpaCipher=1), _caps())
+
+    assert any("unsupported WPA-Enterprise mode (wpaVer 4, wpaCipher 1)" in error for error in errors)
+
+
+def test_without_full_wpad_it_is_refused_and_not_opened():
+    errors = validate_update(_update(), _caps(supports_wpa_enterprise=False))
+
+    assert any("needs hostapd with EAP" in error for error in errors)
+
+
+def test_pmf_and_group_rekey():
+    options = _options(_update(pmfMode=1, wpaKeyUpdate=3600))
+
+    assert options["ieee80211w"] == "2"
+    assert options["wpa_group_rekey"] == "3600"
+
+
+def test_group_rekey_out_of_range_is_refused():
+    errors = validate_update(_update(wpaKeyUpdate=10), _caps())
+
+    assert any("group key update period 10 s" in error for error in errors)
+
+
+def test_wpa_v1_gets_no_pmf():
+    assert "ieee80211w" not in _options(_update(wpaVer=1, pmfMode=2))
+
+
+@pytest.mark.parametrize(
+    ("nas", "expected"),
+    [
+        ({"mode": 0}, "02-AA-BB-CC-DD-01"),
+        ({"mode": 1}, "Lab-AP"),
+        ({"mode": 2, "nasid": "lab-nas-1"}, "lab-nas-1"),
+    ],
+)
+def test_nas_identifier(nas, expected):
+    assert _options(_update(wpaEntNasid=nas))["nasid"] == expected
+
+
+@pytest.mark.parametrize("nas", [{"mode": 2}, {"mode": 2, "nasid": ""}, {"mode": 7}])
+def test_bad_nas_identifier_is_refused(nas):
+    assert validate_update(_update(wpaEntNasid=nas), _caps()) != ()
+
+
+def test_several_servers_with_the_same_port_and_secret():
+    servers = [
+        {"ip": "192.0.2.10", "port": 1812, "pwd": SECRET},
+        {"ip": "radius2.example.test", "port": 1812, "pwd": SECRET},
+    ]
+    update = _update(radiusAuth={"servers": servers})
+
+    assert validate_update(update, _caps()) == ()
+    assert _options(update)["auth_server"] == ["192.0.2.10", "radius2.example.test"]
+
+
+def test_servers_with_different_secrets_are_refused_without_echoing_them():
+    servers = [
+        {"ip": "192.0.2.10", "port": 1812, "pwd": SECRET},
+        {"ip": "192.0.2.11", "port": 1812, "pwd": OTHER},
+    ]
+    errors = validate_update(_update(radiusAuth={"servers": servers}), _caps())
+
+    assert any("different ports or secrets" in error for error in errors)
+    assert not any(SECRET in error or OTHER in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    "server",
+    [
+        {"ip": "192.0.2.10", "port": 1812, "pwd": ""},
+        {"ip": "192.0.2.10", "port": 0, "pwd": SECRET},
+        {"ip": "bad host;reboot", "port": 1812, "pwd": SECRET},
+        {"ip": "192.0.2.10", "port": 1812, "pwd": "line\nbreak"},
+    ],
+)
+def test_bad_server_is_refused(server):
+    errors = validate_update(_update(radiusAuth={"servers": [server]}, wpaServer=None), _caps())
+
+    assert errors
+    assert not any("line\nbreak" in error for error in errors)
+
+
+def test_legacy_wpa_server_fields_are_used_without_a_server_list():
+    update = _update(radiusAuth={"enable": True})
+
+    assert validate_update(update, _caps()) == ()
+    assert _options(update)["auth_server"] == ["192.0.2.10"]
+
+
+def test_no_server_at_all_is_refused():
+    errors = validate_update(_update(radiusAuth={"servers": []}, wpaServer=None), _caps())
+
+    assert any("without a RADIUS authentication server" in error for error in errors)
+
+
+def test_accounting_servers_are_applied():
+    # Observed (6.3.0.112): radiusAccounting has the same form as radiusAuth.
+    accounting = {"enable": True, "servers": [{"ip": "192.0.2.10", "port": 1813, "pwd": SECRET}]}
+    options = _options(_update(radiusAccounting=accounting))
+
+    assert options["acct_server"] == ["192.0.2.10"]
+    assert options["acct_port"] == "1813"
+    assert options["acct_secret"] == SECRET
+
+
+def test_accounting_on_without_readable_servers_is_refused():
+    errors = validate_update(_update(radiusAccounting={"enable": True}), _caps())
+
+    assert any("no accounting server could be read" in error for error in errors)
+
+
+def test_mac_authentication_is_still_refused():
+    errors = validate_update(_update(macAuth={"enable": True}), _caps())
+
+    assert any("RADIUS MAC authentication is not supported" in error for error in errors)
+
+
+def test_fast_roaming_uses_ft_eap_key_holders():
+    update = _update(fastTransition={"enable11r": True, "mobilityDomain": "a1b2", "keyRrb": "00" * 16})
+    batch = build_uci_batch(update, _caps(), device_mac=MAC)
+
+    assert "set wireless.openomada_2g_2.ieee80211r='1'" in batch
+    assert "set wireless.openomada_2g_2.ft_psk_generate_local='0'" in batch
+    assert any(".r0kh=" in line for line in batch)
+
+
+def test_secret_is_not_in_repr():
+    update = _update()
+
+    assert SECRET not in repr(update)
+
+
+class _Runner:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, args, *, input_text=None):
+        self.calls.append((tuple(args), input_text))
+        if tuple(args[:3]) == ("uci", "-q", "show"):
+            return CommandResult(0, "", "")
+        return CommandResult(0, "", "")
+
+
+def test_adapter_writes_the_enterprise_ssid():
+    runner = _Runner()
+    adapter = OpenWrtUciAdapter(runner, device_mac=MAC, device_name="Lab-AP")
+
+    result = adapter.reconcile(_update(), _caps())
+
+    assert result.applied, result.error
+    batch = next(text for args, text in runner.calls if args[:3] == ("uci", "-q", "batch"))
+    assert "encryption='wpa2+ccmp'" in batch
+    assert f"auth_secret='{SECRET}'" in batch
+
+
+def _detect(succeeding, env=None):
+    from open_omada_device_agent.adapters.outbound.openwrt.capabilities import detect_platform_capabilities
+
+    return detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt", **(env or {})},
+        command_exists=lambda name: f"/usr/sbin/{name}" if name in {"uci", "ubus", "hostapd"} else None,
+        command_output=lambda args: None,
+        command_succeeds=lambda args: args in succeeding,
+    )
+
+
+EAP = ("hostapd", "-veap")
+SUITE_B = ("hostapd", "-vsuiteb192")
+
+
+def test_capability_follows_hostapd_eap():
+    full = _detect({EAP, SUITE_B})
+    basic = _detect(set())
+
+    assert full.supports_wpa_enterprise and full.supports_radius
+    assert full.supports_wpa3_enterprise_192
+    assert not basic.supports_wpa_enterprise and not basic.supports_radius
+
+
+def test_capability_switches_turn_it_off():
+    caps = _detect({EAP}, {"OMADA_CAP_WPA_ENTERPRISE": "false"})
+
+    assert not caps.supports_wpa_enterprise
+
+
+def test_stale_wpad_daemon_turns_eap_off(caplog):
+    from open_omada_device_agent.adapters.outbound.openwrt.capabilities import STALE_WPAD_PROBE
+
+    caps = _detect({EAP, SUITE_B, STALE_WPAD_PROBE})
+
+    assert not caps.supports_wpa_enterprise
+    assert not caps.supports_wpa3_enterprise_192
+    assert "/etc/init.d/wpad restart" in caplog.text

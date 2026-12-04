@@ -58,6 +58,15 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- WPA-Enterprise SSIDs with RADIUS now work. The agent writes the RADIUS
+  servers from the site's RADIUS profile, accounting, the NAS-ID, the group
+  key rekey period and PMF. It needs the full `wpad` package; with
+  `wpad-basic` these SSIDs are still refused. WPA2-Enterprise was tested
+  with a phone (PEAP/MSCHAPv2) and RADIUS accounting. RADIUS MAC
+  authentication is still refused. If the old wpad is still running after
+  you install the full one, the agent refuses these SSIDs and logs that you
+  should run `/etc/init.d/wpad restart`.
+
 - At startup the agent logs a warning if the AP still runs its own DHCP
   server (or DHCPv6 or IPv6 RA) on the LAN. A fresh OpenWrt device does,
   and as an AP it would hand out addresses next to your router. The warning

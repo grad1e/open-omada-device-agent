@@ -1,10 +1,11 @@
 """SSID security UCI: security modes, PSK, OWE, PMF and 802.11r."""
 from __future__ import annotations
 
+import ipaddress
 import re
 
 from ....application.contracts import PlatformCapabilities
-from ....contexts.wireless.domain import RadioBand, WirelessNetwork, WirelessSecurity
+from ....contexts.wireless.domain import RadioBand, RadiusServer, WirelessNetwork, WirelessSecurity
 from ....shared.domain import SecretValue
 from .uci_syntax import _set, _truthy, uci_quote
 
@@ -64,7 +65,7 @@ def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilit
     if mode is None:
         return []
     if mode == SECURITY_WPA_ENTERPRISE:
-        return [f"SSID {wlan.name!r}: WPA-Enterprise is not supported"]
+        return [f"SSID {wlan.name!r}: {error}" for error in _enterprise_errors(wlan, capabilities)]
     if mode in SECURITY_PPSK:
         return [f"SSID {wlan.name!r}: PPSK is not supported"]
     return [f"SSID {wlan.name!r}: unsupported security mode code {mode}"]
@@ -220,4 +221,198 @@ def _fast_transition_lines(section: str, security: WirelessSecurity) -> tuple[st
         lines.append(
             f"add_list wireless.{section}.r1kh='00:00:00:00:00:00,00:00:00:00:00:00,{uci_quote(key)}'"
         )
+    return tuple(lines)
+
+
+# WPA-Enterprise codes (Observed, lab, Controller 6.3.0.112, SSID editor "WPA
+# Mode"): wpaVer 1 = WPA, 2 = WPA2, 3 = WPA/WPA2, 4 = WPA3. wpaCipher 1 = Auto
+# (TKIP+AES) and 3 = AES for WPA to WPA/WPA2. For WPA3, wpaCipher 3 =
+# Transition Mode CCMP-128 (the editor notes that 6 GHz uses Only Mode), 6 =
+# Only Mode CCMP-128, 4 = Only Mode GCMP-256 and 5 = 192-Bit Mode GCMP-256.
+# They map to OpenWrt's encryption values (Observed: OpenWrt 25.12
+# /usr/share/ucode/wifi/iface.uc): wpa3-mixed offers WPA2 and WPA3, wpa3 only
+# WPA3, and wpa3-192 is Suite-B 192 with GCMP-256.
+ENTERPRISE_VERSION_WPA = 1
+ENTERPRISE_VERSION_WPA3 = 4
+ENTERPRISE_WPA3_TRANSITION = 3
+ENTERPRISE_WPA3_192 = 5
+ENTERPRISE_ENCRYPTION = {
+    (1, 1): "wpa+tkip+ccmp",
+    (1, 3): "wpa+ccmp",
+    (2, 1): "wpa2+tkip+ccmp",
+    (2, 3): "wpa2+ccmp",
+    (3, 1): "wpa-mixed+tkip+ccmp",
+    (3, 3): "wpa-mixed+ccmp",
+    (4, 3): "wpa3-mixed",
+    (4, 6): "wpa3+ccmp",
+    (4, 4): "wpa3+gcmp256",
+    (4, 5): "wpa3-192",
+}
+# ``wpaKeyUpdate``: group key (GTK) rekey period in seconds, 0 = off. The
+# editor allows 30-86400 (Observed).
+GROUP_REKEY_RANGE = range(30, 86401)
+# ``wpaEntNasid.mode`` (Observed): 0 = "Default (TP-Link: MAC Address)",
+# 1 = "Follow Device Name", 2 = "Custom" with ``nasid``.
+NAS_ID_MAC = 0
+NAS_ID_DEVICE_NAME = 1
+NAS_ID_CUSTOM = 2
+# RFC 2865 attributes carry at most 253 bytes.
+RADIUS_TEXT_MAX_BYTES = 253
+_HOSTNAME = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+
+
+def _enterprise_key(security: WirelessSecurity) -> tuple[int, int]:
+    """(wpaVer, wpaCipher), with defaults for controllers that leave them out."""
+    version = security.wpa_version if security.wpa_version is not None else 2
+    default_cipher = ENTERPRISE_WPA3_TRANSITION if version == ENTERPRISE_VERSION_WPA3 else 3
+    cipher = security.wpa_cipher if security.wpa_cipher is not None else default_cipher
+    return version, cipher
+
+
+def _enterprise_encryption(wlan: WirelessNetwork) -> str:
+    key = _enterprise_key(wlan.security)
+    if key == (ENTERPRISE_VERSION_WPA3, ENTERPRISE_WPA3_TRANSITION) and wlan.band is RadioBand.SIX_G:
+        return "wpa3+ccmp"  # 6 GHz allows no WPA2 (Observed: editor note)
+    return ENTERPRISE_ENCRYPTION[key]
+
+
+def _enterprise_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+    """Why OpenWrt cannot apply this WPA-Enterprise SSID. Never echoes a secret."""
+    security = wlan.security
+    if not capabilities.supports_wpa_enterprise:
+        return ["WPA-Enterprise needs hostapd with EAP (the full wpad package); the capability is off"]
+    if not capabilities.supports_radius:
+        return ["WPA-Enterprise needs RADIUS, but the RADIUS capability is off"]
+    errors = []
+    key = _enterprise_key(security)
+    if key not in ENTERPRISE_ENCRYPTION:
+        errors.append(f"unsupported WPA-Enterprise mode (wpaVer {key[0]}, wpaCipher {key[1]})")
+    elif key[1] == ENTERPRISE_WPA3_192 and not capabilities.supports_wpa3_enterprise_192:
+        errors.append("WPA3-Enterprise 192-bit needs hostapd with Suite-B 192")
+    if not security.radius_auth_servers:
+        errors.append("WPA-Enterprise without a RADIUS authentication server")
+    errors.extend(_radius_server_errors("authentication", security.radius_auth_servers))
+    if security.radius_accounting is not None and not security.radius_acct_servers:
+        errors.append("RADIUS accounting is on, but no accounting server could be read")
+    errors.extend(_radius_server_errors("accounting", security.radius_acct_servers))
+    if security.radius_mac_auth is not None:
+        errors.append("RADIUS MAC authentication is not supported")
+    rekey = security.group_rekey_seconds
+    if rekey and rekey not in GROUP_REKEY_RANGE:
+        errors.append(f"group key update period {rekey} s is outside 30-86400")
+    errors.extend(_nas_id_errors(security))
+    if security.pmf_mode is not None and security.pmf_mode not in PMF_IEEE80211W:
+        errors.append(f"unsupported PMF mode code {security.pmf_mode}")
+    if security.fast_roaming and key[0] != ENTERPRISE_VERSION_WPA:
+        if not capabilities.supports_80211r:
+            errors.append("802.11r requested but the 802.11r capability is disabled (hostapd without 11r)")
+        domain = security.ft_mobility_domain or ""
+        if len(domain) != 4 or not _HEX.fullmatch(domain):
+            errors.append("802.11r needs a 4-digit hex mobility domain")
+        ft_key = security.ft_key.reveal() if security.ft_key is not None else ""
+        if ft_key and (len(ft_key) not in (32, 64) or not _HEX.fullmatch(ft_key)):
+            errors.append("802.11r key from the controller is not 32 or 64 hex digits")
+    return errors
+
+
+def _radius_server_errors(role: str, servers: tuple[RadiusServer, ...]) -> list[str]:
+    errors = []
+    for server in servers:
+        if not _valid_radius_host(server.host):
+            errors.append(f"RADIUS {role} server {server.host[:64]!r} is not an IP address or host name")
+        if not 1 <= server.port <= 65535:
+            errors.append(f"RADIUS {role} server {server.host[:64]!r} has no valid port")
+        secret = server.secret.reveal()
+        if not secret:
+            errors.append(f"RADIUS {role} server {server.host[:64]!r} has no shared secret")
+        elif any(char in "\n\r\0" for char in secret):
+            errors.append(f"RADIUS {role} secret contains a line break or NUL character")
+    # OpenWrt takes a list of servers but one port and one secret for all of
+    # them (Observed: OpenWrt 25.12 /lib/netifd/hostapd.sh, wireless schema).
+    if len({(server.port, server.secret.reveal()) for server in servers}) > 1:
+        errors.append(f"RADIUS {role} servers with different ports or secrets are not supported on OpenWrt")
+    return errors
+
+
+def _valid_radius_host(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return bool(_HOSTNAME.fullmatch(host))
+
+
+def _nas_id_errors(security: WirelessSecurity) -> list[str]:
+    mode = security.nas_id_mode
+    if mode is None or mode in (NAS_ID_MAC, NAS_ID_DEVICE_NAME):
+        return []
+    if mode != NAS_ID_CUSTOM:
+        return [f"unsupported NAS ID mode {mode}"]
+    nas_id = security.nas_id or ""
+    if not nas_id:
+        return ["custom NAS ID is empty"]
+    if any(ord(char) < 32 for char in nas_id) or len(nas_id.encode()) > RADIUS_TEXT_MAX_BYTES:
+        return ["custom NAS ID has control characters or is longer than 253 bytes"]
+    return []
+
+
+def _nas_identifier(security: WirelessSecurity, device_mac: str, device_name: str) -> str:
+    """The NAS-Identifier to send, or "" to leave OpenWrt's default.
+
+    An EAP's default is its MAC address. The format it uses is Unknown; the
+    agent sends it as the controller shows MACs, AA-BB-CC-DD-EE-FF (Inferred).
+    "Follow Device Name" uses the name the agent reports (OMADA_DEVICE_NAME),
+    not a name set later in the controller.
+    """
+    mode = security.nas_id_mode
+    if mode == NAS_ID_CUSTOM:
+        return security.nas_id or ""
+    if mode == NAS_ID_DEVICE_NAME:
+        name = "".join(char for char in device_name if ord(char) >= 32)
+        return name.encode()[:RADIUS_TEXT_MAX_BYTES].decode(errors="ignore")
+    if mode == NAS_ID_MAC and device_mac:
+        return device_mac.replace(":", "-").upper()
+    return ""
+
+
+def _enterprise_lines(
+    section: str, wlan: WirelessNetwork, device_mac: str = "", device_name: str = ""
+) -> tuple[str, ...]:
+    security = wlan.security
+    encryption = _enterprise_encryption(wlan)
+    auth = security.radius_auth_servers
+    lines = [_set("wireless", section, "encryption", encryption)]
+    lines += [f"add_list wireless.{section}.auth_server='{uci_quote(server.host)}'" for server in auth]
+    lines.append(_set("wireless", section, "auth_port", str(auth[0].port)))
+    lines.append(_set("wireless", section, "auth_secret", auth[0].secret.reveal()))
+    acct = security.radius_acct_servers
+    if acct:
+        lines += [f"add_list wireless.{section}.acct_server='{uci_quote(server.host)}'" for server in acct]
+        lines.append(_set("wireless", section, "acct_port", str(acct[0].port)))
+        lines.append(_set("wireless", section, "acct_secret", acct[0].secret.reveal()))
+    nas_id = _nas_identifier(security, device_mac, device_name)
+    if nas_id:
+        lines.append(_set("wireless", section, "nasid", nas_id))
+    if security.group_rekey_seconds:
+        lines.append(_set("wireless", section, "wpa_group_rekey", str(security.group_rekey_seconds)))
+    version, _ = _enterprise_key(security)
+    if version != ENTERPRISE_VERSION_WPA and security.pmf_mode in PMF_IEEE80211W:
+        value = PMF_IEEE80211W[security.pmf_mode]
+        # WPA3-only modes need PMF: OpenWrt forces it, and "Disable" is hidden.
+        if not (encryption.startswith("wpa3") and encryption != "wpa3-mixed" and value != "2"):
+            lines.append(_set("wireless", section, "ieee80211w", value))
+    if security.fast_roaming and version != ENTERPRISE_VERSION_WPA:
+        # FT-EAP: the APs exchange keys with the key holders below. Without a
+        # controller key OpenWrt derives one from the mobility domain and the
+        # RADIUS secret, which only other OpenWrt APs share (Observed: ap.uc).
+        lines += [
+            _set("wireless", section, "ieee80211r", "1"),
+            _set("wireless", section, "mobility_domain", (security.ft_mobility_domain or "").lower()),
+            _set("wireless", section, "ft_over_ds", "0"),
+            _set("wireless", section, "ft_psk_generate_local", "0"),
+        ]
+        if security.ft_key is not None:
+            ft_key = uci_quote(security.ft_key.reveal().lower())
+            lines.append(f"add_list wireless.{section}.r0kh='ff:ff:ff:ff:ff:ff,*,{ft_key}'")
+            lines.append(f"add_list wireless.{section}.r1kh='00:00:00:00:00:00,00:00:00:00:00:00,{ft_key}'")
     return tuple(lines)

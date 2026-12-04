@@ -5,6 +5,7 @@ answers a different question: what the local host can actually enforce.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -17,12 +18,22 @@ from ....contexts.wireless.domain import RadioBand
 from .iw_phy import DFS_REGIONS, parse_dfs_region, parse_iw_list
 
 
+LOGGER = logging.getLogger("open_omada.openwrt.capabilities")
+
 CommandExists = Callable[[str], str | None]
 CommandOutput = Callable[[tuple[str, ...]], str | None]
 CommandSucceeds = Callable[[tuple[str, ...]], bool]
 
 # OpenWrt's ucode script that writes hostapd's per-SSID config.
 OPENWRT_AP_UC = "/usr/share/ucode/wifi/ap.uc"
+
+# Exits 0 when a running wpad or hostapd binary was replaced on disk.
+STALE_WPAD_PROBE = (
+    "sh",
+    "-c",
+    "for p in $(pidof wpad hostapd); do "
+    "readlink /proc/$p/exe | grep -q '(deleted)' && exit 0; done; exit 1",
+)
 
 # A dry run (``nft -c``) of the kind of table client rate limits load.
 BRIDGE_LIMIT_PROBE = (
@@ -61,6 +72,20 @@ def detect_platform_capabilities(
     # SAE and 802.11r; Validated on wpad-basic-mbedtls 2025.08.26).
     hostapd_sae = wlan_possible and has_hostapd and succeeds(("hostapd", "-vsae"))
     hostapd_11r = wlan_possible and has_hostapd and succeeds(("hostapd", "-v11r"))
+    # WPA-Enterprise needs hostapd with EAP: full wpad, not wpad-basic
+    # (Observed: ``hostapd -veap`` exits 1 on wpad-basic-mbedtls and 0 on
+    # wpad-mbedtls 2025.08.26). Suite-B 192 is a separate build option.
+    hostapd_eap = wlan_possible and has_hostapd and succeeds(("hostapd", "-veap"))
+    # After wpad-basic is swapped for full wpad, the old daemon keeps running
+    # until wpad restarts. It rejects the RADIUS options and the whole radio
+    # stays down (Observed on OpenWrt 25.12), so treat EAP as missing.
+    if hostapd_eap and succeeds(STALE_WPAD_PROBE):
+        LOGGER.warning(
+            "WPA-Enterprise is off: the running wpad is an old build that was "
+            "replaced on disk. Run /etc/init.d/wpad restart, then restart the agent."
+        )
+        hostapd_eap = False
+    hostapd_suiteb192 = hostapd_eap and succeeds(("hostapd", "-vsuiteb192"))
     # OWE needs hostapd built with it (``-vowe``; Observed: exit 0 on
     # wpad-basic-mbedtls 2025.08.26) and OpenWrt's ``owe_transition`` option,
     # which builds the open twin of an OWE SSID. OpenWrt 25.12 does that in
@@ -121,8 +146,9 @@ def detect_platform_capabilities(
         supports_80211r=_feature(values, "OMADA_CAP_80211R", hostapd_11r),
         supports_80211k=_feature(values, "OMADA_CAP_80211K", hostapd_11k),
         supports_80211v=_feature(values, "OMADA_CAP_80211V", hostapd_11v),
-        supports_wpa_enterprise=_feature(values, "OMADA_CAP_WPA_ENTERPRISE", False),
-        supports_radius=_feature(values, "OMADA_CAP_RADIUS", False),
+        supports_wpa_enterprise=_feature(values, "OMADA_CAP_WPA_ENTERPRISE", hostapd_eap),
+        supports_radius=_feature(values, "OMADA_CAP_RADIUS", hostapd_eap),
+        supports_wpa3_enterprise_192=hostapd_suiteb192,
         # SSID VLAN: a bridge per VLAN on an 802.1Q device on br-lan. OpenWrt
         # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
         supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),

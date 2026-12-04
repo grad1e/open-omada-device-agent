@@ -26,6 +26,8 @@ class PlatformCapabilities:
     supports_80211v: bool = False
     supports_wpa_enterprise: bool = False
     supports_radius: bool = False
+    # WPA3-Enterprise 192-bit (Suite-B 192): hostapd built with it.
+    supports_wpa3_enterprise_192: bool = False
     supports_ssid_vlan: bool = False
     supports_dynamic_vlan: bool = False
     supports_management_vlan: bool = False

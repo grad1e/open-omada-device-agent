@@ -1,4 +1,7 @@
-"""Settings nothing applies are refused, whatever their capability switch says."""
+"""Settings nothing applies are refused, whatever their capability switch says.
+
+RADIUS is applied only with WPA-Enterprise (tests/test_wpa_enterprise.py).
+"""
 import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
@@ -29,8 +32,8 @@ def _errors(switches_on, **ssid):
     ("ssid", "message"),
     [
         # No securityMode and no key: this was written as an open network.
-        ({"radiusAuth": {"servers": [{"ip": "192.0.2.5"}]}}, "RADIUS for an SSID is not implemented"),
-        ({"pskKey": "network-passphrase", "radiusAccounting": {"enable": True}}, "RADIUS for an SSID is not implemented"),
+        ({"radiusAuth": {"servers": [{"ip": "192.0.2.5"}]}}, "RADIUS for an SSID is only supported with WPA-Enterprise"),
+        ({"pskKey": "network-passphrase", "radiusAccounting": {"enable": True}}, "RADIUS for an SSID is only supported with WPA-Enterprise"),
         ({"pskKey": "network-passphrase", "dyVlanMode": 1}, "dynamic VLAN is not implemented"),
     ],
 )
