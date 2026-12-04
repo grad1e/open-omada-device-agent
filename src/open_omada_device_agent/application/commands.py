@@ -56,4 +56,5 @@ class ApplyDeviceConfigurationCommand:
     passive_keys: tuple[str, ...] = ()
     ack_only_keys: tuple[str, ...] = ()
     unhandled_keys: tuple[str, ...] = ()
-    raw_body: Mapping[str, Any] = field(default_factory=dict)
+    # The raw SET body holds Wi-Fi keys and RADIUS secrets: keep it out of repr.
+    raw_body: Mapping[str, Any] = field(default_factory=dict, repr=False)
