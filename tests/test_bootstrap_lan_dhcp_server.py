@@ -4,6 +4,8 @@ A fresh OpenWrt device is a router with its own DHCP server. Used as an AP it
 would hand out addresses next to the real router. The agent only warns and
 never changes the DHCP settings.
 """
+import pytest
+
 from open_omada_device_agent.adapters.outbound.openwrt.bootstrap import (
     OpenWrtBootstrapConfig,
     OpenWrtStartupBootstrap,
@@ -47,8 +49,8 @@ class Runner:
         return CommandResult(0, "", "")
 
 
-def _warnings(runner):
-    result = OpenWrtStartupBootstrap(runner, config=CONFIG, sleep=lambda _: None).apply(CAPS)
+def _warnings(runner, config=CONFIG):
+    result = OpenWrtStartupBootstrap(runner, config=config, sleep=lambda _: None).apply(CAPS)
     return [warning for warning in result.warnings if "serves" in warning]
 
 
@@ -59,6 +61,7 @@ def test_fresh_openwrt_lan_dhcp_server_is_reported():
 
     assert "serves DHCP, DHCPv6, IPv6 RA on its 'lan' network" in warning
     assert "uci set dhcp.lan.ignore='1'" in warning
+    assert "/etc/init.d/dnsmasq restart; /etc/init.d/odhcpd restart" in warning
 
 
 def test_warning_changes_nothing():
@@ -70,10 +73,18 @@ def test_warning_changes_nothing():
     assert not any("set" in command or "commit" in command for command in runner.calls)
 
 
-def test_ignored_lan_is_not_reported():
-    runner = Runner(FRESH_LAN.replace("dhcp.lan.start='100'", "dhcp.lan.ignore='1'"))
+@pytest.mark.parametrize("value", ["1", "true", "yes", "on", "enabled"])
+def test_ignored_lan_is_not_reported(value):
+    runner = Runner(FRESH_LAN.replace("dhcp.lan.start='100'", f"dhcp.lan.ignore='{value}'"))
 
     assert _warnings(runner) == []
+
+
+def test_dnsmasq_with_dhcpv4_disabled_does_not_serve_dhcp():
+    # Observed: /etc/init.d/dnsmasq (OpenWrt 25.12.6) adds no DHCP range then.
+    dhcp = "dhcp.lan=dhcp\ndhcp.lan.interface='lan'\ndhcp.lan.dhcpv4='disabled'\n"
+
+    assert _warnings(Runner(dhcp, enabled=("dnsmasq",))) == []
 
 
 def test_lab_ap_setup_is_not_reported():
@@ -93,6 +104,10 @@ def test_only_dnsmasq_reports_dhcp_only():
     (warning,) = _warnings(Runner(dhcp, enabled=("dnsmasq",)))
 
     assert "serves DHCP on its 'lan' network" in warning
+    # No odhcpd: the suggested commands leave it out.
+    assert "odhcpd" not in warning
+    assert "dhcpv6" not in warning
+    assert warning.count("/etc/init.d/dnsmasq restart") == 1
 
 
 def test_ipv6_only_is_reported():
@@ -107,6 +122,14 @@ def test_other_networks_are_not_reported():
     dhcp = "dhcp.guest=dhcp\ndhcp.guest.interface='guest'\n"
 
     assert _warnings(Runner(dhcp)) == []
+
+
+def test_warning_shows_with_the_bootstrap_off():
+    config = OpenWrtBootstrapConfig(enabled=False)
+
+    (warning,) = _warnings(Runner(FRESH_LAN), config=config)
+
+    assert "serves DHCP" in warning
 
 
 def test_no_dhcp_config_is_not_reported():

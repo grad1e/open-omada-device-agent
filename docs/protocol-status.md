@@ -708,7 +708,7 @@ Status: 🟡
 - Changing only the fallback address swaps it at once (Inferred: unit tests only).
 - Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting).
 - (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
-- LAN DHCP server check: at startup the agent logs a warning if the AP still serves DHCP, DHCPv6 or IPv6 RA on its LAN (`dhcp.<lan>` without `ignore='1'`, and `dnsmasq` or `odhcpd` enabled). The warning gives the commands to turn it off. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
+- LAN DHCP server check: at startup the agent logs a warning if the AP still serves DHCP, DHCPv6 or IPv6 RA on its LAN (`dhcp.<lan>` without `ignore` set to true, and `dnsmasq` or `odhcpd` enabled). DHCP counts only if `dhcpv4` is not `disabled` for dnsmasq, or is `server` for odhcpd. The check also runs when the startup bootstrap is off. The warning gives the commands to turn it off, for the services that are enabled. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
   - Validated (lab AP, OpenWrt 25.12.6): no warning with `ignore='1'`. The warning appeared with `ignore='0'` and `ra='server'` staged in uci (not committed, so nothing was served).
   - Not tested: other DHCP servers (for example `odhcpd` serving DHCPv4 with `dnsmasq` removed) beyond unit tests.
 
