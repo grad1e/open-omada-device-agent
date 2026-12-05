@@ -8,6 +8,7 @@ controller's web server answers ``GET /api/info`` without a sign-in, and its
 """
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import re
@@ -75,7 +76,7 @@ def fetch_controller_id(
         url = f"https://{host}:{port}/api/info"
         try:
             controller_id = parse_controller_id(fetch(url, context, timeout))
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             log.info("No controller ID from %s: %s", url, exc)
             continue
         if controller_id:
