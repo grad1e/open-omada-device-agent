@@ -699,7 +699,7 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Only clients that are authorized, not WDS, and announce BSS Transition (extended capability bit 19) are asked.
   - Before each read the agent calls `bss_mgmt_enable` with `bss_transition` true on each interface, as usteer does, so the beacons announce BSS Transition. OpenWrt sets `bss_transition` only on SSIDs with Load Balance, and a client may ignore a request from an AP that does not announce it (Inferred). The call drops no clients and does nothing when it is already on. It stays on until hostapd restarts, also after Non-Stick is turned off.
   - With no candidate list the client scans and picks any AP of the SSID, a real EAP too. Observed: lab, a phone at -63 dBm answered a bare request with status 7 ("no suitable candidate") and stayed connected.
-  - Observed (home test, lab controller 6.3.0.112, Jio and an EAP225-Outdoor v3 on one SSID, Load Balance and Band Steering off): a phone next to the EAP225 stayed on the Jio's 5 GHz radio at -60 to -74 dBm. At -72 dBm it never had three weak reads in a row, so no request was sent. With a test level of -60 dBm, one request went out at -63 dBm. The phone stayed, and hostapd logged no BSS Transition response.
+  - Observed (home test, lab controller 6.3.0.112, Jio and an EAP225-Outdoor v3 on one SSID, no Band Steering since usteer was not installed, Load Balance not checked): a phone next to the EAP225 stayed on the Jio's 5 GHz radio at -60 to -74 dBm. At -72 dBm it never had three weak reads in a row, so no request was sent. With a test level of -60 dBm, one request went out at -63 dBm. The phone stayed, and hostapd logged no BSS Transition response.
   - Inferred: a request without a candidate list is too weak to move this phone. Listing the same SSID's other BSSIDs from a scan as candidates may help (see Parked work).
   - `disassociation_timer` stays 0, because hostapd disconnects the client itself when a non-zero timer runs out (hostapd `wnm_send_bss_tm_req`). Only Force Disassociation (`forceDisassoc` 1) sets it, to 100 beacon intervals (about 10 s). A client disconnected this way gets only soft requests for the next 5 minutes, so a weak client with nowhere else to go is disconnected at most once every 5 minutes. Inferred: the Force path has not been run on hardware.
   - The level and timings are the agent's choice. The controller sends none.
@@ -1113,7 +1113,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Non-Stick Roaming with two APs
 
-- Done once (home test, Load Balance and Band Steering off): the phone ignored a request without a candidate list. See [Site roaming settings](#site-roaming-settings-wireless-features).
+- Done once (home test, no usteer, Load Balance not checked): the phone ignored a request without a candidate list. See [Site roaming settings](#site-roaming-settings-wireless-features).
 - Next: after the candidate list is built (see Parked work), walk from the Jio to the EAP again: does the phone move after the request? (est. 20 min).
 - The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
 
