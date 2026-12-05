@@ -142,8 +142,8 @@ radio (see [protocol status](protocol-status.md#site-roaming-settings-wireless-f
 - Wi-Fi is down for a few seconds during the swap. The swap runs on the AP by
   itself, so it finishes even if your SSH session goes over that Wi-Fi and
   drops.
-- Both packages are downloaded first. If the install fails, `wpad-basic` is
-  put back.
+- If the swap fails, `wpad-basic` stays (apk swaps both in one step; with
+  opkg both packages are downloaded first and `wpad-basic` is put back).
 - The agent keeps usteer stopped until the controller turns Band Steering on.
 - To keep `wpad-basic`, pass `--keep-wpad-basic`. Set `OMADA_CAP_ROAMING=false`
   to leave usteer alone and turn off all site roaming settings.

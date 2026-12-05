@@ -248,7 +248,7 @@ if [ "$INSTALL_PACKAGES" -ne 0 ] && [ "$FULL_WPAD" -ne 0 ]; then
     # shellcheck disable=SC2086
     if ssh $SSH_OPTS "$OPENWRT_HOST" "rm -rf '$WPAD_WORK' && mkdir -p '$WPAD_WORK' && \
         if command -v start-stop-daemon >/dev/null 2>&1; then \
-            start-stop-daemon -S -b -x /bin/sh -- -c \"sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1\"; \
+            start-stop-daemon -S -b -m -p '$WPAD_WORK/pid' -x /bin/sh -- -c \"sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1\"; \
         else sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1; fi"; then
         wpad_status=""
         for _ in $(seq 1 60); do

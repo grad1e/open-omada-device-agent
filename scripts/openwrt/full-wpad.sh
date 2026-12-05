@@ -8,8 +8,11 @@
 # is down until the new wpad starts, and an SSH session over that Wi-Fi would
 # end in the middle.
 #
-# Both the full and the basic package are downloaded before anything is
-# removed, so a failed install puts wpad-basic back.
+# apk swaps both packages in one transaction, so a failed swap changes
+# nothing. opkg cannot: there both the full and the basic package are
+# downloaded before anything is removed, so a failed install puts
+# wpad-basic back. (apk cannot install a downloaded file: OpenWrt signs the
+# package index, not each file.)
 #
 # Usage: full-wpad.sh [WORK_DIR]. Writes "done", "skipped: ..." or
 # "failed: ..." to WORK_DIR/status when it ends.
@@ -45,30 +48,9 @@ installed() {
 }
 
 download() {
-    # Download package $1 into $WORK; print the file's path.
-    if [ "$PM" = apk ]; then
-        (cd "$WORK" && apk fetch "$1" >/dev/null 2>&1) || return 1
-        ls "$WORK/$1"-[0-9]*.apk 2>/dev/null | head -n 1
-    else
-        (cd "$WORK" && opkg download "$1" >/dev/null 2>&1) || return 1
-        ls "$WORK/$1"_*.ipk 2>/dev/null | head -n 1
-    fi
-}
-
-install_file() {
-    if [ "$PM" = apk ]; then
-        apk add "$1"
-    else
-        opkg install "$1"
-    fi
-}
-
-remove_pkg() {
-    if [ "$PM" = apk ]; then
-        apk del "$1"
-    else
-        opkg remove "$1"
-    fi
+    # opkg only: download package $1 into $WORK; print the file's path.
+    (cd "$WORK" && opkg download "$1" >/dev/null 2>&1) || return 1
+    ls "$WORK/$1"_*.ipk 2>/dev/null | head -n 1
 }
 
 hostapd_running() {
@@ -95,9 +77,11 @@ start_wpad() {
 # turns Band Steering on.
 add_usteer() {
     installed | grep -qx usteer && return 0
-    file=$(download usteer) || return 0
-    [ -n "$file" ] || return 0
-    install_file "$file" >/dev/null 2>&1 || return 0
+    if [ "$PM" = apk ]; then
+        apk add usteer >/dev/null 2>&1 || return 0
+    else
+        opkg install usteer >/dev/null 2>&1 || return 0
+    fi
     "$INIT_DIR/usteer" stop >/dev/null 2>&1 || true
     "$INIT_DIR/usteer" disable >/dev/null 2>&1 || true
     echo "full-wpad: usteer installed"
@@ -113,23 +97,29 @@ if [ -z "$basic" ]; then
 fi
 full="wpad${basic#wpad-basic}"
 
-if [ "$PM" = opkg ]; then
+if [ "$PM" = apk ]; then
+    apk update >/dev/null 2>&1 || true
+    echo "full-wpad: replacing $basic with $full (Wi-Fi is down for a few seconds)"
+    if ! apk add "$full" "!$basic"; then
+        start_wpad
+        finish "failed: could not install $full; kept $basic"
+    fi
+else
     opkg update >/dev/null 2>&1 || true
-fi
-full_file=$(download "$full")
-[ -n "$full_file" ] || finish "failed: could not download $full; kept $basic"
-basic_file=$(download "$basic")
-[ -n "$basic_file" ] || finish "failed: could not download $basic to roll back to; kept $basic"
-
-echo "full-wpad: replacing $basic with $full (Wi-Fi is down for a few seconds)"
-if ! remove_pkg "$basic"; then
-    start_wpad
-    finish "failed: could not remove $basic; kept it"
-fi
-if ! install_file "$full_file"; then
-    install_file "$basic_file" || true
-    start_wpad
-    finish "failed: could not install $full; put $basic back"
+    full_file=$(download "$full")
+    [ -n "$full_file" ] || finish "failed: could not download $full; kept $basic"
+    basic_file=$(download "$basic")
+    [ -n "$basic_file" ] || finish "failed: could not download $basic to roll back to; kept $basic"
+    echo "full-wpad: replacing $basic with $full (Wi-Fi is down for a few seconds)"
+    if ! opkg remove "$basic"; then
+        start_wpad
+        finish "failed: could not remove $basic; kept it"
+    fi
+    if ! opkg install "$full_file"; then
+        opkg install "$basic_file" || true
+        start_wpad
+        finish "failed: could not install $full; put $basic back"
+    fi
 fi
 if ! start_wpad; then
     finish "failed: hostapd did not start after installing $full; run: $INIT_DIR/wpad restart && wifi up"
