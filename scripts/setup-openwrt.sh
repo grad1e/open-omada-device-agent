@@ -611,9 +611,7 @@ adopt() {
     fi
     pause "Press Enter once it shows Connected. "
     echo
-    echo "The controller has now given the AP your site's Device Account"
-    echo "(Site Settings > Device Account). The agent needs it to reconnect later."
-    device_account
+    ok "The agent keeps the site Device Account the controller sends, so the AP reconnects by itself after restarts."
 }
 
 device_account() {

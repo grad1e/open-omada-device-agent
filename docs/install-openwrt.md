@@ -153,8 +153,11 @@ asks for a username and password, enter `admin` / `admin`. To give the AP a
 name, click it and rename it in the controller.
 
 After it shows **Connected**, the controller has given the AP your site's
-Device Account (Site Settings → Device Account). Put that password in `.env.ap`
-as `OMADA_DEVICE_PASSWORD` and push it, so reconnects keep working:
+Device Account (Site Settings → Device Account). The agent saves it and uses
+it to reconnect, so you don't need to type it anywhere.
+
+An AP adopted with an older agent has no saved account. For that AP, put the
+site password in `.env.ap` as `OMADA_DEVICE_PASSWORD` and push it:
 
 ```bash
 scripts/deploy-openwrt.sh --host root@192.168.10.2 --env .env.ap --no-packages

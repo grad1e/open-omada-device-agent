@@ -74,6 +74,8 @@ class AgentSettings:
     roaming_state_file: Path | None = None
     # Per-client rate limits (the controller sends only changes).
     client_rate_state_file: Path | None = None
+    # The site Device Account the controller sent (user name and password MD5).
+    device_account_file: Path | None = None
 
     def validate(self) -> None:
         if not self.controller_host:

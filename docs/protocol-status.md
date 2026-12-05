@@ -136,6 +136,13 @@ Status: ✅
 Status: ✅
 
 - Legacy V2 `cipherType=5` branch.
+- Which account the agent uses: `admin` / `admin` with no managed state, else the saved site Device Account, else `OMADA_DEVICE_USERNAME` / `OMADA_DEVICE_PASSWORD`.
+- The site account comes from `userAccount` in SYSTEM_NEGOTIATION.
+  - Observed (lab, Controller 6.3.0.112, test AP): fields `curUsername`, `curPassword`, `newUsername`, `newPassword`. Both passwords are 32 upper-case hex digits, the MD5 of the password. The class also has `curCipher`, `newCipher`, `newSalt`, `compatiblePassword` and three `sp*` fields (Inferred from the controller's message class). They were not sent.
+  - The agent saves `newUsername` and `newPassword` to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`. It never logs the hash.
+  - `userAccount` in a SET is saved the same way and acknowledged (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
+  - Validated (lab, 6.3.0.112, the agent running on a Mac as a test AP): adopted with `admin` / `admin`, saved the site account, then reconnected after a restart with `OMADA_DEVICE_PASSWORD` set to a wrong value.
+  - Not tested: changing the site Device Account while the AP is connected. Not tested on the OpenWrt AP yet.
 
 ### System verification
 
@@ -928,7 +935,7 @@ What would unblock it:
 Why it is parked:
 
 - Keys the agent does not know are refused with a local error, after the known keys in the same SET are applied.
-- Settings not used in the lab yet (for example SSID rate limits, ACL, mesh, reboot schedule, device account) may send such keys.
+- Settings not used in the lab yet (for example SSID rate limits, ACL, mesh, reboot schedule) may send such keys.
 
 What would unblock it:
 

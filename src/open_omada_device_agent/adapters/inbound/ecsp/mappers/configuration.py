@@ -89,6 +89,8 @@ PASSIVE_CONFIG_KEYS = {
     # the classification itself from ``rogueApList``.
     "rogueApGlobal",
     "rogueApSetting",
+    # A new site Device Account. adoption_handlers saves it; nothing to apply.
+    "userAccount",
 }
 
 ACK_ONLY_CONFIG_KEYS: set[str] = set()
