@@ -127,6 +127,7 @@ Status: ✅
 - The controller ID comes from `header.dest`. The PRE_ADOPT_REQUEST body has only `mac`, `ip` and `adoptPort` (Inferred from the controller's message class).
 - Controller 6.3.14.2 left `header.dest` out (Observed: JioRouter AX6000, a fresh adopt after Forget). With no `header.dest` and no `OMADA_CONTROLLER_ID`, the agent reads `result.omadacId` from `https://<controller>/api/info`, trying port 443 and then 8043. That page answers without a sign-in. It follows `OMADA_TLS_VERIFY` and `OMADA_TLS_CA_FILE`.
   - Validated: `omadacId` from `/api/info` equals the `header.dest` that Controller 6.3.0.112 sends (lab, port 8043). 6.3.14.2 answers on port 443 (home controller).
+  - Validated (Controller 6.3.14.2, JioRouter AX6000, no `OMADA_CONTROLLER_ID`): the PRE_ADOPT had no `header.dest`, the agent read the ID from port 443 and the AP adopted on the first Adopt click.
   - If no port gives an ID, adoption stops with an error that says to set `OMADA_CONTROLLER_ID`.
 
 ### Pre-connect
