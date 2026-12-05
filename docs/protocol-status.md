@@ -843,6 +843,20 @@ Known gaps deliberately not being worked on now, and why.
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
+- [Adopt request without a controller ID](#adopt-request-without-a-controller-id)
+
+### Adopt request without a controller ID
+
+Why it is parked:
+
+- Controller 6.3.14.2 sent PRE_ADOPT_REQUEST with no `header.dest` (Observed: JioRouter AX6000, a fresh adopt after Forget).
+- The agent needs the controller ID to open the adoption session. With `OMADA_CONTROLLER_ID` empty it refuses the request, and the controller shows the AP as Adopting until it gives up.
+- Workaround: set `OMADA_CONTROLLER_ID` to `omadacId` from `https://<controller>/api/info`, which answers without a sign-in.
+- Controller 6.3.0.112 in the lab sends `header.dest` (Observed: the test AP learned the ID from it), so lab tests do not show this.
+
+What would unblock it:
+
+- Nothing outside the repo. Read `omadacId` from `/api/info` when the request has no `header.dest`, or check whether the session works without the ID (est. 45 min with tests).
 
 ### Guest logout (portal logout domain)
 
