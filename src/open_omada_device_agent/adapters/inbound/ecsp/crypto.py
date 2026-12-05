@@ -19,4 +19,9 @@ def calculate_ecsp2_auth(username: str, encrypted_password: str, random_key: str
 
 
 def calculate_md5_mode_auth(username: str, plain_password: str, random_key: str) -> str:
-    return calculate_ecsp2_auth(username, upper_md5(plain_password), random_key)
+    return calculate_md5_hash_auth(username, upper_md5(plain_password), random_key)
+
+
+def calculate_md5_hash_auth(username: str, password_md5: str, random_key: str) -> str:
+    """Same as :func:`calculate_md5_mode_auth`, from the password's MD5."""
+    return calculate_ecsp2_auth(username, password_md5.upper(), random_key)

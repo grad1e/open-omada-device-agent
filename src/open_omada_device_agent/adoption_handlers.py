@@ -28,6 +28,7 @@ from .adoption_messages import (
 )
 from .application.commands import ApplyDeviceConfigurationCommand
 from .contexts.lifecycle.application import ManagedSessionServices
+from .device_account import remember_user_account
 
 log = logging.getLogger("open_omada.adoption")
 
@@ -125,6 +126,7 @@ def _send_set_response(
     """Acknowledge a controller SET_REQUEST and return version/sequence."""
     request_header = request.get("header") or {}
     errcode = CONFIG_OK
+    remember_user_account(request.get("body"), services.settings.device_account_file)
     try:
         update = parse_set_request(request)
         log.info("Parsed AP SET_REQUEST domains: %s", _describe_config_update(update))

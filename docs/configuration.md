@@ -88,23 +88,34 @@ AP). A 2.4 GHz radio always counts as at most 40 MHz wide.
 
 | Variable | Description |
 | --- | --- |
-| `OMADA_DEVICE_USERNAME` | Optional explicit Device Account username |
-| `OMADA_DEVICE_PASSWORD` | Device Account password; required for the current verification path |
+| `OMADA_DEVICE_USERNAME` | Device Account username. Used only when the AP is adopted and no account was saved |
+| `OMADA_DEVICE_PASSWORD` | Device Account password. Used only when the AP is adopted and no account was saved |
+| `OMADA_DEVICE_ACCOUNT_FILE` | Where the saved site Device Account is kept. Default `.omada-device-account-<mac>.json` in the work directory |
 | `OMADA_DEVICE_CIPHER_TYPE` | Current implementation expects `5` |
 
-If the username is omitted, the agent requests it from the controller during
-pre-connect.
+You usually set nothing here. The agent picks the account like this:
 
-First adoption uses the factory credentials. While the agent reports
-`isFactory=true` (no managed state yet), the controller verifies it against the
-factory default Device Account `admin` / `admin`, not the site Device Account.
-After adoption the controller provisions the site Device Account, and later
-reconnects verify with that password (Observed on Controller 6.2.14.11 and
-6.3.0.111). For a first adoption, set `OMADA_DEVICE_USERNAME=admin` and
-`OMADA_DEVICE_PASSWORD=admin`, then switch `OMADA_DEVICE_PASSWORD` to the site
-Device Account password once the device shows as Connected. A mismatch shows in
-the controller as "username or password incorrect" and in its log as
-`device auth is error, adopt info is wrong`.
+1. No managed state (a new or reset AP): it uses the factory account
+   `admin` / `admin`. While the AP reports `isFactory=true`, the controller
+   checks that account, not the site one (Observed on Controller 6.2.14.11 and
+   6.3.0.111).
+2. Adopted, with a saved account: it uses the site Device Account the
+   controller sent at adoption.
+3. Adopted, nothing saved (an AP adopted with an older agent): it uses
+   `OMADA_DEVICE_USERNAME` and `OMADA_DEVICE_PASSWORD`. If the username is
+   empty, it uses the one the controller gives at pre-connect.
+
+The controller sends the site account as `userAccount` in SYSTEM_NEGOTIATION,
+and again in a SET when you change it under Site Settings → Device Account.
+The password comes as its MD5 hash. The agent saves the user name and that
+hash, readable by root only, and never sees the plain password.
+
+An AP adopted with an older agent has no saved account. Either set
+`OMADA_DEVICE_PASSWORD` to the site password, or forget the AP in the
+controller, clear its state and adopt it again.
+
+A mismatch shows in the controller as "username or password incorrect" and in
+its log as `device auth is error, adopt info is wrong`.
 
 Never commit `.env`.
 

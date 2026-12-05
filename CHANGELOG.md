@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- The agent now saves the site Device Account that the controller sends at
+  adoption and uses it to reconnect. You no longer have to put the site
+  password in `.env` after adopting an AP. A new AP (no saved state) is
+  always checked with `admin` / `admin`. The agent stores only the password's
+  MD5 hash, which the controller sends, in a file only root can read.
+
 ### Fixed
 
 - Changing the bands of an SSID that has no MAC filter now works. The

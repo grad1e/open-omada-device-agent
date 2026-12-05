@@ -181,10 +181,6 @@ def test_jio_fresh_install_end_to_end(fake):
         "",               # save and install: yes
         "",               # wait for Connected: yes
         "",               # Enter once Connected
-        "",               # Device Account username: admin
-        "",               # username is right
-        "s3cret",
-        "s3cret",
     ])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "That's not a MAC address" in result.stdout
@@ -201,7 +197,8 @@ def test_jio_fresh_install_end_to_end(fake):
 
     deploys = (fake / "deploy.log").read_text().splitlines()
     assert deploys[0].startswith("--host root@192.0.2.2 --env ")
-    assert deploys[1].endswith("--no-packages")
+    # The agent keeps the site Device Account itself: no second push.
+    assert len(deploys) == 1
 
     first = env_of(fake / "env-at-deploy-1")
     assert first["OMADA_CONTROLLER_HOST"] == "192.0.2.10"
@@ -215,10 +212,9 @@ def test_jio_fresh_install_end_to_end(fake):
     assert first["OMADA_LED_BRIGHTNESS_PATH"] == "/sys/class/leds/red:status/brightness"
 
     final = env_of(fake / ".env.ap")
-    assert final["OMADA_DEVICE_PASSWORD"] == "s3cret"
-    assert final["OMADA_DEVICE_USERNAME"] == "admin"
-    assert "s3cret" not in result.stdout
-    assert "The controller accepted the Device Account" in result.stdout
+    assert final["OMADA_DEVICE_PASSWORD"] == "admin"
+    assert "Device Account password" not in result.stdout
+    assert "keeps the site Device Account the controller sends" in result.stdout
     assert "Command failed" not in result.stdout
     assert stat.S_IMODE((fake / ".env.ap").stat().st_mode) == 0o600
 
@@ -265,10 +261,11 @@ def test_not_openwrt_stops(fake):
 
 
 def test_wrong_username_is_fixed_and_rejection_asks_again(fake):
+    # --device-account, for an AP adopted with an older agent.
+    (fake / ".env.ap").write_text("OMADA_CONTROLLER_HOST=192.0.2.10\nOMADA_DEVICE_PASSWORD=admin\n")
+    (fake / "check").write_text("rejected\nok\n")
     answers = [
-        "192.0.2.5", "", "192.0.2.10", "", "",   # up to the install
-        "",                  # wait for Connected
-        "",                  # Enter once Connected
+        "192.0.2.5",         # AP address
         "typo-user", "n",    # wrong username, not confirmed
         "siteadmin", "",     # right username
         "wrong", "wrong",    # password the controller rejects
@@ -276,13 +273,20 @@ def test_wrong_username_is_fixed_and_rejection_asks_again(fake):
         "siteadmin", "",
         "right", "right",
     ]
-    result = run_wizard(fake, GENERIC_DETECT, answers, check="unknown\nrejected\nok\n")
+    env = dict(os.environ)
+    env.update(PATH=f"{fake / 'bin'}:{env['PATH']}", FAKE_DIR=str(fake),
+               DEPLOY_SCRIPT=str(fake / "deploy.sh"))
+    result = subprocess.run(
+        [BASH, str(WIZARD), "--env", str(fake / ".env.ap"), "--device-account"],
+        input="\n".join(answers) + "\n",
+        capture_output=True, text=True, env=env, cwd=fake, timeout=30,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "The controller rejected this username or password." in result.stderr
     assert "The controller accepted the Device Account" in result.stdout
     deploys = (fake / "deploy.log").read_text().splitlines()
-    assert len(deploys) == 3
-    assert all(d.endswith("--no-packages") for d in deploys[1:])
+    assert len(deploys) == 2
+    assert all(d.endswith("--no-packages") for d in deploys)
     env = env_of(fake / ".env.ap")
     assert env["OMADA_DEVICE_USERNAME"] == "siteadmin"
     assert env["OMADA_DEVICE_PASSWORD"] == "right"

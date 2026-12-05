@@ -8,8 +8,9 @@ import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
-from .adapters.inbound.ecsp.crypto import calculate_md5_mode_auth
+from .adapters.inbound.ecsp.crypto import calculate_md5_hash_auth, upper_md5
 
 from .adapters.inbound.ecsp.protocol import (
     CipherType,
@@ -20,6 +21,7 @@ from .adapters.inbound.ecsp.protocol import (
     send_tcp_message,
 )
 from .contexts.lifecycle.domain import ManagedState
+from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, load_account, remember_user_account
 from .contexts.lifecycle.application import ManagedSessionServices
 from .adoption_messages import (
     CONFIG_OK,
@@ -129,6 +131,33 @@ def components_after_set(
     return saved
 
 
+def _device_credentials(services: ManagedSessionServices, preconnect_body: Mapping[str, Any]) -> tuple[str, str]:
+    """Pick the Device Account user name and password MD5 for verification.
+
+    A factory-new AP (no managed state) is checked against the factory account
+    ``admin``/``admin`` (Observed: Controller 6.2.14.11 and 6.3.0.111). An
+    adopted AP uses the site account the controller sent at adoption, and the
+    ``OMADA_DEVICE_*`` settings only when none was saved.
+    """
+    if services.state_repository.load() is None:
+        log.info("No managed state: verifying with the factory Device Account")
+        return FACTORY_USERNAME, upper_md5(FACTORY_PASSWORD)
+    account = load_account(services.settings.device_account_file)
+    if account is not None:
+        return account.username, account.password_md5
+    username = services.settings.device_username or str(preconnect_body.get("username") or "")
+    if not username:
+        raise RuntimeError(
+            "controller did not return a username; set OMADA_DEVICE_USERNAME to the site's Device Account username"
+        )
+    if not services.settings.device_password:
+        raise RuntimeError(
+            "No saved site Device Account and OMADA_DEVICE_PASSWORD is empty. "
+            "Set it to the site's Device Account password, or forget the AP in the controller and adopt it again."
+        )
+    return username, upper_md5(services.settings.device_password)
+
+
 def run_v2_adoption(
     *,
     controller_host: str,
@@ -209,23 +238,14 @@ def run_v2_adoption(
                 "PRE_CONNECT_INFO_RESPONSE has no usable randomKeyForDeviceVerify"
             )
 
-        username = services.settings.device_username or body.get("username") or ""
-        if not username:
-            raise RuntimeError(
-                "controller did not return a username; set OMADA_DEVICE_USERNAME to the site's Device Account username"
-            )
-        if not services.settings.device_password:
-            raise RuntimeError(
-                "PRE_CONNECT succeeded, but OMADA_DEVICE_PASSWORD is empty. "
-                "Set it locally to the site's Device Account password and retry adoption."
-            )
+        username, password_md5 = _device_credentials(services, body)
         if services.settings.device_cipher_type != int(CipherType.MD5):
             raise RuntimeError(
                 "this implementation currently supports only the verified legacy MD5 branch (OMADA_DEVICE_CIPHER_TYPE=5)"
             )
 
         random_system_key = str(uuid.uuid4())
-        device_auth = calculate_md5_mode_auth(username, services.settings.device_password, random_device_key)
+        device_auth = calculate_md5_hash_auth(username, password_md5, random_device_key)
         seq += 1
         verify = build_message(
             mac=services.settings.mac,
@@ -255,9 +275,7 @@ def run_v2_adoption(
 
         verify_body = verify_response.get("body") or {}
         controller_auth = verify_body.get("auth")
-        expected_controller_auth = calculate_md5_mode_auth(
-            username, services.settings.device_password, random_system_key
-        )
+        expected_controller_auth = calculate_md5_hash_auth(username, password_md5, random_system_key)
         if not isinstance(controller_auth, str):
             raise RuntimeError("DEVICE_VERIFY_RESPONSE succeeded but contains no legacy auth")
         if controller_auth.upper() != expected_controller_auth.upper():
@@ -344,6 +362,7 @@ def run_v2_adoption(
                 ",".join(sorted(system_body.keys())),
             )
             _apply_site_time_zone(system_body, services=services)
+            remember_user_account(system_body, services.settings.device_account_file)
         else:
             log.warning("SYSTEM_NEGOTIATION has no object body: %r", system_body)
 
