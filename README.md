@@ -39,7 +39,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | OWE (Enhanced Open) | 🧪 | An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one |
 | MAC filtering | ✅ | Deny and Allow lists from MAC groups. Tested with a phone: a Deny List drops and refuses it, an Allow List lets only listed devices in |
 | Rate control | 🧪 | Set on the AP; not checked on the air yet |
-| Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
+| Fast roaming (802.11r) | 🧪 | Applied to the SSID. A phone roamed from an EAP to the agent with 802.11r on WPA2-PSK. The other direction is not tested |
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
 | Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP keeps the client off the other APs |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
@@ -50,8 +50,8 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
 | VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable. A phone on an SSID VLAN was tested; an uplink that serves the VLAN was not. An SSID with a VLAN pool of more than one VLAN is refused |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
-| Portal guest logout | ⏳ | The logout page a guest opens themselves. Unauthorize from the controller works |
-| Band steering, Non-Stick Roaming | 🧪 | Need the full `wpad` package; Band Steering also needs `usteer`. Roaming between two APs not tested yet |
+| Portal guest logout | ⏳ | The logout page a guest opens themselves. An EAP225 tested did not log the guest out either. Unauthorize from the controller works |
+| Band steering, Non-Stick Roaming | 🧪 | Need the full `wpad` package; Band Steering also needs `usteer`. In a test with an EAP, a phone ignored the Non-Stick request |
 | WPA-Enterprise with RADIUS | 🧪 | Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA is opt-in (it crashed hostapd in the lab with the SSID on two radios; one radio worked). RadSec and RADIUS Proxy are refused |
 | RADIUS MAC authentication, dynamic VLAN | ⏳ | Refused for now |
 | Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
