@@ -72,6 +72,9 @@ GUEST_SETTLE_SECONDS = 3.0
 # `wifi reload`; capabilities read earlier still show the old channel list.
 REGDOMAIN_WAIT_SECONDS = 10.0
 REGDOMAIN_POLL_SECONDS = 0.5
+# `wifi reload` with a radio up applies the country within about 1 s
+# (Observed: JioRouter AX6000); give it this long before `iw reg set`.
+REGDOMAIN_RELOAD_SECONDS = 3.0
 
 
 class OpenWrtStartupBootstrap:
@@ -510,42 +513,78 @@ class OpenWrtStartupBootstrap:
             self._append_set_if_needed(lines, "wireless", radio, "country", country)
             if len(lines) > before:
                 updated.append(radio)
-        if not lines:
+        warnings: tuple[str, ...] = ()
+        command_count = 0
+        changed = False
+        if lines:
+            result = self._run_batch("wireless", lines)
+            if not result.changed:
+                return result
+            changed = True
+            command_count += result.command_count
+            log.info("Set Wi-Fi country %s on %s", country, ", ".join(updated))
+            reload = self._runner.run(("wifi", "reload"))
+            command_count += 1
+            if reload.returncode != 0:
+                warnings += (_command_warning(("wifi", "reload"), reload),)
+        kernel = self._ensure_regdomain(country, after_reload=changed)
+        if kernel.changed:
+            changed = True
+        return OpenWrtBootstrapResult(
+            applied=True,
+            changed=changed,
+            warnings=warnings + kernel.warnings,
+            command_count=command_count + kernel.command_count,
+        )
+
+    def _ensure_regdomain(self, country: str, *, after_reload: bool) -> OpenWrtBootstrapResult:
+        """Make the kernel use ``country``, so the channel list read next is right.
+
+        OpenWrt applies the country only when it brings a radio up. A fresh
+        image has its radios disabled, so after ``wifi reload`` the kernel
+        stays on the world domain ("00"), where channels 149-165 are passive
+        and left out of what the controller is told (Observed: JioRouter
+        AX6000, OpenWrt 25.12.6). ``iw reg set`` applies it directly, as
+        OpenWrt does itself when a radio comes up.
+        """
+        if self._regdomain_is(country, wait=REGDOMAIN_RELOAD_SECONDS if after_reload else 0.0):
             return OpenWrtBootstrapResult(applied=True)
-        result = self._run_batch("wireless", lines)
-        if not result.changed:
-            return result
-        log.info("Set Wi-Fi country %s on %s", country, ", ".join(updated))
-        reload = self._runner.run(("wifi", "reload"))
-        warnings = () if reload.returncode == 0 else (_command_warning(("wifi", "reload"), reload),)
-        if reload.returncode == 0 and not self._wait_for_regdomain(country):
-            warnings += (
-                f"Kernel regulatory domain did not switch to {country} within "
-                f"{REGDOMAIN_WAIT_SECONDS:.0f} s; advertised channels may be stale "
-                "until the agent restarts.",
+        result = self._runner.run(("iw", "reg", "set", country))
+        if result.returncode != 0:
+            return OpenWrtBootstrapResult(
+                applied=True, command_count=1, warnings=(_command_warning(("iw", "reg", "set", country), result),)
             )
+        if self._regdomain_is(country, wait=REGDOMAIN_WAIT_SECONDS):
+            log.info("Set the kernel Wi-Fi country to %s", country)
+            return OpenWrtBootstrapResult(applied=True, changed=True, command_count=1)
         return OpenWrtBootstrapResult(
             applied=True,
             changed=True,
-            warnings=warnings,
-            command_count=result.command_count + 1,
+            command_count=1,
+            warnings=(
+                f"Kernel regulatory domain did not switch to {country} within "
+                f"{REGDOMAIN_WAIT_SECONDS:.0f} s; advertised channels may be stale "
+                "until the agent restarts.",
+            ),
         )
 
-    def _wait_for_regdomain(self, country: str) -> bool:
-        """Wait until ``iw reg get`` reports ``country``.
+    def _regdomain_is(self, country: str, *, wait: float) -> bool:
+        """True once ``iw reg get`` reports ``country``, checking for up to ``wait`` s.
 
-        Returns False only when iw keeps reporting another country; if iw is
-        missing or prints no country, there is nothing to wait for.
+        Also True when iw is missing or prints no country: there is nothing
+        to compare with.
         """
         expected = re.compile(rf"^country {re.escape(country)}:", re.MULTILINE)
         any_country = re.compile(r"^country \S+:", re.MULTILINE)
-        for _ in range(int(REGDOMAIN_WAIT_SECONDS / REGDOMAIN_POLL_SECONDS)):
+        polls = max(1, int(wait / REGDOMAIN_POLL_SECONDS))
+        for attempt in range(polls):
             result = self._runner.run(("iw", "reg", "get"))
             if result.returncode != 0 or not any_country.search(result.stdout or ""):
                 return True
             if expected.search(result.stdout):
                 return True
-            self._sleep(REGDOMAIN_POLL_SECONDS)
+            if attempt + 1 < polls:
+                self._sleep(REGDOMAIN_POLL_SECONDS)
         return False
 
     def prune_auto_channels(self, capabilities: PlatformCapabilities) -> OpenWrtBootstrapResult:

@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- On a freshly installed AP, the controller now shows all 5 GHz channels the
+  Wi-Fi country allows, such as 149-165 in India. Before, it showed only
+  36-48 until the agent restarted. A fresh OpenWrt image has its radios off,
+  so the new country did not take effect before the agent read the channels.
 - The setup wizard no longer stops with "the AP doesn't answer" after a reset
   when your computer still has the AP's old SSH host key. It offers to remove
   the old key. If the AP is slow to come up at its new address, the wizard
