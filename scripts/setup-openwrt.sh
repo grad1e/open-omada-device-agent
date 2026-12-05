@@ -28,7 +28,7 @@ Asks a few questions, then sets up Open Omada Device Agent on an OpenWrt
 access point:
 
   1. connects to the AP over SSH and finds out what it is
-  2. sets a root password if it has none
+  2. sets a root password if it has none and offers to copy your SSH key
   3. gives it an address on your network (optional)
   4. writes the settings file (.env.ap)
   5. installs the agent with scripts/deploy-openwrt.sh
@@ -315,12 +315,25 @@ ap() {
     fi
 }
 
+# forget_host_key HOST: offers to remove the saved SSH host key for HOST.
+# A reset or a new image gives the AP a new key, and SSH then refuses it.
+forget_host_key() {
+    local host="$1"
+    warn "SSH refuses $host: this computer saved another host key for that address."
+    note "That is expected after you reset the AP or flashed a new image. If you didn't, stop here."
+    confirm "Remove the old key for $host from your known_hosts file?" Y || return 1
+    ssh-keygen -R "$host" >/dev/null 2>&1 || true
+    close_ssh
+    ok "Removed the old host key for $host."
+}
+
 close_ssh() {
     [ -n "$AP" ] || return 0
     ssh -n $SSH_OPTS -O exit "$AP_USER@$AP" >/dev/null 2>&1 || true
 }
 
-# Waits up to $2 seconds for SSH on $1. Returns 1 on timeout.
+# Waits up to $2 seconds for SSH on $1. Returns 1 on timeout, 2 when SSH
+# refuses because this computer has another host key saved for $1.
 wait_for_ssh() {
     local host="$1" limit="$2" waited=0 out
     while [ "$waited" -lt "$limit" ]; do
@@ -330,6 +343,7 @@ wait_for_ssh() {
         fi
         case "$out" in
             *[Pp]ermission\ denied*) return 0 ;;
+            *"HOST IDENTIFICATION HAS CHANGED"*) return 2 ;;
         esac
         sleep 5
         waited=$((waited + 5))
@@ -368,15 +382,20 @@ connect() {
     echo "Connecting to $AP_USER@$AP. If SSH asks for the AP's root password, type it there."
     local out
     if ! out="$(ap "sh -s" <<<"$DETECT_SCRIPT" 2>&1)"; then
-        err "Could not connect over SSH:"
-        printf '%s\n' "$out" | tail -n 5 >&2
         case "$out" in
-            *"HOST IDENTIFICATION HAS CHANGED"*|*"host key"*)
-                note "This AP was reset since you last connected. Remove its old key, then run the wizard again:"
-                note "  ssh-keygen -R $AP" ;;
-            *) note "Check the cable and the address, then run the wizard again." ;;
+            *"HOST IDENTIFICATION HAS CHANGED"*)
+                forget_host_key "$AP" || die "Stopped. Nothing on the AP changed."
+                out="$(ap "sh -s" <<<"$DETECT_SCRIPT" 2>&1)" || {
+                    err "Could not connect over SSH:"
+                    printf '%s\n' "$out" | tail -n 5 >&2
+                    exit 1
+                } ;;
+            *)
+                err "Could not connect over SSH:"
+                printf '%s\n' "$out" | tail -n 5 >&2
+                note "Check the cable and the address, then run the wizard again."
+                exit 1 ;;
         esac
-        exit 1
     fi
     if printf '%s\n' "$out" | grep -q '^NOT_OPENWRT=1'; then
         die "$AP is not running OpenWrt. Install OpenWrt first."
@@ -413,15 +432,49 @@ EOF
 }
 
 root_password() {
-    step "Root password"
+    step "Root password and SSH key"
     if [ -z "$NO_ROOT_PASSWORD" ]; then
         ok "The AP already has a root password."
+    else
+        warn "The AP has no root password, so anyone on your network can log in."
+        echo "Set one now. You type it twice at the AP's prompt; it isn't shown or saved here."
+        ssh -t $SSH_OPTS "$AP_USER@$AP" passwd || die "Setting the password failed. Run 'ssh root@$AP passwd' yourself, then the wizard again."
+        ok "Root password set."
+    fi
+    ssh_key
+}
+
+# Your public SSH key, or nothing.
+public_key() {
+    local f
+    for f in "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ecdsa.pub" "$HOME/.ssh/id_rsa.pub"; do
+        [ -f "$f" ] && { printf '%s' "$f"; return 0; }
+    done
+    return 1
+}
+
+# Offers to copy your SSH key to the AP, so later updates don't ask for the
+# root password.
+ssh_key() {
+    # A login without the shared connection or a password shows whether the
+    # AP already takes a key.
+    if ssh -n -o ControlPath=none -o ControlMaster=no -o BatchMode=yes $SSH_OPTS "$AP_USER@$AP" true >/dev/null 2>&1; then
+        ok "The AP already accepts your SSH key."
         return
     fi
-    warn "The AP has no root password, so anyone on your network can log in."
-    echo "Set one now. You type it twice at the AP's prompt; it isn't shown or saved here."
-    ssh -t $SSH_OPTS "$AP_USER@$AP" passwd || die "Setting the password failed. Run 'ssh root@$AP passwd' yourself, then the wizard again."
-    ok "Root password set."
+    local key
+    if ! key="$(public_key)"; then
+        note "You have no SSH key, so later updates ask for the AP's root password."
+        note "To make one: ssh-keygen -t ed25519. Then run the wizard again."
+        return
+    fi
+    confirm "Copy your SSH key ($key) to the AP, so later updates don't ask for the root password?" Y || return 0
+    # The key goes over stdin, so nothing from it lands in the command line.
+    if ap 'f=/etc/dropbear/authorized_keys; k=$(cat); [ -n "$k" ] || exit 1; touch "$f" && chmod 600 "$f" && { grep -qxF "$k" "$f" || printf "%s\n" "$k" >> "$f"; }' <"$key"; then
+        ok "Copied your SSH key to the AP."
+    else
+        warn "Could not copy the key. Later updates ask for the root password."
+    fi
 }
 
 label_mac() {
@@ -429,7 +482,7 @@ label_mac() {
     PIN_MAC=0
     is_jidu6101 "$BOARD" || return 0
     if [ -n "$FLASH_MAC" ] && [ "$FLASH_MAC" != "unknown" ]; then
-        ok "The MAC address in flash is $(upper "$FLASH_MAC")."
+        ok "This unit keeps its MAC address in flash, so the controller sees the same AP after every reboot."
         return
     fi
     warn "This unit has no MAC address in flash, so OpenWrt makes up a new one at every boot."
@@ -527,14 +580,22 @@ reboot"
         [ "$PIN_MAC" -eq 1 ] && echo "Its MAC is $(upper "$LABEL_MAC")."
         ask NEW_AP "The AP's new address" "" valid_ipv4
     fi
-    printf 'Waiting for %s (up to 3 minutes)' "$NEW_AP"
-    if wait_for_ssh "$NEW_AP" 180; then
+    local rc
+    while :; do
+        printf 'Waiting for %s (up to 3 minutes)' "$NEW_AP"
+        rc=0
+        wait_for_ssh "$NEW_AP" 180 || rc=$?
         echo
-        ok "The AP answers at $NEW_AP."
-    else
-        echo
-        die "The AP doesn't answer at $NEW_AP. Check the cable and the address, then run the wizard again with that address."
-    fi
+        case "$rc" in
+            0) ok "The AP answers at $NEW_AP."; break ;;
+            2) forget_host_key "$NEW_AP" || die "Stopped. The AP is at $NEW_AP; run the wizard again with that address." ;;
+            *)
+                warn "The AP doesn't answer at $NEW_AP yet."
+                note "Check that its LAN port is on your network and that your computer is back on it too."
+                confirm "Keep waiting?" Y || die "Stopped. Run the wizard again with the AP's address when it answers."
+                ;;
+        esac
+    done
     AP="$NEW_AP"
 }
 
@@ -728,9 +789,8 @@ check_account() {
 }
 
 finish_later() {
-    echo "After it shows Connected, put your site's Device Account password in"
-    echo "$ENV_FILE as OMADA_DEVICE_PASSWORD, then run:"
-    echo "  scripts/deploy-openwrt.sh --host $AP_USER@$AP --env $ENV_FILE --no-packages"
+    echo "Adopt it whenever you like. Once it shows Connected, the agent keeps the"
+    echo "site Device Account the controller sends; there is nothing else to set."
 }
 
 goodbye() {

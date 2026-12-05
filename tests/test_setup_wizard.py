@@ -43,7 +43,24 @@ log="$FAKE_DIR/ssh.log"
 last=""
 for a in "$@"; do last="$a"; done
 echo "ARGS $*" >> "$log"
+# The AP got a new host key: SSH refuses it until ssh-keygen -R.
+if [ -e "$FAKE_DIR/changed-host" ] && echo "$*" | grep -q "@$(cat "$FAKE_DIR/changed-host") "; then
+  echo "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @" >&2
+  exit 255
+fi
+# The AP never answers at this address.
+if [ -e "$FAKE_DIR/down-host" ] && echo "$*" | grep -q "@$(cat "$FAKE_DIR/down-host") "; then
+  echo "ssh: connect to host: Connection refused" >&2
+  exit 255
+fi
+# No key login yet: a login without the shared connection fails.
+case "$*" in
+  *ControlPath=none*) [ -e "$FAKE_DIR/no-key-login" ] && exit 255 ;;
+esac
 case "$last" in
+  *authorized_keys*)
+    cat > "$FAKE_DIR/copied-key"
+    exit 0 ;;
   *omada-device-account*)
     # Whether the agent saved the site Device Account.
     [ -e "$FAKE_DIR/account-saved" ] || exit 2 ;;
@@ -81,6 +98,7 @@ def fake(tmp_path):
     _exe(bin_dir / "ssh", FAKE_SSH)
     _exe(bin_dir / "nc", "#!/bin/sh\nexit 0\n")
     _exe(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
+    _exe(bin_dir / "ssh-keygen", '#!/bin/sh\necho "$*" >> "$FAKE_DIR/ssh-keygen.log"\nrm -f "$FAKE_DIR/changed-host"\n')
     _exe(tmp_path / "deploy.sh", FAKE_DEPLOY)
     return tmp_path
 
@@ -95,6 +113,7 @@ def run_wizard(fake: Path, detect: str, answers: list[str], check: str = "ok\n",
         PATH=f"{fake / 'bin'}:{env['PATH']}",
         FAKE_DIR=str(fake),
         DEPLOY_SCRIPT=str(fake / "deploy.sh"),
+        HOME=str(fake),
     )
     return subprocess.run(
         [BASH, str(WIZARD), "--env", str(fake / ".env.ap")],
@@ -244,7 +263,8 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
     assert env["OMADA_WIFI_COUNTRY"] == "DE"
     assert "OMADA_DEVICE_MAC" not in env
     assert "OMADA_LED_BRIGHTNESS_PATH" not in env
-    assert "as OMADA_DEVICE_PASSWORD" in result.stdout  # tells how to finish later
+    assert "nothing else to set" in result.stdout  # adopting later needs nothing more
+    assert "OMADA_DEVICE_PASSWORD" not in result.stdout
 
 
 def test_declining_the_network_change_runs_nothing(fake):
@@ -393,3 +413,78 @@ def test_wizard_warns_when_the_account_was_not_saved(fake):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "has not saved the site Device Account" in result.stdout + result.stderr
     assert "--device-account" in result.stdout + result.stderr
+
+
+# --- first install on a reset AP --------------------------------------------
+
+JIO_WITH_FLASH_MAC = JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:00\n")
+TO_NEW_ADDRESS = ["", "", "192.0.2.2", "", "", "", "", ""]  # 192.168.1.1, fixed .2, run, Enter
+TO_THE_END = ["192.0.2.10", "", "", "n"]                # controller, country, install, adopt later
+
+
+def test_flash_mac_message_does_not_show_a_mac(fake):
+    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + TO_THE_END)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "keeps its MAC address in flash" in result.stdout
+    assert "02:AA:BB:CC:DD:00" not in result.stdout
+
+
+def test_changed_host_key_at_the_new_address_is_offered_for_removal(fake):
+    (fake / "changed-host").write_text("192.0.2.2")
+    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + [""] + TO_THE_END)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "saved another host key" in result.stdout + result.stderr
+    assert (fake / "ssh-keygen.log").read_text().strip() == "-R 192.0.2.2"
+    assert (fake / "deploy.log").read_text().startswith("--host root@192.0.2.2 ")
+
+
+def test_declining_the_host_key_removal_stops(fake):
+    (fake / "changed-host").write_text("192.0.2.2")
+    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + ["n"])
+    assert result.returncode == 1
+    assert not (fake / "ssh-keygen.log").exists()
+    assert not (fake / "deploy.log").exists()
+
+
+def test_changed_host_key_at_the_first_connect_is_offered_for_removal(fake):
+    (fake / "changed-host").write_text("192.0.2.5")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (fake / "ssh-keygen.log").read_text().strip() == "-R 192.0.2.5"
+
+
+def test_ap_that_does_not_answer_asks_to_keep_waiting(fake):
+    (fake / "down-host").write_text("192.0.2.2")
+    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + ["y", "n"])
+    assert result.returncode == 1
+    assert (result.stdout + result.stderr).count("doesn't answer at 192.0.2.2 yet") == 2
+    assert "Keep waiting?" in result.stdout
+    assert not (fake / "deploy.log").exists()
+
+
+def test_ssh_key_is_copied_when_the_ap_has_none(fake):
+    (fake / ".ssh").mkdir()
+    (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAtestkey test@example\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Copied your SSH key to the AP" in result.stdout
+    assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAtestkey test@example\n"
+    # The key goes over stdin, not in the command line.
+    assert "AAAAtestkey" not in (fake / "ssh.log").read_text()
+
+
+def test_ssh_key_is_not_offered_when_it_already_works(fake):
+    (fake / ".ssh").mkdir()
+    (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAtestkey test@example\n")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "already accepts your SSH key" in result.stdout
+    assert not (fake / "copied-key").exists()
+
+
+def test_no_ssh_key_says_how_to_make_one(fake):
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ssh-keygen -t ed25519" in result.stdout
