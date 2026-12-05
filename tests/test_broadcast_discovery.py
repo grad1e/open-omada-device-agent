@@ -134,9 +134,36 @@ def test_controller_id_is_asked_from_the_sender(monkeypatch):
     assert asked == ["192.0.2.50"]
 
 
-def test_managed_rediscovery_keeps_to_the_adopting_controller():
-    assert discovery._discovery_host(_state("192.0.2.60")) == "192.0.2.60"
-    assert discovery._discovery_host(None) == "255.255.255.255"
+def _run_managed_recovery(monkeypatch, frames, adopt=None):
+    # The saved controller does not answer, so the agent falls back to
+    # managed rediscovery.
+    monkeypatch.setattr(discovery, "_run_saved_managed_session", lambda **_k: False)
+    sock = _FakeSocket(frames, sender="192.0.2.61")
+    monkeypatch.setattr(discovery.socket, "socket", lambda *_a: sock)
+    monkeypatch.setattr(discovery, "build_discovery", lambda *a, **k: {})
+    monkeypatch.setattr(discovery, "run_v2_adoption", adopt or (lambda **_k: None))
+    with pytest.raises(_StopLoop):
+        discovery.run(services=_services(state=_state("192.0.2.60")))
+    return sock
+
+
+def test_managed_rediscovery_also_broadcasts(monkeypatch):
+    sock = _run_managed_recovery(monkeypatch, [])
+
+    assert sock.sent_to == [("192.0.2.60", 29810), ("255.255.255.255", 29810)]
+    assert (socket.SOL_SOCKET, socket.SO_BROADCAST, 1) in sock.options
+
+
+def test_controller_with_a_new_address_can_take_the_ap_back(monkeypatch):
+    hosts = []
+
+    def adopt(**kwargs):
+        hosts.append(kwargs["controller_host"])
+        raise discovery.AuthenticationRejected("stop here")
+
+    _run_managed_recovery(monkeypatch, [_pre_adopt()], adopt)
+
+    assert hosts == ["192.0.2.61"]
 
 
 def test_state_file_keeps_the_controller_that_adopted_the_ap(tmp_path):

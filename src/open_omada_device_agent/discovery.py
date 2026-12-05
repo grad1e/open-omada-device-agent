@@ -213,15 +213,16 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
         time.sleep(_retry_delay(services))
 
 
-def _discovery_host(saved_state: Any) -> str:
-    """Where to send DISCOVERY: the adopting controller, or everyone.
+def _discovery_hosts(saved_state: Any) -> tuple[str, ...]:
+    """Where to send DISCOVERY: always the broadcast address, as a real EAP does.
 
-    A real EAP broadcasts its discovery on the LAN. During managed rediscovery
-    the agent keeps to the controller that adopted it.
+    During managed rediscovery the controller that adopted the AP also gets
+    each DISCOVERY by unicast. The broadcast still goes out, so a controller
+    whose address changed can find the AP again.
     """
     if saved_state is not None and saved_state.controller_host:
-        return saved_state.controller_host
-    return BROADCAST_ADDRESS
+        return (saved_state.controller_host, BROADCAST_ADDRESS)
+    return (BROADCAST_ADDRESS,)
 
 
 class DiscoveryUnreachable(RuntimeError):
@@ -290,17 +291,21 @@ def _run_cycle(
             return True
         managed_recovery = True
 
-    target = (
-        _discovery_host(saved_state if managed_recovery else None),
-        services.settings.discovery_port,
-    )
+    port = services.settings.discovery_port
+    targets = [
+        (host, port) for host in _discovery_hosts(saved_state if managed_recovery else None)
+    ]
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    if target[0] == BROADCAST_ADDRESS:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     sock.bind(("0.0.0.0", services.settings.local_discovery_port))
     sock.settimeout(0.5)
     local = sock.getsockname()
-    log.info("UDP socket bound at %s:%s; controller=%s:%s", local[0], local[1], *target)
+    log.info(
+        "UDP socket bound at %s:%s; discovery to %s",
+        local[0],
+        local[1],
+        ", ".join(f"{host}:{p}" for host, p in targets),
+    )
 
     seq = 1
     next_send = 0.0
@@ -317,11 +322,10 @@ def _run_cycle(
     )
     if managed_recovery:
         log.warning(
-            "Managed rediscovery active for %s: advertising isFactory=false to %s:%d "
+            "Managed rediscovery active for %s: advertising isFactory=false to %s "
             "and waiting for controller re-link/PRE_ADOPT",
             saved_state.mac if saved_state else services.settings.mac,
-            target[0],
-            target[1],
+            ", ".join(host for host, _ in targets),
         )
     if services.settings.site_id or (managed_recovery and saved_state and saved_state.site_id):
         log.info(
@@ -348,31 +352,36 @@ def _run_cycle(
                     raise RuntimeError(
                         f"discovery JSON is {payload_len} bytes; controller maximum is {MAX_DISCOVERY_PAYLOAD}"
                     )
-                try:
-                    sock.sendto(frame, target)
-                except OSError as exc:
-                    if once:
-                        raise DiscoveryUnreachable(
-                            f"discovery to {target[0]}:{target[1]} failed: {exc}"
-                        ) from exc
-                    # No route yet (DHCP, link or address change): retry later.
-                    log.warning(
-                        "Discovery to %s:%d failed: %s; retrying in %.0fs",
+                sent = 0
+                for target in targets:
+                    try:
+                        sock.sendto(frame, target)
+                    except OSError as exc:
+                        if once:
+                            raise DiscoveryUnreachable(
+                                f"discovery to {target[0]}:{target[1]} failed: {exc}"
+                            ) from exc
+                        # No route yet (DHCP, link or address change): retry later.
+                        log.warning(
+                            "Discovery to %s:%d failed: %s; retrying in %.0fs",
+                            target[0],
+                            target[1],
+                            exc,
+                            services.settings.discovery_interval,
+                        )
+                        continue
+                    sent += 1
+                    log.info(
+                        "TX DISCOVERY type=1 seq=%d mac=%s bytes=%d -> %s:%d",
+                        seq,
+                        normalize_mac(services.settings.mac),
+                        len(frame),
                         target[0],
                         target[1],
-                        exc,
-                        services.settings.discovery_interval,
                     )
+                if not sent:
                     next_send = now + services.settings.discovery_interval
                     continue
-                log.info(
-                    "TX DISCOVERY type=1 seq=%d mac=%s bytes=%d -> %s:%d",
-                    seq,
-                    normalize_mac(services.settings.mac),
-                    len(frame),
-                    target[0],
-                    target[1],
-                )
                 if dump_tx:
                     log.info("TX JSON %s", frame[4:].decode("utf-8"))
                 seq = 1 if seq >= 0x7FFFFFFF else seq + 1

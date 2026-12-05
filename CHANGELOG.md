@@ -8,8 +8,10 @@ All notable changes to this project are documented in this file.
 
 - The agent now finds the controller like an EAP: it broadcasts its
   discovery on the LAN and adopts with the controller that answers. It saves
-  that controller's address and reconnects to it after a restart. Every
-  controller on the LAN lists the AP as Pending.
+  that controller's address and reconnects to it after a restart. If that
+  controller stops answering, the agent broadcasts again, so a controller
+  whose address changed can find it. Every controller on the LAN lists a new
+  AP as Pending.
 - The deploy script (and so the setup wizard) now replaces `wpad-basic` with
   the full `wpad` and adds `usteer`, so the controller can turn on Non-Stick
   Roaming, Band Steering and WPA-Enterprise SSIDs, as on an EAP. Wi-Fi is down
