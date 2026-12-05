@@ -137,6 +137,11 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         controller_endpoint=controller_endpoint,
         on_address_changed=address_changed,
     )
+    try:
+        # A change left unconfirmed by a reboot gets a new confirm window.
+        ip_settings.recover_after_reboot()
+    except Exception:  # noqa: BLE001 - never stop the agent over this
+        log.exception("IP Settings: recovery after a reboot failed")
     if capabilities.supports_ip_settings:
         start_dhcp_fallback(
             DhcpFallback(interface=settings.openwrt_lan_interface, on_change=address_changed)

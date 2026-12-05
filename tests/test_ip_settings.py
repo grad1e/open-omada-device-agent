@@ -181,6 +181,8 @@ def _adapter(tmp_path: Path, runner, *, reachable, scheduled):
         clock=clock,
         network_config=network,
         state_dir=tmp_path / "state",
+        runtime_dir=tmp_path / "run",
+        boot_id=lambda: "boot-1",
         confirm_timeout=60,
         on_address_changed=lambda: resets.append(clock.now),
     )
@@ -281,7 +283,7 @@ def test_rolled_back_change_is_not_retried(tmp_path):
     (script,) = spawned
     # Run the watchdog's rollback step: it records the change it reverted.
     fingerprint = script.split("echo ")[1].split(" ")[0]
-    (tmp_path / "state" / "rolled-back").write_text(fingerprint + "\n")
+    (tmp_path / "run" / "rolled-back").write_text(fingerprint + "\n")
 
     again = adapter.reconcile(_static(), _caps())
     other = adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps())
@@ -320,6 +322,8 @@ def test_failed_schedule_does_not_block_later_changes(tmp_path):
         schedule=broken,
         network_config=network,
         state_dir=tmp_path / "state",
+        runtime_dir=tmp_path / "run",
+        boot_id=lambda: "boot-1",
     )
     with pytest.raises(RuntimeError):
         adapter.reconcile(_static(), _caps())
@@ -343,7 +347,9 @@ def _run_watchdog(tmp_path, network_config):
         timeout=0,
         rejected=rejected,
         fingerprint="abc123",
+        note=tmp_path / "pending",
     )
+    (tmp_path / "pending").write_text("fingerprint=abc123\n")
     subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
     return rollback, rejected
 
@@ -356,7 +362,7 @@ def test_watchdog_records_a_rollback_that_worked(tmp_path):
 
     assert network.read_text().endswith("# old\n")
     assert rejected.read_text().strip() == "abc123"
-    assert not rollback.exists()
+    assert not rollback.exists() and not (tmp_path / "pending").exists()
 
 
 def test_watchdog_keeps_the_copy_when_the_restore_fails(tmp_path):
@@ -364,6 +370,106 @@ def test_watchdog_keeps_the_copy_when_the_restore_fails(tmp_path):
 
     assert not rejected.exists()  # the agent may retry; nothing was rolled back
     assert rollback.exists()  # kept for a manual restore
+    assert (tmp_path / "pending").exists()
+
+
+def test_change_leaves_a_pending_note_on_flash(tmp_path):
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, _Runner(), reachable=False, scheduled=scheduled)
+
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+
+    (note,) = (tmp_path / "state").glob("pending.*")
+    fields = dict(line.split("=", 1) for line in note.read_text().splitlines())
+    assert fields["boot"] == "boot-1" and fields["moved"] == "1" and fields["wireless"] == "0"
+    (script,) = spawned
+    assert fields["fingerprint"] in script
+    assert str(note) in script  # the watchdog removes it with the copy
+
+
+def test_failed_batch_leaves_no_pending_note(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(batch_rc=1), reachable=True, scheduled=scheduled)
+
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def _left_by_reboot(tmp_path, *, reachable, boot="boot-1", confirmed=False, copy=True):
+    """An unconfirmed change from an earlier boot, as the next agent start finds it."""
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, _Runner(), reachable=reachable, scheduled=scheduled)
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "pending.abc").write_text("fingerprint=f00d\nboot=boot-0\nwireless=0\nmoved=1\n")
+    if copy:
+        (state / "network.abc").write_text("config interface 'lan'  # old\n")
+    if confirmed:
+        (state / "confirmed.abc").touch()
+    adapter._boot_id = lambda: boot
+    return adapter, spawned, scheduled
+
+
+def test_reboot_before_confirm_guards_the_change_again(tmp_path):
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-2")
+    runner = adapter._runner
+
+    assert adapter.recover_after_reboot() == 1
+    scheduled[0]()
+
+    (script,) = spawned
+    assert "network.abc" in script and "pending.abc" in script and "echo f00d" in script
+    assert "boot=boot-2" in (tmp_path / "state" / "pending.abc").read_text()
+    assert ["/etc/init.d/network", "reload"] not in runner.calls  # booted with it already
+    # Unreachable: reconnect once the watchdog has put the old address back.
+    assert len(adapter.resets) == 1 and adapter.resets[0] >= 60
+
+
+def test_reboot_then_reachable_controller_keeps_the_change(tmp_path):
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=True, boot="boot-2")
+
+    adapter.recover_after_reboot()
+    scheduled[0]()
+
+    assert spawned and (tmp_path / "state" / "confirmed.abc").exists()
+    assert adapter.resets == []
+
+
+def test_recovery_skips_this_boots_change_and_cleans_confirmed_ones(tmp_path):
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-0")
+    assert adapter.recover_after_reboot() == 0  # watchdog still running
+    assert (tmp_path / "state" / "pending.abc").exists()
+
+    adapter._boot_id = lambda: ""
+    assert adapter.recover_after_reboot() == 0  # cannot tell a restart from a reboot
+
+    (tmp_path / "state" / "confirmed.abc").touch()
+    adapter._boot_id = lambda: "boot-2"
+    assert adapter.recover_after_reboot() == 0
+    assert list((tmp_path / "state").iterdir()) == []
+    assert spawned == [] and scheduled == []
+
+
+def test_recovery_without_the_copy_keeps_the_config(tmp_path):
+    adapter, spawned, scheduled = _left_by_reboot(
+        tmp_path, reachable=False, boot="boot-2", copy=False
+    )
+
+    assert adapter.recover_after_reboot() == 0
+    assert list((tmp_path / "state").iterdir()) == []
+    assert spawned == [] and scheduled == []
+
+
+def test_recovery_blocks_a_new_change_until_it_ends(tmp_path):
+    adapter, _, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-2")
+
+    adapter.recover_after_reboot()
+    assert not adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).changed
+    scheduled[0]()
+    assert adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).changed
 
 
 def _dhcp(**fields):

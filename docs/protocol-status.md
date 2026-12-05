@@ -743,7 +743,12 @@ Status: 🟡
 - A detached watchdog restores the whole previous `/etc/config/network` (so other network edits made in that window are reverted too) after 180 s unless the agent opens a TCP connection to the controller from the new address.
 - The ECSP session is restarted so it binds to the new address.
 - After a rollback the controller still holds the bad setting and resends it on a full sync, so the agent skips a change it rolled back (until reboot).
-- The rollback does not survive a reboot. The new config is committed to flash before it is confirmed, and the copy of the old config and the watchdog live in `/tmp`. If the AP is power-cycled inside the 180 s, it boots with the new address and nothing restores the old one. Read from the code, not tested.
+- The rollback survives a reboot. The new config is committed to flash at once, so the copy of the old config and a `pending.<id>` note go to flash too, in `/etc/open-omada/ip-rollback/`, before the commit. The note holds the change's fingerprint and the boot id.
+  - If the AP reboots before the change is confirmed, the watchdog is gone. At start the agent finds the note from an earlier boot and guards the change again: a new watchdog and a new 180 s window. If the controller answers, the change is kept. If not, the old config goes back and the change is skipped until the next reboot.
+  - A note from the same boot is left alone, because its watchdog is still running. A note whose copy is missing is removed and the config is kept, with an error in the log.
+  - The record of a rolled-back change stays in `/tmp`, so a reboot forgets it.
+  - Validated (lab AP, OpenWrt 25.12.6): a static address on an unreachable subnet was applied, then the AP was rebooted 60 s later. After the boot the agent guarded the change again and the old address came back 180 s later. A leftover note whose controller was reachable was confirmed and cleaned up.
+  - Not tested: a power cut in the moment between the copy and the uci commit (unit tests only).
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
@@ -1014,7 +1019,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Management VLAN](#management-vlan)
 - [SSID VLAN with a client](#ssid-vlan-with-a-client)
 - [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)
-- [IP Settings rollback across a reboot](#ip-settings-rollback-across-a-reboot)
 - [Fixed-IP reservation](#fixed-ip-reservation)
 - [MAC filter on a real client](#mac-filter-on-a-real-client)
 - [802.11r roaming](#80211r-roaming)
@@ -1048,11 +1052,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Put the agent's AP and a real EAP on one SSID with Non-Stick on. Connect a phone near the agent's AP, then walk to the EAP: does the phone move after the agent's roam suggestion, or only when the signal drops out? (est. 20 min).
 - Repeat with Load Balance off and Band Steering off. The lab test had both on, so a client's reaction without them is not tested.
 - The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
-
-### IP Settings rollback across a reboot
-
-- This needs only the AP. Set an IP Setting that cuts the AP off, then power-cycle the AP inside the 180 s window.
-- Read from the code, the AP boots with the bad address and nothing restores the old one. Confirm this, then decide whether the copy and the watchdog should live on flash (est. 15 min for the test).
 
 ### Fixed-IP reservation
 
