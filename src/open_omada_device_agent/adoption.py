@@ -181,6 +181,23 @@ def outcome_after_set(
 _last_full_sync_retry_at: float | None = None
 
 
+def session_version_after_set(
+    *, current: int | None, applied_version: int, errcode: int, body: object
+) -> int | None:
+    """Version the session uses to answer the next incremental SET.
+
+    A first adoption whose full sync fails has no version yet, and with none
+    every incremental SET would be answered as failed, so the retry after a
+    change that applies would never start. Use 0 then: that answer is a
+    mismatch, and the retry reconnects with version 0 anyway.
+    """
+    if errcode == CONFIG_OK:
+        return applied_version
+    if current is None and isinstance(body, dict) and body.get("configVersion") is not None:
+        return 0
+    return current
+
+
 def _device_credentials(services: ManagedSessionServices, preconnect_body: Mapping[str, Any]) -> tuple[str, str]:
     """Pick the Device Account user name and password MD5 for verification.
 
@@ -589,6 +606,12 @@ def run_v2_adoption(
                         "full sync after the next change that applies, or use Force Provision."
                     )
                 full_sync_pending = outcome.full_sync_pending
+                config_version = session_version_after_set(
+                    current=config_version,
+                    applied_version=applied_config_version,
+                    errcode=set_errcode,
+                    body=message.get("body"),
+                )
                 if set_errcode != CONFIG_OK:
                     log.error(
                         "Controller SET_REQUEST failed locally: errcode=%d sequenceId=%d",
@@ -596,9 +619,6 @@ def run_v2_adoption(
                         applied_sequence_id,
                     )
                 else:
-                    # The controller's view of the version, used for the next
-                    # incremental SET's answer, moves on either way.
-                    config_version = applied_config_version
                     sequence_id = applied_sequence_id
                     saved_components = components_after_set(
                         saved_components, components, applied=True, body=message.get("body")
@@ -619,9 +639,12 @@ def run_v2_adoption(
                     ))
                 if set_errcode == CONFIG_OK:
                     log.info(
-                        "Applied controller config envelope: configVersion=%d sequenceId=%d; managed state updated",
+                        "Applied controller config envelope: configVersion=%d sequenceId=%d; "
+                        "managed state updated with configVersion=%d%s",
                         applied_config_version,
                         applied_sequence_id,
+                        outcome.saved_version,
+                        " (full sync pending)" if outcome.full_sync_pending else "",
                     )
                 if outcome.reconnect:
                     _last_full_sync_retry_at = time.monotonic()
