@@ -308,7 +308,10 @@ Status: 🟡
 - 802.11r on WPA2-PSK and WPA/WPA2-PSK uses `ft_psk_generate_local=1` (each AP derives the FT keys from the PSK).
 - On WPA2-PSK/WPA3-SAE it uses `ft_psk_generate_local=0` with `r0kh`/`r1kh` built from `keyRrb`, because OpenWrt reads the key holders only when local generation is off and FT-SAE cannot derive keys locally (Observed: OpenWrt 25.12 `/usr/share/ucode/wifi/ap.uc` and `/lib/netifd/hostapd.sh`).
   - Validated: lab, hostapd runs SAE FT-SAE WPA-PSK FT-PSK, the generated hostapd config holds one `r0kh` and one `r1kh` per radio, and clients connect.
-  - Unknown: roaming between two APs, and whether a real EAP uses the same key holders (see below).
+  - Validated (home test, lab controller 6.3.0.112, Jio and an EAP225-Outdoor v3 on fw 5.x): on WPA2-PSK with 802.11r and PMF off, a phone roamed from the EAP225 to the Jio with `auth_alg=ft` and no 4-way handshake. The Jio to EAP direction was not visible, since the EAP225 has no log to read.
+  - Observed (same test, WPA2-PSK/WPA3-SAE): the EAP225-Outdoor v3 is Wi-Fi 5 and broadcast only PSK and FT-PSK on that SSID, no SAE. The Jio offered SAE, FT-SAE, PSK and FT-PSK. The phone joined the Jio with a full SAE join (`auth_alg=sae` and a 4-way handshake), not FT, because its key management changed from PSK to SAE. So FT across the two APs needs both to offer the same key management. Roaming between two Wi-Fi 6 APs on WPA3 is not tested.
+  - Observed: the phone stayed on the EAP225 until about -84 dBm before it moved to the Jio. 802.11r makes the move fast, but does not make the phone move sooner.
+  - Unknown: whether a real EAP uses the same key holders for FT-SAE (see below).
 
 #### Load Balance
 
@@ -413,8 +416,10 @@ Status: 🟡
 - The same was true with the phone connected to the Jio when it was locked and during the Force Provision (Observed: lab, 6.3.0.112).
 - So what makes the controller send operation 10 is Unknown.
 - Ending that lock sent `[7]` to the Jio itself (Observed).
-  - Unknown: whether a full sync still lists a lock whose target AP is offline.
-  - The test agent stayed "Configuring" in the controller after it stopped, so this could not be checked.
+- A full sync does not list a lock whose target AP is offline (Observed: home test, lab controller 6.3.0.112).
+  - The phone was locked to an EAP225, and the Jio got `[6]` and banned it.
+  - With the EAP225 unplugged and shown disconnected, a Force Provision on the Jio sent a full sync with no `clientOperation`. The agent logged "full sync: dropped 1 Lock to AP ban(s)", and the phone joined the Jio 10 s later.
+  - So while the target AP is offline, the client can join the other APs. A real EAP gets the same full sync, so it likely does the same (Inferred). The agent needs no change.
 
 #### Random MACs
 
@@ -694,6 +699,8 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Only clients that are authorized, not WDS, and announce BSS Transition (extended capability bit 19) are asked.
   - Before each read the agent calls `bss_mgmt_enable` with `bss_transition` true on each interface, as usteer does, so the beacons announce BSS Transition. OpenWrt sets `bss_transition` only on SSIDs with Load Balance, and a client may ignore a request from an AP that does not announce it (Inferred). The call drops no clients and does nothing when it is already on. It stays on until hostapd restarts, also after Non-Stick is turned off.
   - With no candidate list the client scans and picks any AP of the SSID, a real EAP too. Observed: lab, a phone at -63 dBm answered a bare request with status 7 ("no suitable candidate") and stayed connected.
+  - Observed (home test, lab controller 6.3.0.112, Jio and an EAP225-Outdoor v3 on one SSID, Load Balance and Band Steering off): a phone next to the EAP225 stayed on the Jio's 5 GHz radio at -60 to -74 dBm. At -72 dBm it never had three weak reads in a row, so no request was sent. With a test level of -60 dBm, one request went out at -63 dBm. The phone stayed, and hostapd logged no BSS Transition response.
+  - Inferred: a request without a candidate list is too weak to move this phone. Listing the same SSID's other BSSIDs from a scan as candidates may help (see Parked work).
   - `disassociation_timer` stays 0, because hostapd disconnects the client itself when a non-zero timer runs out (hostapd `wnm_send_bss_tm_req`). Only Force Disassociation (`forceDisassoc` 1) sets it, to 100 beacon intervals (about 10 s). A client disconnected this way gets only soft requests for the next 5 minutes, so a weak client with nowhere else to go is disconnected at most once every 5 minutes. Inferred: the Force path has not been run on hardware.
   - The level and timings are the agent's choice. The controller sends none.
   - The setting is kept in `.omada-roaming-<mac>.json` and works while the controller is away.
@@ -857,6 +864,7 @@ Known gaps deliberately not being worked on now, and why.
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Lab check of the full-sync retry](#lab-check-of-the-full-sync-retry)
+- [Non-Stick candidate list](#non-stick-candidate-list)
 
 ### Lab check of the full-sync retry
 
@@ -870,16 +878,32 @@ What would unblock it (est. 30 min with the Jio on the lab controller):
 2. Add a plain SSID, then delete or turn off the SSID that does not fit.
 3. Expect "Reconnecting to ask the controller for the full config sync", a full sync, and the plain SSID on the Jio without Force Provision.
 
+### Non-Stick candidate list
+
+Why it is parked:
+
+- Non-Stick sends `bss_transition_request` with no candidate list. In the home test a phone ignored it (see [Site roaming settings](#site-roaming-settings-wireless-features)).
+
+What would unblock it (est. half a day, then a 20 min walk test):
+
+1. Scan for BSSIDs of the same SSID (`iw dev <if> scan`, or the 802.11k neighbour list).
+2. Send them as the request's candidate list, strongest first.
+3. Repeat the walk test from the Jio to the EAP.
+
 ### Guest logout (portal logout domain)
 
 Why it is parked:
 
 - The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied).
-- What a real EAP does when a guest opens it (redirect, record removal, `EVENT_PORTAL_AUTH`) is Unknown.
+- On a real EAP it did not log the guest out (Observed: home test, lab controller 6.3.0.112, EAP225-Outdoor v3 fw 5.x, open SSID with a No Authentication portal and logout domain `portal.tplink.net`).
+  - With Android Private DNS on, the name did not resolve.
+  - With it off, the name resolved to the EAP225, which showed its own page: "This AP is being managed by Omada Controller" and "403 Forbidden".
+  - The guest stayed authorized in the controller's Authorized Clients, and `server.log` had no logout lines.
+- So the agent's "acknowledged, not applied" matches this EAP.
 
 What would unblock it:
 
-- Observe it on a real EAP, then map it to openNDS deauthentication (est. 2 h).
+- A newer EAP (Wi-Fi 6 or later, recent firmware) that does log the guest out. Then map it to openNDS deauthentication (est. 2 h).
 
 ### Client steering (`usteer`) for Load Balance
 
@@ -1063,7 +1087,6 @@ What would unblock it:
 Most of these need a real Omada EAP or switch, a second AP, or an uplink that
 carries VLANs. Run them on a lab controller, never a production one.
 
-- [Portal logout](#portal-logout)
 - [Management VLAN](#management-vlan)
 - [SSID VLAN with a client](#ssid-vlan-with-a-client)
 - [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)
@@ -1075,13 +1098,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Rate Control with CCK off on a real EAP](#rate-control-with-cck-off-on-a-real-eap)
 - [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing)
 - [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
-- [Lock to AP with the target AP offline](#lock-to-ap-with-the-target-ap-offline)
 - [Radio mapping on other boards](#radio-mapping-on-other-boards)
 - [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh)
-
-### Portal logout
-
-- On a real EAP, open the controller's logout domain as an authorised guest: where does it redirect, is the guest record removed, is `EVENT_PORTAL_AUTH` sent? (est. 10 min).
 
 ### Management VLAN
 
@@ -1095,8 +1113,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Non-Stick Roaming with two APs
 
-- Put the agent's AP and a real EAP on one SSID with Non-Stick on. Connect a phone near the agent's AP, then walk to the EAP: does the phone move after the agent's roam suggestion, or only when the signal drops out? (est. 20 min).
-- Repeat with Load Balance off and Band Steering off. The lab test had both on, so a client's reaction without them is not tested.
+- Done once (home test, Load Balance and Band Steering off): the phone ignored a request without a candidate list. See [Site roaming settings](#site-roaming-settings-wireless-features).
+- Next: after the candidate list is built (see Parked work), walk from the Jio to the EAP again: does the phone move after the request? (est. 20 min).
 - The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
 
 ### Fixed-IP reservation
@@ -1105,8 +1123,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### 802.11r roaming
 
-- With two OpenWrt APs, then an OpenWrt AP and a real EAP, on one 802.11r SSID: does a client roam with FT authentication (`logread` shows `FT`) rather than a full handshake, for both WPA2-PSK and WPA2-PSK/WPA3-SAE?
-- A full handshake between the EAP and the agent means the EAP's key holders differ from ours.
+- Done: FT from an EAP225-Outdoor v3 to the Jio on WPA2-PSK (Validated). On WPA2-PSK/WPA3-SAE that EAP offers no SAE, so the phone did a full SAE join (see [802.11r](#80211r)).
+- Left: FT from the Jio to an EAP (needs the EAP's side, for example a capture), and FT-SAE between the Jio and a Wi-Fi 6 EAP. A full handshake between the EAP and the agent means the EAP's key holders differ from ours.
 - Also check plain WPA-PSK and PMF Mandatory.
 - Then, with Load Balance on, walk away from one AP and stand next to the other: does the phone move by itself, or stay on the far AP until the signal drops out?
 - Staying means a steering daemon (`usteer`, see Parked work) is needed (est. 40 min).
@@ -1141,17 +1159,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
 - Capture what the EAP sends to check connectivity (est. 20 min).
-
-### Lock to AP with the target AP offline
-
-- Adopt a second AP (a real EAP or a second OpenWrt agent) next to the Jio.
-- Lock a phone to the second AP, so the Jio gets operation 6.
-- Unplug the second AP and wait until the controller shows it Disconnected.
-- Then force a full sync to the Jio.
-- Does the full sync still carry operation 6 for the phone, and does the ban stay?
-- If not, the agent lifts the ban until the lock is sent again, and the agent needs a fix.
-- It does not know which AP a lock targets, so the fix needs a design first.
-- Today this is Unknown (see Client operations) (est. 20 min).
 
 ### Radio mapping on other boards
 
