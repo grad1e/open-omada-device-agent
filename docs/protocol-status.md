@@ -521,6 +521,7 @@ Status: 🟡
 - An add or update rule with no `listId` means no list on that SSID and band. The agent clears that SSID and band.
   - Observed (lab, 6.3.0.112): changing the bands of an SSID that has no MAC filter sends update rules {`operation` 3, `ssidId`, `band`, `action` 0, `type` 0} with no `listId`, one per band.
   - Before the fix, the agent refused the whole SET ("macFilterAssoc rule has no listId"). The band change was applied only at the next full sync.
+  - Validated (lab AP, OpenWrt 25.12.6, 6.3.0.112): with the fix, removing 2.4 GHz from a WPA-Enterprise SSID and adding it back were both applied at once (`SET_RESPONSE` error 0), and the controller logged no errors.
   - Inferred: the same rule for an SSID that has a filter would also mean "no list". Not seen.
 - Edits arrive as changes (`configVersionInc`).
 - A full sync (`configVersion`) resends everything with operation 1, so the agent keeps the state, saves it to `.omada-wireless-state-<mac>.json` once `uci batch` succeeds (so a restart keeps it), and resets it on a full sync.
