@@ -133,28 +133,24 @@ the `open-omada-agent` boot service and starts it.
 The AP needs internet access for the packages. openNDS stays off until the
 controller configures a portal.
 
-Optional: WPA-Enterprise SSIDs and the site roaming settings need the full
-`wpad` package (EAP and 802.11v) instead of `wpad-basic`. Non-Stick Roaming needs only that. Band Steering
-also needs `usteer` and both a 2.4 GHz and a 5 GHz radio (see
-[protocol status](protocol-status.md#site-roaming-settings-wireless-features)).
-The script installs neither. On the AP (`apk` shown; use `opkg` on opkg
-systems), download the packages first, then swap them. Leave out `usteer`
-if you do not need Band Steering:
+The script also replaces `wpad-basic` with the full `wpad` and adds
+`usteer`, as an EAP always has 802.11v roaming and WPA-Enterprise. Without
+them the controller cannot turn on Non-Stick Roaming, Band Steering or
+WPA-Enterprise SSIDs. Band Steering also needs both a 2.4 GHz and a 5 GHz
+radio (see [protocol status](protocol-status.md#site-roaming-settings-wireless-features)).
 
-```bash
-cd /tmp && apk fetch wpad-mbedtls usteer
-apk del wpad-basic-mbedtls && apk add /tmp/wpad-mbedtls-*.apk /tmp/usteer-*.apk
-/etc/init.d/wpad enable && /etc/init.d/wpad restart && wifi up
-/etc/init.d/open-omada-agent restart
-```
+- Wi-Fi is down for a few seconds during the swap. The swap runs on the AP by
+  itself, so it finishes even if your SSH session goes over that Wi-Fi and
+  drops.
+- Both packages are downloaded first. If the install fails, `wpad-basic` is
+  put back.
+- The agent keeps usteer stopped until the controller turns Band Steering on.
+- To keep `wpad-basic`, pass `--keep-wpad-basic`. Set `OMADA_CAP_ROAMING=false`
+  to leave usteer alone and turn off all site roaming settings.
 
-Removing `wpad-basic` stops hostapd, so Wi-Fi is down until `wifi up`. Run
-it over a wired link. Use `restart`, not `start`: if the old wpad is still
-running, it rejects the RADIUS options and the radio stays down. The agent
-then refuses WPA-Enterprise SSIDs and logs a warning.
-The agent keeps usteer stopped until the controller turns Band Steering on.
-Set `OMADA_CAP_ROAMING=false` to leave usteer alone and turn off all site
-roaming settings.
+To swap by hand later, run `sh /root/open-omada-device-agent/scripts/openwrt/full-wpad.sh`
+on the AP over a wired link (it works with `apk` and `opkg`). Without the full
+`wpad`, the agent refuses WPA-Enterprise SSIDs and logs a warning.
 
 ## 4. Adopt it in the controller
 
@@ -226,7 +222,9 @@ scripts/deploy-openwrt.sh --host root@192.168.10.2
 
 It installs the packages the agent uses (`python3`, `python3-dotenv`,
 `python3-psutil`, `snmpd-ssl` with `apk` or `snmpd` with `opkg`, `lldpd`,
-`opennds`, `dnsmasq-full`, `conntrack`). Pass `--no-packages` to skip that.
+`opennds`, `dnsmasq-full`, `conntrack`) and replaces `wpad-basic` with the
+full `wpad` and `usteer`. Pass `--no-packages` to skip all of that, or
+`--keep-wpad-basic` to skip only the wpad swap.
 It syncs the source tree with `tar` over SSH and keeps the AP's `.env` unless
 you pass `--env FILE`. It writes the `/usr/bin/open-omada-agent` launcher,
 installs and enables the `open-omada-agent` boot service if it is missing,

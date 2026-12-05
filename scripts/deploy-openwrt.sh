@@ -14,6 +14,7 @@ LOG_FILE="${LOG_FILE:-/tmp/open-omada-agent.log}"
 SSH_OPTS="${SSH_OPTS:--o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPath=/tmp/open-omada-ssh-%C -o ControlPersist=60}"
 RESTART=1
 INSTALL_PACKAGES="${INSTALL_PACKAGES:-1}"
+FULL_WPAD="${FULL_WPAD:-1}"
 
 usage() {
     cat <<'EOF'
@@ -34,11 +35,16 @@ Options:
   --no-packages         Do not install OpenWrt packages (python3,
                         python3-dotenv, python3-psutil, snmpd, lldpd,
                         opennds, dnsmasq-full, conntrack) with apk or opkg
+                        and keep wpad-basic
+  --keep-wpad-basic     Do not replace wpad-basic with the full wpad and
+                        usteer. Without them the controller cannot turn on
+                        Non-Stick Roaming, Band Steering or WPA-Enterprise
   -h, --help            Show this help
 
 Environment overrides:
   OPENWRT_HOST, ENV_FILE, REMOTE_DIR, REMOTE_PYTHON, REMOTE_AGENT, AGENT_ARGS, LOG_FILE, SSH_OPTS,
-  INSTALL_PACKAGES (0 skips the package step, like --no-packages)
+  INSTALL_PACKAGES (0 skips the package step, like --no-packages),
+  FULL_WPAD (0 keeps wpad-basic, like --keep-wpad-basic)
 EOF
 }
 
@@ -70,6 +76,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --no-packages)
             INSTALL_PACKAGES=0
+            shift
+            ;;
+        --keep-wpad-basic)
+            FULL_WPAD=0
             shift
             ;;
         -h|--help)
@@ -105,7 +115,7 @@ echo "Deploying Open Omada agent source to $OPENWRT_HOST:$REMOTE_DIR"
 
 # shellcheck disable=SC2086
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$PROJECT_ROOT" -cf - src/open_omada_device_agent agent.py pyproject.toml README.md docs \
-    .env.example scripts/openwrt/open-omada-agent.init \
+    .env.example scripts/openwrt/open-omada-agent.init scripts/openwrt/full-wpad.sh \
     | ssh $SSH_OPTS "$OPENWRT_HOST" "mkdir -p '$REMOTE_DIR' && tar -C '$REMOTE_DIR' -xf -"
 
 if [ "$INSTALL_PACKAGES" -ne 0 ]; then
@@ -225,6 +235,37 @@ echo "Packages ready: python3 python3-dotenv python3-psutil $SNMPD lldpd opennds
 PACKAGES
     then
         echo "Warning: package step failed (no internet on the AP?); deploying anyway" >&2
+    fi
+fi
+
+# An EAP always has 802.11v roaming and WPA-Enterprise; wpad-basic has
+# neither. The swap runs detached on the AP, because Wi-Fi is down for a few
+# seconds and an SSH session over that Wi-Fi would end in the middle.
+if [ "$INSTALL_PACKAGES" -ne 0 ] && [ "$FULL_WPAD" -ne 0 ]; then
+    echo "Replacing wpad-basic with the full wpad and usteer (skip with --keep-wpad-basic)"
+    WPAD_WORK=/tmp/open-omada-wpad
+    WPAD_SCRIPT="$REMOTE_DIR/scripts/openwrt/full-wpad.sh"
+    # shellcheck disable=SC2086
+    if ssh $SSH_OPTS "$OPENWRT_HOST" "rm -rf '$WPAD_WORK' && mkdir -p '$WPAD_WORK' && \
+        if command -v start-stop-daemon >/dev/null 2>&1; then \
+            start-stop-daemon -S -b -x /bin/sh -- -c \"sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1\"; \
+        else sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1; fi"; then
+        wpad_status=""
+        for _ in $(seq 1 60); do
+            # shellcheck disable=SC2086
+            wpad_status=$(ssh $SSH_OPTS -o ConnectTimeout=5 "$OPENWRT_HOST" "cat '$WPAD_WORK/status' 2>/dev/null" 2>/dev/null || true)
+            [ -n "$wpad_status" ] && break
+            sleep 3
+        done
+        # shellcheck disable=SC2086
+        ssh $SSH_OPTS "$OPENWRT_HOST" "grep '^full-wpad:' '$WPAD_WORK/log' 2>/dev/null" 2>/dev/null || true
+        case "$wpad_status" in
+            done|skipped:*) ;;
+            "") echo "Warning: the wpad swap did not finish in 3 minutes; see $WPAD_WORK/log on the AP" >&2 ;;
+            *) echo "Warning: $wpad_status" >&2 ;;
+        esac
+    else
+        echo "Warning: could not start the wpad swap; Non-Stick, Band Steering and WPA-Enterprise stay off" >&2
     fi
 fi
 
