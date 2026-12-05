@@ -21,6 +21,15 @@ cd open-omada-device-agent
 scripts/setup-openwrt.sh
 ```
 
+The wizard also:
+
+- offers to remove an old SSH host key for the AP's address. A reset or a new
+  image gives the AP a new key, and SSH then refuses to connect.
+- offers to copy your SSH key to the AP, so later updates don't ask for the
+  root password.
+- keeps asking while the AP is moving to its new address, instead of giving
+  up after 3 minutes.
+
 The rest of this guide does the same steps by hand.
 
 ## 1. Make OpenWrt an access point on your network
@@ -253,6 +262,11 @@ for all options (`--remote-dir`, `--no-restart`, `--no-packages`).
   controller and adopt it again. `OMADA_DEVICE_MAC` overrides the saved
   `/root/open-omada-device-agent/.omada-device-mac`; delete that file too, so
   the random MAC cannot come back if you remove the setting later.
+- **Use a stock image.** An image with `https-dns-proxy` built in left the AP
+  unable to look up names when the proxy did not answer, so every package
+  download failed (Observed on one unit). The stock 25.12.6 image from the
+  [Firmware Selector](https://firmware-selector.openwrt.org) installed every
+  package on the first try.
 - **Locate LED:** `OMADA_LED_BRIGHTNESS_PATH=/sys/class/leds/red:status/brightness`
   and `OMADA_LED_TRIGGER_PATH=/sys/class/leds/red:status/trigger`.
 - **Model to advertise:** `EAP683 UR` (dual-band Wi-Fi 6, 4x4, 160 MHz), as in
