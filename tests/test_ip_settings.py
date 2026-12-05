@@ -472,6 +472,50 @@ def test_recovery_blocks_a_new_change_until_it_ends(tmp_path):
     assert adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).changed
 
 
+def _vlan_left_by_reboot(tmp_path, *, wireless_copy=True):
+    """A Management VLAN change (network and wireless) left unconfirmed by a reboot."""
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-2")
+    state = tmp_path / "state"
+    (state / "pending.abc").write_text("fingerprint=f00d\nboot=boot-0\nwireless=1\nmoved=1\n")
+    if wireless_copy:
+        (state / "wireless.abc").write_text("config wifi-iface 'old'\n")
+    wireless = tmp_path / "wireless"
+    wireless.write_text("config wifi-iface 'new'\n")
+    adapter._wireless_config = wireless
+    adapter._confirm_timeout = 0
+    return adapter, spawned, scheduled
+
+
+def test_reboot_puts_back_the_management_vlan_wireless_copy(tmp_path):
+    import subprocess
+
+    adapter, spawned, scheduled = _vlan_left_by_reboot(tmp_path)
+    network = tmp_path / "network"
+    network.write_text("config interface 'lan'  # new\n")
+
+    assert adapter.recover_after_reboot() == 1
+    scheduled[0]()
+    (script,) = spawned
+    assert "wireless.abc" in script and "wifi reload" in script
+
+    # Run the watchdog for real: both files go back and every note is removed.
+    subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
+    state = tmp_path / "state"
+    assert network.read_text().endswith("# old\n")
+    assert (tmp_path / "wireless").read_text() == "config wifi-iface 'old'\n"
+    assert list(state.iterdir()) == []
+    assert (tmp_path / "run" / "rolled-back").read_text().strip() == "f00d"
+
+
+def test_reboot_without_the_wireless_copy_keeps_the_config(tmp_path):
+    adapter, spawned, scheduled = _vlan_left_by_reboot(tmp_path, wireless_copy=False)
+
+    assert adapter.recover_after_reboot() == 0
+    assert list((tmp_path / "state").iterdir()) == []
+    assert spawned == [] and scheduled == []
+    assert (tmp_path / "wireless").read_text() == "config wifi-iface 'new'\n"
+
+
 def _dhcp(**fields):
     body = {
         "connType": 1,

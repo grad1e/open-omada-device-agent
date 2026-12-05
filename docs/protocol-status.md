@@ -752,6 +752,7 @@ Status: 🟡
   - The record of a rolled-back change stays in `/tmp`, so a reboot forgets it.
   - Validated (lab AP, OpenWrt 25.12.6): a static address on an unreachable subnet was applied, then the AP was rebooted 60 s later. After the boot the agent guarded the change again and the old address came back 180 s later. A leftover note whose controller was reachable was confirmed and cleaned up.
   - Not tested: a power cut in the moment between the copy and the uci commit (unit tests only).
+  - A Management VLAN change also puts the wireless copy back after a reboot. Inferred: unit tests run the real watchdog script, but this was not tested on the lab AP.
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
