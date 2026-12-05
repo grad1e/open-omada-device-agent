@@ -50,7 +50,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
 | VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable. A phone on an SSID VLAN was tested; an uplink that serves the VLAN was not. An SSID with a VLAN pool of more than one VLAN is refused |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
-| Portal guest logout | ⏳ | The logout page a guest opens themselves. An EAP225 tested did not log the guest out either. Unauthorize from the controller works |
+| Portal guest logout | ⏳ | The logout page a guest opens themselves (RADIUS portals only). Works on a real EAP, not built yet. Unauthorize from the controller works |
 | Band steering, Non-Stick Roaming | 🧪 | Need the full `wpad` package; Band Steering also needs `usteer`. In a test with an EAP, a phone ignored the Non-Stick request |
 | WPA-Enterprise with RADIUS | 🧪 | Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA is opt-in (it crashed hostapd in the lab with the SSID on two radios; one radio worked). RadSec and RADIUS Proxy are refused |
 | RADIUS MAC authentication, dynamic VLAN | ⏳ | Refused for now |

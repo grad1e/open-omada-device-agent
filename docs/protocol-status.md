@@ -895,15 +895,20 @@ What would unblock it (est. half a day, then a 20 min walk test):
 Why it is parked:
 
 - The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied).
-- On a real EAP it did not log the guest out (Observed: home test, lab controller 6.3.0.112, EAP225-Outdoor v3 fw 5.x, open SSID with a No Authentication portal and logout domain `portal.tplink.net`).
-  - With Android Private DNS on, the name did not resolve.
-  - With it off, the name resolved to the EAP225, which showed its own page: "This AP is being managed by Omada Controller" and "403 Forbidden".
-  - The guest stayed authorized in the controller's Authorized Clients, and `server.log` had no logout lines.
-- So the agent's "acknowledged, not applied" matches this EAP.
+- Portal Logout is a checkbox on a RADIUS Server or External RADIUS portal ("Allow clients to log out of the portal by accessing a URL", on by default). Other portal types, No Authentication included, have no logout (Observed: controller 6.3.0.112 portal editor). The URL is `<logout domain>/portal/logout`, by default `portal.tplink.net/portal/logout`.
+- How a real EAP handles it (Observed: home test, lab controller 6.3.0.112, EAP225-Outdoor v3 fw 5.x, open SSID, RADIUS Server portal, phone with Android Private DNS off):
+  1. The guest opened `http://portal.tplink.net/portal/logout`. The EAP redirected it to the controller's `http://<controller>:8088/portal/logout` with query fields `clientMac`, `apMac`, `ssid` and `token`. `server.log` showed them encrypted, so their format is Unknown.
+  2. The controller showed a status page ("Authentication Success", user name, IP address, uptime) with a Log Out button.
+  3. Log Out showed "Logout Successful". The guest's internet stopped, and the phone stayed on the Wi-Fi. The controller sent a RADIUS Accounting-Stop.
+  - What the controller then sent to the EAP is Unknown: `server.log` does not show it. It may be the same Portal Unauthorize the agent already applies (Inferred).
+  - An earlier test opened only the bare domain on a No Authentication portal and got the EAP's own "403 Forbidden" page. That test could not log anyone out.
+- With Android Private DNS on, `portal.tplink.net` did not resolve, so the AP must answer the name itself over plain DNS (Observed).
 
-What would unblock it:
+What would unblock it (est. 3 h, then a 15 min lab test):
 
-- A newer EAP (Wi-Fi 6 or later, recent firmware) that does log the guest out. Then map it to openNDS deauthentication (est. 2 h).
+1. Capture what the controller sends the AP when the guest presses Log Out (agent log with the Jio as the AP, or a capture on a real EAP).
+2. On the guest network, answer the logout domain with the AP's address and redirect `/portal/logout` to the controller's `/portal/logout`, like the `/portal/entry` redirect.
+3. Find out what `token` must hold. Try the redirect without it first.
 
 ### Client steering (`usteer`) for Load Balance
 
