@@ -52,8 +52,10 @@ controller the way a real EAP does: it broadcasts its discovery to
 `255.255.255.255` on UDP 29810. Every controller on the same network (LAN)
 sees the AP and lists it as Pending. The agent adopts with the controller
 whose `PRE_ADOPT_REQUEST` it gets first, and saves that address. After a
-restart it reconnects to the saved controller, without a broadcast. After a
-Forget it broadcasts again.
+restart it reconnects to the saved controller, without a broadcast. If that
+controller stops answering, the agent broadcasts again (still as an adopted
+AP), so a controller whose address changed can find it. After a Forget it
+broadcasts again as a new AP.
 
 A broadcast does not cross a router, so the controller must be on the AP's
 LAN. A controller in another subnet or in the cloud cannot find the AP (see

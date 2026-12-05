@@ -46,7 +46,7 @@ _local_ip_cache: dict[tuple[str, int], tuple[float, str | None]] = {}
 _local_ip_warned: set[str] = set()
 
 
-# Where discovery goes when no controller address is set, as on an EAP.
+# Where discovery goes before the AP knows its controller, as on an EAP.
 BROADCAST_ADDRESS = "255.255.255.255"
 
 
