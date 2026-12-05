@@ -126,7 +126,6 @@ def _send_set_response(
     """Acknowledge a controller SET_REQUEST and return version/sequence."""
     request_header = request.get("header") or {}
     errcode = CONFIG_OK
-    remember_user_account(request.get("body"), services.settings.device_account_file)
     try:
         update = parse_set_request(request)
         log.info("Parsed AP SET_REQUEST domains: %s", _describe_config_update(update))
@@ -139,6 +138,9 @@ def _send_set_response(
         # while applying. Report the SET as failed and keep the session.
         errcode = CONFIG_ERROR
         log.exception("Unexpected error while handling SET_REQUEST")
+    if errcode == CONFIG_OK:
+        # Only a SET the agent accepted changes the saved account.
+        remember_user_account(request.get("body"), services.settings.device_account_file, controller_id)
     try:
         response_body = _set_response_body(
             request, current_config_version=current_config_version, errcode=errcode

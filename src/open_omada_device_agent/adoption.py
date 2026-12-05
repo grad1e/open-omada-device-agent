@@ -21,7 +21,7 @@ from .adapters.inbound.ecsp.protocol import (
     send_tcp_message,
 )
 from .contexts.lifecycle.domain import ManagedState
-from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, load_account, remember_user_account
+from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, account_for, remember_user_account
 from .contexts.lifecycle.application import ManagedSessionServices
 from .adoption_messages import (
     CONFIG_OK,
@@ -137,12 +137,13 @@ def _device_credentials(services: ManagedSessionServices, preconnect_body: Mappi
     A factory-new AP (no managed state) is checked against the factory account
     ``admin``/``admin`` (Observed: Controller 6.2.14.11 and 6.3.0.111). An
     adopted AP uses the site account the controller sent at adoption, and the
-    ``OMADA_DEVICE_*`` settings only when none was saved.
+    ``OMADA_DEVICE_*`` settings only when none was saved for this controller.
     """
-    if services.state_repository.load() is None:
+    state = services.state_repository.load()
+    if state is None:
         log.info("No managed state: verifying with the factory Device Account")
         return FACTORY_USERNAME, upper_md5(FACTORY_PASSWORD)
-    account = load_account(services.settings.device_account_file)
+    account = account_for(services.settings.device_account_file, state.controller_id)
     if account is not None:
         return account.username, account.password_md5
     username = services.settings.device_username or str(preconnect_body.get("username") or "")
@@ -156,6 +157,21 @@ def _device_credentials(services: ManagedSessionServices, preconnect_body: Mappi
             "Set it to the site's Device Account password, or forget the AP in the controller and adopt it again."
         )
     return username, upper_md5(services.settings.device_password)
+
+
+def _handle_system_negotiation(system_body: Any, *, services: ManagedSessionServices, controller_id: str) -> None:
+    """Use what SYSTEM_NEGOTIATION carries: the site time zone and Device Account."""
+    if not isinstance(system_body, dict):
+        log.warning("SYSTEM_NEGOTIATION has no object body: %r", system_body)
+        return
+    log.info(
+        "SYSTEM_NEGOTIATION accepted: configVersion=%r sequenceId=%r keys=%s",
+        system_body.get("configVersion"),
+        system_body.get("sequenceId"),
+        ",".join(sorted(system_body.keys())),
+    )
+    _apply_site_time_zone(system_body, services=services)
+    remember_user_account(system_body, services.settings.device_account_file, controller_id)
 
 
 def run_v2_adoption(
@@ -354,17 +370,7 @@ def run_v2_adoption(
             )
 
         system_body = system_negotiation.get("body")
-        if isinstance(system_body, dict):
-            log.info(
-                "SYSTEM_NEGOTIATION accepted: configVersion=%r sequenceId=%r keys=%s",
-                system_body.get("configVersion"),
-                system_body.get("sequenceId"),
-                ",".join(sorted(system_body.keys())),
-            )
-            _apply_site_time_zone(system_body, services=services)
-            remember_user_account(system_body, services.settings.device_account_file)
-        else:
-            log.warning("SYSTEM_NEGOTIATION has no object body: %r", system_body)
+        _handle_system_negotiation(system_body, services=services, controller_id=controller_id)
 
         seq += 1
         init_sync_result = build_message(

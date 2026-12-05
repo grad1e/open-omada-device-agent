@@ -139,8 +139,10 @@ Status: ✅
 - Which account the agent uses: `admin` / `admin` with no managed state, else the saved site Device Account, else `OMADA_DEVICE_USERNAME` / `OMADA_DEVICE_PASSWORD`.
 - The site account comes from `userAccount` in SYSTEM_NEGOTIATION.
   - Observed (lab, Controller 6.3.0.112, test AP): fields `curUsername`, `curPassword`, `newUsername`, `newPassword`. Both passwords are 32 upper-case hex digits, the MD5 of the password. The class also has `curCipher`, `newCipher`, `newSalt`, `compatiblePassword` and three `sp*` fields (Inferred from the controller's message class). They were not sent.
-  - The agent saves `newUsername` and `newPassword` to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`. It never logs the hash.
-  - `userAccount` in a SET is saved the same way and acknowledged (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
+  - The agent saves `newUsername`, `newPassword` and the controller ID to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`, only with that controller. It never logs the hash.
+  - It refuses to save an account with `newCipher` other than 5 or a non-empty `newSalt` (Inferred: those would not be a plain MD5).
+  - `userAccount` in a SET is saved the same way, only when the SET is applied (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
+  - Unknown: changing `OMADA_CONTROLLER_HOST` makes the saved state unusable, so the agent reports `isFactory=true` and uses `admin` / `admin`. Whether a controller accepts that for an AP it still lists as adopted is not tested.
   - Validated (lab, 6.3.0.112, the agent running on a Mac as a test AP): adopted with `admin` / `admin`, saved the site account, then reconnected after a restart with `OMADA_DEVICE_PASSWORD` set to a wrong value.
   - Not tested: changing the site Device Account while the AP is connected. Not tested on the OpenWrt AP yet.
 
