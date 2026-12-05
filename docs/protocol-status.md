@@ -193,6 +193,11 @@ Status: 🟡
 - Envelope/version ACKs plus parsed AP domains.
 - One-off commands without a version (`rogueApScan`) keep the current version.
 - Unsupported keys return local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged).
+- A failed full sync (`configVersion`) is retried.
+  - Observed (lab, 6.3.0.112): the Jio refused a full sync because of a WPA-Enterprise SSID it could not run. The controller did not resend it. The next incremental SET (`configVersionInc` 1) was answered with the old version plus 1, so the controller treated the AP as in sync. An SSID from the failed sync only arrived after Force Provision.
+  - Now the agent saves version 0 after a failed full sync, so a restart asks for a full sync. After the next incremental SET that applies, it reconnects and asks for a full sync again (Inferred: unit tests only, not yet run in the lab). Reporting version 0 at reconnect brings a full sync (Observed, see [Site roaming settings](#site-roaming-settings-wireless-features)).
+  - It retries at most once every 10 minutes, so a full sync that keeps failing does not turn every change into a reconnect. Each retry shows a short disconnect in the controller.
+  - A one-off command (`rogueApScan`) does not start a retry.
 - Common controller defaults such as `ssh`, `lldp`, `ipGroup`, `ipv6Group`, `lanSetting`, `logSetting`, and the scheduler globals are accepted as passive when they do not require OpenWrt changes.
 
 ### WLAN/radio config
@@ -850,6 +855,19 @@ Known gaps deliberately not being worked on now, and why.
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
+- [Lab check of the full-sync retry](#lab-check-of-the-full-sync-retry)
+
+### Lab check of the full-sync retry
+
+Why it is parked:
+
+- The [SET](#set) retry after a failed full sync is covered by unit tests only. No test runs the whole session.
+
+What would unblock it (est. 30 min with the Jio on the lab controller):
+
+1. Add an SSID the Jio cannot run (WPA-Enterprise with `wpad-basic`, or one more SSID than fits), then Force Provision. The agent logs "A full config sync failed".
+2. Add a plain SSID, then delete or turn off the SSID that does not fit.
+3. Expect "Reconnecting to ask the controller for the full config sync", a full sync, and the plain SSID on the Jio without Force Provision.
 
 ### Guest logout (portal logout domain)
 
