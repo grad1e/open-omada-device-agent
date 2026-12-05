@@ -18,6 +18,7 @@ from .adapters.inbound.ecsp.protocol import (
     message_type_name,
     normalize_mac,
 )
+from .controller_info import fetch_controller_id, tls_context
 from .identity import controller_setting
 from .application.settings import AgentSettings
 from .contexts.device.domain import DeviceProfile
@@ -90,6 +91,21 @@ def _adopt_port(body: dict[str, Any], default: int) -> int:
     if not 1 <= port <= 65535:
         raise ValueError(f"adoptPort {port} is not a TCP port")
     return port
+
+
+def _controller_id_from_api_info(services: Any) -> str:
+    """The controller ID from ``/api/info``, for a PRE_ADOPT without ``header.dest``."""
+    settings = services.settings
+    log.warning(
+        "PRE_ADOPT_REQUEST has no header.dest and OMADA_CONTROLLER_ID is empty; "
+        "asking %s for its controller ID at /api/info",
+        settings.controller_host,
+    )
+    return fetch_controller_id(
+        settings.controller_host,
+        context=tls_context(settings.tls_verify, settings.tls_ca_file),
+        timeout=min(float(settings.tcp_timeout), 5.0),
+    )
 
 
 def log_inbound(
@@ -503,6 +519,8 @@ def _run_cycle(
             if no_adopt:
                 log.warning("--no-adopt set; not opening the TCP adoption channel. Exiting.")
                 return False
+            if not controller_id:
+                controller_id = _controller_id_from_api_info(services)
 
             # Keep UDP discovery alive across a rejected Device Account attempt.
             # A new discovery frame can make the controller retry PRE_ADOPT on

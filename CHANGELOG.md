@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A new AP now adopts on Controller 6.3.14.2 without `OMADA_CONTROLLER_ID`.
+  That controller leaves the controller ID out of its adopt request, so the
+  AP stayed in Adopting. The agent now reads the ID from the controller's
+  `/api/info` page when the request has none.
 - Changing the bands of an SSID that has no MAC filter now works. The
   controller sends MAC filter rules without a list ID for this. The agent
   refused the whole change, so the new bands only came at the next full sync.
