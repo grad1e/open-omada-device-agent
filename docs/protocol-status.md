@@ -122,8 +122,9 @@ Status: ✅
   - The agent adopts with the host that sent the `PRE_ADOPT_REQUEST` (the UDP source address), and asks that host for `/api/info` when `header.dest` is missing.
   - The adopting controller's address goes into the state file. Restarts and managed rediscovery use it, by unicast. The old bootstrap reconnect (for agents with no state file) is skipped, since it has no host.
   - A set `OMADA_CONTROLLER_HOST` works as before: unicast discovery, and the agent adopts with that host whoever sent the PRE_ADOPT.
-  - Tested: unit tests only (`tests/test_broadcast_discovery.py`). Not tested on a controller yet.
-  - Unknown: whether a controller in a Docker container on a Mac gets a LAN broadcast. A controller on the same layer-2 network should (Inferred from how EAPs are found).
+  - Validated (lab, Controller 6.3.0.112 in Docker on a Mac, the agent on the same Mac as a test AP, host empty): the controller logged the device as discovered on the first broadcast and listed it as Pending with the Mac's LAN address. The PRE_ADOPT came from the Mac's LAN address, the AP adopted on the first Adopt click, and the state file held that address. After an agent restart it reconnected to that address without a broadcast or an Adopt click. The controller logged no errors, only the `CONNECTED_ERROR` status blip at restart.
+  - Observed: the home controller (6.3.14.2, a gateway on the same LAN) also listed a broadcasting test AP as Pending. Any controller on the LAN sees the AP, as with an EAP.
+  - Not tested: on OpenWrt, and with two controllers that both send PRE_ADOPT (the agent takes the first; the other is not answered while the first session runs, Inferred from the code).
   - Limit: a broadcast does not cross a router. A controller in another subnet still needs `OMADA_CONTROLLER_HOST` (or DHCP option 138, which the agent does not read).
 
 ### Pre-adopt
