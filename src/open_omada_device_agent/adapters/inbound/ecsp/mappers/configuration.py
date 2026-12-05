@@ -16,7 +16,7 @@ from .....contexts.device.domain import (
 from .....contexts.networking.domain import LanIpSetting, ManagementVlan, validate_vlan_id
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
-    MacFilterAssocRule, MacFilterChange, MacFilterListRule,
+    MAC_FILTER_ANY_LIST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
     CaptivePortalIntent, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
@@ -808,12 +808,15 @@ def _parse_mac_filter(body: Mapping[str, Any]) -> MacFilterChange | None:
         )
     assoc_rules = []
     for item in _mac_filter_rules(body.get("macFilterAssoc"), "macFilterAssoc"):
+        # No ``listId`` means no list is linked to the SSID on that band
+        # (Observed when an SSID without a MAC filter changes bands).
+        list_id = _optional_int(item.get("listId"))
         assoc_rules.append(
             MacFilterAssocRule(
                 operation=_required_int(item, "operation", "macFilterAssoc"),
                 ssid_id=_required_int(item, "ssidId", "macFilterAssoc"),
                 band=_required_int(item, "band", "macFilterAssoc"),
-                list_id=_required_int(item, "listId", "macFilterAssoc"),
+                list_id=MAC_FILTER_ANY_LIST if list_id is None else list_id,
                 action=_optional_int(item.get("action")) or 0,
                 type=_optional_int(item.get("type")) or 0,
             )
