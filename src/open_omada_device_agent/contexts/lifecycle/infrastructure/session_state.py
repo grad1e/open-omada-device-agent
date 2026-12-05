@@ -24,7 +24,6 @@ def load_state(
     path: str | os.PathLike[str],
     *,
     expected_mac: str,
-    expected_controller_host: str,
 ) -> ManagedState | None:
     state_path = _path(path)
     try:
@@ -81,15 +80,6 @@ def load_state(
             expected_mac,
         )
         return None
-    # With no host set (broadcast discovery), the saved one is the controller.
-    if expected_controller_host and state.controller_host != expected_controller_host:
-        log.info(
-            "Ignoring managed-state file %s because controller host changed (%s -> %s)",
-            state_path,
-            state.controller_host,
-            expected_controller_host,
-        )
-        return None
     if not state.controller_id or not (1 <= state.manage_port <= 65535):
         log.warning("Ignoring incomplete managed-state file %s", state_path)
         return None
@@ -108,30 +98,23 @@ def clear_state(path: str | os.PathLike[str]) -> bool:
 class JsonSessionStateRepository:
     """JSON-file implementation of the lifecycle persistence port."""
 
-    def __init__(self, path: str | os.PathLike[str], *, device_mac: str, controller_host: str) -> None:
+    def __init__(self, path: str | os.PathLike[str], *, device_mac: str) -> None:
         self._path = path
         self._device_mac = MacAddress(device_mac).value
-        self._controller_host = controller_host
 
     def load(self) -> ManagedState | None:
         state = load_state(
             self._path,
             expected_mac=self._device_mac,
-            expected_controller_host=self._controller_host,
         )
         if state is None:
             return None
-        if state.mac != self._device_mac or not self._host_matches(state):
+        if state.mac != self._device_mac:
             return None
         return state
 
-    def _host_matches(self, state: ManagedState) -> bool:
-        # No set host (broadcast discovery): the controller that adopted the
-        # AP is the one in the state file.
-        return not self._controller_host or state.controller_host == self._controller_host
-
     def save(self, state: ManagedState) -> ManagedState:
-        if state.mac != self._device_mac or not self._host_matches(state):
+        if state.mac != self._device_mac:
             raise ValueError("managed state identity does not match repository identity")
         state_path = Path(self._path).expanduser()
         state_path.parent.mkdir(parents=True, exist_ok=True)

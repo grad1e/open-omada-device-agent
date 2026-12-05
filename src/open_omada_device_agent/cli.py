@@ -70,6 +70,12 @@ def main() -> None:
         log.error("configuration error: %s", exc)
         raise SystemExit(2) from exc
 
+    if os.getenv("OMADA_CONTROLLER_HOST", "").strip():
+        log.warning(
+            "OMADA_CONTROLLER_HOST is no longer used and is ignored: the agent finds "
+            "the controller by broadcast on the LAN, as an EAP does"
+        )
+
     if args.clear_state:
         if runtime.state_repository.clear():
             log.warning("Cleared local managed reconnect state; forcing discovery/adoption")

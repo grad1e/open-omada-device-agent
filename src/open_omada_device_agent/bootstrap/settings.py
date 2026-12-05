@@ -11,7 +11,6 @@ class AgentSettings(RuntimeAgentSettings):
     def from_environment(cls) -> "AgentSettings":
         """Snapshot legacy environment configuration once at composition time."""
         return cls(
-            controller_host=config.CONTROLLER_HOST,
             discovery_port=config.DISCOVERY_PORT,
             manage_port=config.MANAGE_PORT,
             local_discovery_port=config.LOCAL_DISCOVERY_PORT,

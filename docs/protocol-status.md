@@ -118,14 +118,15 @@ identifiers are known.
 Status: ✅
 
 - Site-scoped UDP discovery implemented.
-- Broadcast discovery: with `OMADA_CONTROLLER_HOST` empty, DISCOVERY goes to `255.255.255.255:29810` with `SO_BROADCAST`. A real EAP finds its controller this way.
+- Broadcast discovery: DISCOVERY goes to `255.255.255.255:29810` with `SO_BROADCAST`, as a real EAP finds its controller. There is no controller address setting. `OMADA_CONTROLLER_HOST` from older versions is ignored with a warning.
   - The agent adopts with the host that sent the `PRE_ADOPT_REQUEST` (the UDP source address), and asks that host for `/api/info` when `header.dest` is missing.
-  - The adopting controller's address goes into the state file. Restarts and managed rediscovery use it, by unicast. The old bootstrap reconnect (for agents with no state file) is skipped, since it has no host.
-  - A set `OMADA_CONTROLLER_HOST` works as before: unicast discovery, and the agent adopts with that host whoever sent the PRE_ADOPT.
-  - Validated (lab, Controller 6.3.0.112 in Docker on a Mac, the agent on the same Mac as a test AP, host empty): the controller logged the device as discovered on the first broadcast and listed it as Pending with the Mac's LAN address. The PRE_ADOPT came from the Mac's LAN address, the AP adopted on the first Adopt click, and the state file held that address. After an agent restart it reconnected to that address without a broadcast or an Adopt click. The controller logged no errors, only the `CONNECTED_ERROR` status blip at restart.
+  - The adopting controller's address goes into the state file. Restarts and managed rediscovery use it, by unicast.
+  - Removed: the bootstrap reconnect for agents adopted before the state file existed. It needed a set host. Such an AP now starts as a factory device and may need a Forget and a new Adopt (Inferred: not tested; no agent this old is known to be in use).
+  - Validated (lab, Controller 6.3.0.112 in Docker on a Mac, the agent on the same Mac as a test AP, no host set): the controller logged the device as discovered on the first broadcast and listed it as Pending with the Mac's LAN address. The PRE_ADOPT came from the Mac's LAN address, the AP adopted on the first Adopt click, and the state file held that address. After an agent restart it reconnected to that address without a broadcast or an Adopt click. The controller logged no errors, only the `CONNECTED_ERROR` status blip at restart.
+  - Validated (same lab, after the setting was removed): with a leftover `OMADA_CONTROLLER_HOST=192.0.2.1` the agent logged the warning, broadcast, adopted on the first click and saved the lab controller's address, not 192.0.2.1.
   - Observed: the home controller (6.3.14.2, a gateway on the same LAN) also listed a broadcasting test AP as Pending. Any controller on the LAN sees the AP, as with an EAP.
   - Not tested: on OpenWrt, and with two controllers that both send PRE_ADOPT (the agent takes the first; the other is not answered while the first session runs, Inferred from the code).
-  - Limit: a broadcast does not cross a router. A controller in another subnet still needs `OMADA_CONTROLLER_HOST` (or DHCP option 138, which the agent does not read).
+  - Limit: a broadcast does not cross a router. A controller in another subnet or the cloud cannot find the AP until the agent reads DHCP option 138 (see [Controller in another subnet](#controller-in-another-subnet)).
 
 ### Pre-adopt
 
@@ -155,7 +156,6 @@ Status: ✅
   - The agent saves `newUsername`, `newPassword` and the controller ID to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`, only with that controller. It never logs the hash.
   - It refuses to save an account with `newCipher` other than 5 or a non-empty `newSalt` (Inferred: those would not be a plain MD5).
   - `userAccount` in a SET is saved the same way, only when the SET is applied (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
-  - Unknown: changing `OMADA_CONTROLLER_HOST` to a host other than the saved one makes the saved state unusable, so the agent reports `isFactory=true` and uses `admin` / `admin`. Whether a controller accepts that for an AP it still lists as adopted is not tested.
   - Validated (lab, 6.3.0.112, the agent running on a Mac as a test AP): adopted with `admin` / `admin`, saved the site account, then reconnected after a restart with `OMADA_DEVICE_PASSWORD` set to a wrong value.
   - Validated (home, Controller 6.3.14.2, JioRouter AX6000 on OpenWrt 25.12): adopted with `admin` / `admin`, saved the site account (mode 600, the controller's ID), then reconnected after an agent restart. So 6.3.14.2 also sends `newPassword` as a plain MD5. The AP's `.env` still held `admin`, which is not the site password.
   - Not tested: changing the site Device Account while the AP is connected.
@@ -873,6 +873,7 @@ Known gaps deliberately not being worked on now, and why.
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Lab check of the full-sync retry](#lab-check-of-the-full-sync-retry)
 - [Non-Stick candidate list](#non-stick-candidate-list)
+- [Controller in another subnet](#controller-in-another-subnet)
 
 ### Lab check of the full-sync retry
 
@@ -897,6 +898,18 @@ What would unblock it (est. half a day, then a 20 min walk test):
 1. Scan for BSSIDs of the same SSID (`iw dev <if> scan`, or the 802.11k neighbour list).
 2. Send them as the request's candidate list, strongest first.
 3. Repeat the walk test from the Jio to the EAP.
+
+### Controller in another subnet
+
+Why it is parked:
+
+- The agent finds the controller only by broadcast, and a broadcast does not cross a router. A real EAP can also learn the controller's address from DHCP option 138, or from the Discovery Utility or a Controller Inform URL set on the EAP. The agent has none of these yet, so a controller behind a router or in the cloud cannot adopt it.
+
+What would unblock it (est. half a day, plus 30 min in the lab with a DHCP server that sends option 138):
+
+1. Read option 138 from the AP's DHCP lease (on OpenWrt, `udhcpc` passes it to its script when asked for with `-O 138`).
+2. When it holds an address, send DISCOVERY there by unicast as well as the broadcast.
+3. Test with the lab controller in another subnet.
 
 ### Guest logout (portal logout domain)
 

@@ -28,7 +28,6 @@ def _bool(name: str, default: bool = False) -> bool:
 
 
 # Controller transport
-CONTROLLER_HOST = os.getenv("OMADA_CONTROLLER_HOST", "").strip()
 DISCOVERY_PORT = _int("OMADA_DISCOVERY_PORT", 29810)
 MANAGE_PORT = _int("OMADA_MANAGE_PORT", 29814)
 LOCAL_DISCOVERY_PORT = _int("OMADA_LOCAL_DISCOVERY_PORT", 0)

@@ -10,7 +10,9 @@ You need:
 - An access point running OpenWrt 23.05 or newer (tested on 25.12) with
   about 30 MB of free flash for Python.
 - A computer with `git`, `bash` and `ssh` on the same network.
-- An Omada controller the access point can reach (UDP 29810 and TCP 29814).
+- An Omada controller on the same network (LAN) as the access point. The AP
+  finds it by broadcast on UDP 29810, as an EAP does, then connects on TCP
+  29814. A controller behind a router or in the cloud cannot find it.
 
 The quickest way is the setup wizard. It asks a few questions and runs the
 steps below for you:
@@ -84,7 +86,6 @@ Create a file named `.env.ap` (it holds a password; Git ignores
 `.env.*` files):
 
 ```dotenv
-OMADA_CONTROLLER_HOST=192.168.10.10
 OMADA_PLATFORM=openwrt
 
 # Device Account. A new access point is adopted with admin / admin.

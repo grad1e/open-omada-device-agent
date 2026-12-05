@@ -6,11 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- `OMADA_CONTROLLER_HOST` is now optional. Leave it empty and the agent
-  broadcasts its discovery on the LAN, as an EAP does, and adopts with the
-  controller that answers. It saves that controller's address and reconnects
-  to it after a restart. A broadcast does not cross a router, so a controller
-  in another subnet still needs the host set.
+- The agent now finds the controller like an EAP: it broadcasts its
+  discovery on the LAN and adopts with the controller that answers. It saves
+  that controller's address and reconnects to it after a restart. Every
+  controller on the LAN lists the AP as Pending.
 - The deploy script (and so the setup wizard) now replaces `wpad-basic` with
   the full `wpad` and adds `usteer`, so the controller can turn on Non-Stick
   Roaming, Band Steering and WPA-Enterprise SSIDs, as on an EAP. Wi-Fi is down
@@ -76,6 +75,12 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- `OMADA_CONTROLLER_HOST` is gone, and the setup wizard no longer asks for the
+  controller's address. The controller must be on the same network (LAN) as
+  the AP. A controller behind a router or in the cloud cannot find the AP yet.
+  An AP that is already adopted keeps working: it reconnects to the
+  controller saved in its state file. A leftover `OMADA_CONTROLLER_HOST` is
+  ignored with a warning.
 - The Management VLAN (the AP's Config → General → Management VLAN) is now
   applied by default, as on an EAP. The AP's LAN address moves to the VLAN,
   and SSIDs without a VLAN stay untagged. If the AP cannot reach the

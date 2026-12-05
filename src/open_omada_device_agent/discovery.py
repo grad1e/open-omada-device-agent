@@ -213,67 +213,12 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
         time.sleep(_retry_delay(services))
 
 
-def _try_bootstrap_managed_reconnect(*, dump_tx: bool, services: ManagedSessionServices) -> bool:
-    """Upgrade path for devices adopted before local reconnect state existed."""
-    if not services.settings.controller_id or not services.settings.controller_host:
-        return False
+def _discovery_host(saved_state: Any) -> str:
+    """Where to send DISCOVERY: the adopting controller, or everyone.
 
-    log.info(
-        "No persisted managed state; trying direct reconnect bootstrap to %s:%d before discovery",
-        services.settings.controller_host,
-        services.settings.manage_port,
-    )
-    for auth_attempt in range(1, 4):
-        try:
-            result = run_v2_adoption(
-                services=services,
-                controller_host=services.settings.controller_host,
-                adopt_port=services.settings.manage_port,
-                controller_id=services.settings.controller_id,
-                dump_json=dump_tx,
-                managed_reconnect=True,
-            )
-            if services.state_repository.load() is not None:
-                return True
-            if result.reached_system_verify:
-                log.warning(
-                    "Bootstrap reconnect synced but no managed state was saved; falling back to discovery"
-                )
-            return False
-        except AuthenticationRejected as exc:
-            log.error(
-                "Bootstrap managed reconnect authentication rejected (%d/3): %s",
-                auth_attempt,
-                exc,
-            )
-            if auth_attempt < 3:
-                log.info(
-                    "Retrying bootstrap authentication in %.1fs without exiting",
-                    _retry_delay(services),
-                )
-                time.sleep(_retry_delay(services))
-            else:
-                log.warning(
-                    "Bootstrap credentials were rejected 3 times; falling back to discovery"
-                )
-        except (EOFError, ConnectionError, OSError, RuntimeError) as exc:
-            log.info(
-                "Bootstrap managed reconnect unavailable (%s); falling back to discovery",
-                exc,
-            )
-            return False
-    return False
-
-
-def _discovery_host(controller_host: str, saved_state: Any) -> str:
-    """Where to send DISCOVERY: the set host, the adopting controller, or everyone.
-
-    A real EAP broadcasts its discovery on the LAN. With no set host the agent
-    does the same; during managed rediscovery it keeps to the controller that
-    adopted it.
+    A real EAP broadcasts its discovery on the LAN. During managed rediscovery
+    the agent keeps to the controller that adopted it.
     """
-    if controller_host:
-        return controller_host
     if saved_state is not None and saved_state.controller_host:
         return saved_state.controller_host
     return BROADCAST_ADDRESS
@@ -305,7 +250,6 @@ def run(
         dump_tx=dump_tx,
         no_adopt=no_adopt,
         force_discovery=(force_discovery and first) or forgotten,
-        forgotten=forgotten,
     ):
         if once:
             return
@@ -327,7 +271,6 @@ def _run_cycle(
     dump_tx: bool = False,
     no_adopt: bool = False,
     force_discovery: bool = False,
-    forgotten: bool = False,
 ) -> bool:
     # Once initial sync has completed, only non-secret routing state is stored.
     # Normal restarts therefore skip discovery/adoption and reconnect directly
@@ -347,22 +290,8 @@ def _run_cycle(
             return True
         managed_recovery = True
 
-    # Older agent versions did not persist state. Try the ordinary managed
-    # reconnect path once before discovery so an already-adopted AP can upgrade
-    # without one final manual Adopt click.
-    if (
-        not managed_recovery
-        and not forgotten
-        and not force_discovery
-        and not no_adopt
-        and not once
-    ):
-        if _try_bootstrap_managed_reconnect(dump_tx=dump_tx, services=services):
-            _run_saved_managed_session(dump_tx=dump_tx, services=services)
-            return True
-
     target = (
-        _discovery_host(services.settings.controller_host, saved_state if managed_recovery else None),
+        _discovery_host(saved_state if managed_recovery else None),
         services.settings.discovery_port,
     )
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -539,8 +468,8 @@ def _run_cycle(
             if no_adopt:
                 log.warning("--no-adopt set; not opening the TCP adoption channel. Exiting.")
                 return False
-            # With broadcast discovery the controller is whoever answered.
-            controller_host = services.settings.controller_host or addr[0]
+            # The controller is whoever answered the broadcast.
+            controller_host = addr[0]
             if not controller_id:
                 controller_id = _controller_id_from_api_info(services, controller_host)
 

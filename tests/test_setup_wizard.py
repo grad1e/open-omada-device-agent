@@ -203,7 +203,6 @@ def test_jio_fresh_install_end_to_end(fake):
         "",               # DNS = gateway
         "",               # run the commands: yes
         "",               # Enter after re-cabling
-        "192.0.2.10",     # controller
         "",               # country: IN
         "",               # save and install: yes
         "",               # wait for Connected: yes
@@ -228,7 +227,7 @@ def test_jio_fresh_install_end_to_end(fake):
     assert len(deploys) == 1
 
     first = env_of(fake / "env-at-deploy-1")
-    assert first["OMADA_CONTROLLER_HOST"] == "192.0.2.10"
+    assert "OMADA_CONTROLLER_HOST" not in first  # found by broadcast
     assert first["OMADA_DEVICE_PASSWORD"] == "admin"
     assert first["OMADA_DEVICE_MODEL"] == "EAP683 UR"
     assert first["OMADA_DEVICE_MAC"] == "02:aa:bb:cc:dd:01"
@@ -250,7 +249,6 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
     result = run_wizard(fake, GENERIC_DETECT, [
         "192.0.2.5",      # AP address
         "",               # keep the address (default 3 when not 192.168.1.1)
-        "192.0.2.10",     # controller
         "",               # country: DE
         "",               # save and install
         "n",              # don't wait for Connected
@@ -273,7 +271,7 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
 def test_declining_the_network_change_runs_nothing(fake):
     result = run_wizard(fake, JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:01\n"), [
         "", "", "192.0.2.2", "", "", "", "n",   # fixed address, then decline
-        "192.0.2.10", "", "", "n",
+        "", "", "n",
     ])
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (fake / "remote-commands").exists()
@@ -400,7 +398,7 @@ def test_pinned_mac_on_dhcp_asks_for_the_new_address(fake):
         "",                   # keep the address (default 3)
         "",                   # run the commands: yes
         "192.0.2.8",          # new address after the new DHCP lease
-        "192.0.2.10", "", "", "n",
+        "", "", "n",
     ])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "The AP's new address" in result.stdout
@@ -409,7 +407,7 @@ def test_pinned_mac_on_dhcp_asks_for_the_new_address(fake):
 
 def test_wizard_warns_when_the_account_was_not_saved(fake):
     result = run_wizard(fake, GENERIC_DETECT, [
-        "192.0.2.5", "", "192.0.2.10", "", "",   # up to the install
+        "192.0.2.5", "", "", "",   # up to the install
         "",                  # wait for Connected
         "",                  # Enter once Connected
     ])
@@ -422,7 +420,7 @@ def test_wizard_warns_when_the_account_was_not_saved(fake):
 
 JIO_WITH_FLASH_MAC = JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:00\n")
 TO_NEW_ADDRESS = ["", "", "192.0.2.2", "", "", "", "", ""]  # 192.168.1.1, fixed .2, run, Enter
-TO_THE_END = ["192.0.2.10", "", "", "n"]                # controller, country, install, adopt later
+TO_THE_END = ["", "", "n"]                # country, install, adopt later
 
 
 def test_flash_mac_message_does_not_show_a_mac(fake):
@@ -451,7 +449,7 @@ def test_declining_the_host_key_removal_stops(fake):
 
 def test_changed_host_key_at_the_first_connect_is_offered_for_removal(fake):
     (fake / "changed-host").write_text("192.0.2.5")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert (fake / "ssh-keygen.log").read_text().strip() == "-R 192.0.2.5"
 
@@ -469,7 +467,7 @@ def test_ssh_key_is_copied_when_the_ap_has_none(fake):
     (fake / ".ssh").mkdir()
     (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAtestkey test@example\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Copied your SSH key to the AP" in result.stdout
     assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAtestkey test@example\n"
@@ -480,7 +478,7 @@ def test_ssh_key_is_copied_when_the_ap_has_none(fake):
 def test_ssh_key_is_not_offered_when_it_already_works(fake):
     (fake / ".ssh").mkdir()
     (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAtestkey test@example\n")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "already accepts your SSH key" in result.stdout
     assert not (fake / "copied-key").exists()
@@ -488,7 +486,7 @@ def test_ssh_key_is_not_offered_when_it_already_works(fake):
 
 def test_no_ssh_key_says_how_to_make_one(fake):
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ssh-keygen -t ed25519" in result.stdout
 
@@ -498,7 +496,7 @@ def test_ssh_key_from_the_agent_when_there_is_no_key_file(fake):
         "ssh-ed25519 AAAAagentkey1 first@manager\nssh-ed25519 AAAAagentkey2 second@manager\n"
     )
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     # Two keys: the wizard asks which one, and Enter takes the first.
     assert "Which SSH key should the AP accept" in result.stdout
@@ -512,7 +510,7 @@ def test_ssh_key_from_the_agent_when_there_is_no_key_file(fake):
 def test_one_key_is_offered_with_a_yes_no_question(fake):
     (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Copy your SSH key, no comment (ssh-ed25519, from your SSH agent), to the AP" in result.stdout
     assert "Which SSH key" not in result.stdout
@@ -525,7 +523,7 @@ def test_picker_copies_the_chosen_key(fake):
     (fake / ".ssh" / "work.pub").write_text("ssh-rsa AAAAworkkey me@work\n")
     (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1 first@manager\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", "3"] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", "3"] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "1) me@laptop (ssh-ed25519, from ~/.ssh/id_ed25519.pub)" in result.stdout
     assert "2) me@work (ssh-rsa, from ~/.ssh/work.pub)" in result.stdout
@@ -535,7 +533,7 @@ def test_picker_copies_the_chosen_key(fake):
 def test_picker_can_copy_no_key(fake):
     (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1 a@x\nssh-ed25519 AAAAagentkey2 b@x\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", "3"] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", "3"] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (fake / "copied-key").exists()
 
@@ -545,7 +543,7 @@ def test_a_certificate_file_is_not_offered(fake):
     (fake / ".ssh" / "id_ecdsa.pub").write_text("ecdsa-sha2-nistp256 AAAAecdsakey me@laptop\n")
     (fake / ".ssh" / "id_ecdsa-cert.pub").write_text("ecdsa-sha2-nistp256-cert-v01@openssh.com AAAAcert me@laptop\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Which SSH key" not in result.stdout
     assert (fake / "copied-key").read_text() == "ecdsa-sha2-nistp256 AAAAecdsakey me@laptop\n"
@@ -556,7 +554,7 @@ def test_a_key_in_a_file_and_the_agent_is_listed_once(fake):
     (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAsamekey me@laptop\n")
     (fake / "agent-keys").write_text("ssh-ed25519 AAAAsamekey me@laptop\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Which SSH key" not in result.stdout
     assert "from ~/.ssh/id_ed25519.pub" in result.stdout
@@ -567,7 +565,7 @@ def test_key_file_comes_before_the_agent(fake):
     (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAfilekey me@laptop\n")
     (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1 first@manager\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAfilekey me@laptop\n"
 
@@ -575,7 +573,7 @@ def test_key_file_comes_before_the_agent(fake):
 def test_agent_output_that_is_not_a_key_is_ignored(fake):
     (fake / "agent-keys").write_text("Could not open a connection to your authentication agent.\n")
     (fake / "no-key-login").write_text("")
-    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ssh-keygen -t ed25519" in result.stdout
     assert not (fake / "copied-key").exists()

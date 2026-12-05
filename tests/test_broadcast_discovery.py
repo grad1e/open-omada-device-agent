@@ -1,7 +1,6 @@
-"""Broadcast discovery: with no OMADA_CONTROLLER_HOST the agent finds the controller like an EAP."""
+"""Broadcast discovery: the agent finds the controller on the LAN, as an EAP does."""
 import json
 import socket
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -53,9 +52,8 @@ class _FakeSocket:
         pass
 
 
-def _services(controller_host="", controller_id="controller", state=None):
+def _services(controller_id="controller", state=None):
     settings = SimpleNamespace(
-        controller_host=controller_host,
         discovery_port=29810,
         local_discovery_port=0,
         controller_id=controller_id,
@@ -102,18 +100,11 @@ def _state(host="192.0.2.60"):
     )
 
 
-def test_empty_host_sends_discovery_to_the_broadcast_address(monkeypatch):
+def test_discovery_goes_to_the_broadcast_address(monkeypatch):
     sock = _run(monkeypatch, _services(), [])
 
     assert sock.sent_to == [("255.255.255.255", 29810)]
     assert (socket.SOL_SOCKET, socket.SO_BROADCAST, 1) in sock.options
-
-
-def test_set_host_still_sends_discovery_to_that_host(monkeypatch):
-    sock = _run(monkeypatch, _services("192.0.2.1"), [])
-
-    assert sock.sent_to == [("192.0.2.1", 29810)]
-    assert sock.options == []
 
 
 def test_pre_adopt_from_a_broadcast_is_adopted_by_its_sender(monkeypatch):
@@ -126,18 +117,6 @@ def test_pre_adopt_from_a_broadcast_is_adopted_by_its_sender(monkeypatch):
     _run(monkeypatch, _services(), [_pre_adopt()], adopt)
 
     assert hosts == ["192.0.2.50"]
-
-
-def test_set_host_wins_over_the_pre_adopt_sender(monkeypatch):
-    hosts = []
-
-    def adopt(**kwargs):
-        hosts.append(kwargs["controller_host"])
-        raise discovery.AuthenticationRejected("stop here")
-
-    _run(monkeypatch, _services("192.0.2.1"), [_pre_adopt()], adopt)
-
-    assert hosts == ["192.0.2.1"]
 
 
 def test_controller_id_is_asked_from_the_sender(monkeypatch):
@@ -156,33 +135,22 @@ def test_controller_id_is_asked_from_the_sender(monkeypatch):
 
 
 def test_managed_rediscovery_keeps_to_the_adopting_controller():
-    assert discovery._discovery_host("", _state("192.0.2.60")) == "192.0.2.60"
-    assert discovery._discovery_host("", None) == "255.255.255.255"
-    assert discovery._discovery_host("192.0.2.1", _state("192.0.2.60")) == "192.0.2.1"
-
-
-def test_bootstrap_reconnect_needs_a_set_host(monkeypatch):
-    monkeypatch.setattr(
-        discovery, "run_v2_adoption", lambda **_k: pytest.fail("no host to reconnect to")
-    )
-
-    assert not discovery._try_bootstrap_managed_reconnect(dump_tx=False, services=_services())
+    assert discovery._discovery_host(_state("192.0.2.60")) == "192.0.2.60"
+    assert discovery._discovery_host(None) == "255.255.255.255"
 
 
 def test_state_file_keeps_the_controller_that_adopted_the_ap(tmp_path):
     path = tmp_path / "state.json"
-    JsonSessionStateRepository(path, device_mac=MAC, controller_host="").save(_state("192.0.2.60"))
+    JsonSessionStateRepository(path, device_mac=MAC).save(_state("192.0.2.60"))
 
-    # No set host: the saved controller is the one to reconnect to.
-    loaded = JsonSessionStateRepository(path, device_mac=MAC, controller_host="").load()
+    loaded = JsonSessionStateRepository(path, device_mac=MAC).load()
     assert loaded is not None and loaded.controller_host == "192.0.2.60"
     assert json.loads(path.read_text())["controller_host"] == "192.0.2.60"
 
-    # A set host that differs still ignores it, as before.
-    assert JsonSessionStateRepository(path, device_mac=MAC, controller_host="192.0.2.1").load() is None
 
+def test_old_controller_host_setting_is_ignored(monkeypatch):
+    monkeypatch.setenv("OMADA_CONTROLLER_HOST", "192.0.2.1")
+    sock = _run(monkeypatch, _services(), [])
 
-def test_empty_controller_host_is_a_valid_setting():
-    settings = replace(AgentSettings.from_environment(), controller_host="")
-
-    settings.validate()
+    assert sock.sent_to == [("255.255.255.255", 29810)]
+    assert "controller_host" not in AgentSettings.__dataclass_fields__

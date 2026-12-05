@@ -76,14 +76,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     state_repository = JsonSessionStateRepository(
         settings.state_file,
         device_mac=settings.mac,
-        controller_host=settings.controller_host,
     )
 
     def controller_host() -> str | None:
-        # The set host, or with broadcast discovery the controller that
-        # adopted the AP (from the state file).
-        if settings.controller_host:
-            return settings.controller_host
+        # The controller that adopted the AP, found by broadcast discovery.
         state = state_repository.load()
         return state.controller_host if state else None
 

@@ -18,7 +18,6 @@ def _repository(path: str | Path | None = None) -> JsonSessionStateRepository:
     return JsonSessionStateRepository(
         path or config.STATE_FILE,
         device_mac=config.MAC,
-        controller_host=config.CONTROLLER_HOST,
     )
 
 
@@ -26,12 +25,12 @@ def load_state(path: str | Path | None = None) -> ManagedState | None:
     return _load_state(
         path or config.STATE_FILE,
         expected_mac=config.MAC,
-        expected_controller_host=config.CONTROLLER_HOST,
     )
 
 
 def save_state(
     *,
+    controller_host: str,
     controller_id: str,
     manage_port: int,
     site_id: str = "",
@@ -43,7 +42,7 @@ def save_state(
     state = ManagedState(
         version=1,
         mac=MacAddress(config.MAC).value,
-        controller_host=config.CONTROLLER_HOST,
+        controller_host=controller_host,
         controller_id=controller_id,
         manage_port=int(manage_port),
         site_id=site_id,
