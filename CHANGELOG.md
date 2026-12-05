@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The deploy script (and so the setup wizard) now replaces `wpad-basic` with
+  the full `wpad` and adds `usteer`, so the controller can turn on Non-Stick
+  Roaming, Band Steering and WPA-Enterprise SSIDs, as on an EAP. Wi-Fi is down
+  for a few seconds during the swap. If the swap fails, `wpad-basic` stays. Pass `--keep-wpad-basic` to skip it.
 - The agent now saves the site Device Account that the controller sends at
   adoption and uses it to reconnect. You no longer have to put the site
   password in `.env` after adopting an AP. A new AP (no saved state) is
