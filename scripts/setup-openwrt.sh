@@ -492,6 +492,11 @@ key_label() {
 
 # One OpenSSH public key line: type, base64 key, optional comment.
 valid_public_key() {
+    # A certificate (type ...-cert-v01@openssh.com) is not a key the AP can
+    # check, so it is never offered.
+    case "${1%% *}" in
+        *-cert-*) return 1 ;;
+    esac
     case "$1" in
         ssh-ed25519\ ?*|ssh-rsa\ ?*|ecdsa-sha2-*\ ?*|sk-ssh-ed25519@openssh.com\ ?*|sk-ecdsa-sha2-*\ ?*) ;;
         *) return 1 ;;

@@ -540,6 +540,17 @@ def test_picker_can_copy_no_key(fake):
     assert not (fake / "copied-key").exists()
 
 
+def test_a_certificate_file_is_not_offered(fake):
+    (fake / ".ssh").mkdir()
+    (fake / ".ssh" / "id_ecdsa.pub").write_text("ecdsa-sha2-nistp256 AAAAecdsakey me@laptop\n")
+    (fake / ".ssh" / "id_ecdsa-cert.pub").write_text("ecdsa-sha2-nistp256-cert-v01@openssh.com AAAAcert me@laptop\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Which SSH key" not in result.stdout
+    assert (fake / "copied-key").read_text() == "ecdsa-sha2-nistp256 AAAAecdsakey me@laptop\n"
+
+
 def test_a_key_in_a_file_and_the_agent_is_listed_once(fake):
     (fake / ".ssh").mkdir()
     (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAsamekey me@laptop\n")
@@ -578,6 +589,9 @@ def test_agent_output_that_is_not_a_key_is_ignored(fake):
         ("ecdsa-sha2-nistp256 AAAAkey", True),
         ("sk-ssh-ed25519@openssh.com AAAAkey", True),
         ("ssh-ed25519", False),
+        ("ecdsa-sha2-nistp256-cert-v01@openssh.com AAAAcert", False),
+        ("sk-ecdsa-sha2-nistp256-cert-v01@openssh.com AAAAcert", False),
+        ("ssh-ed25519-cert-v01@openssh.com AAAAcert", False),
         ("The agent has no identities.", False),
         ("", False),
     ],
