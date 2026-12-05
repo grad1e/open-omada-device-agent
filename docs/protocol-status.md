@@ -895,7 +895,7 @@ What would unblock it (est. half a day, then a 20 min walk test):
 Why it is parked:
 
 - The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied).
-- Portal Logout is a checkbox on a RADIUS Server or External RADIUS portal ("Allow clients to log out of the portal by accessing a URL", on by default). Other portal types, No Authentication included, have no logout (Observed: controller 6.3.0.112 portal editor). The URL is `<logout domain>/portal/logout`, by default `portal.tplink.net/portal/logout`.
+- Portal Logout is a checkbox on a RADIUS Server or External RADIUS portal ("Allow clients to log out of the portal by accessing a URL", on by default). A No Authentication portal has no logout box (Observed: controller 6.3.0.112 portal editor). The controller's web code shows the box only on the two RADIUS types, so other types have none either (Inferred). The URL is `<logout domain>/portal/logout`, by default `portal.tplink.net/portal/logout`.
 - How a real EAP handles it (Observed: home test, lab controller 6.3.0.112, EAP225-Outdoor v3 fw 5.x, open SSID, RADIUS Server portal, phone with Android Private DNS off):
   1. The guest opened `http://portal.tplink.net/portal/logout`. The EAP redirected it to the controller's `http://<controller>:8088/portal/logout` with query fields `clientMac`, `apMac`, `ssid` and `token`. `server.log` showed them encrypted, so their format is Unknown.
   2. The controller showed a status page ("Authentication Success", user name, IP address, uptime) with a Log Out button.
