@@ -187,7 +187,9 @@ def run_v2_adoption(
 ) -> AdoptionResult:
     if not controller_id:
         raise RuntimeError(
-            "PRE_ADOPT_REQUEST did not provide header.dest and OMADA_CONTROLLER_ID is empty"
+            "No controller ID: PRE_ADOPT_REQUEST had no header.dest, OMADA_CONTROLLER_ID is empty "
+            "and the controller's /api/info gave none. Set OMADA_CONTROLLER_ID to result.omadacId "
+            "from https://<controller>/api/info."
         )
 
     log.info(

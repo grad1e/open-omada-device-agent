@@ -124,6 +124,10 @@ Status: ✅
 Status: ✅
 
 - `adoptPort` honored.
+- The controller ID comes from `header.dest`. The PRE_ADOPT_REQUEST body has only `mac`, `ip` and `adoptPort` (Inferred from the controller's message class).
+- Controller 6.3.14.2 left `header.dest` out (Observed: JioRouter AX6000, a fresh adopt after Forget). With no `header.dest` and no `OMADA_CONTROLLER_ID`, the agent reads `result.omadacId` from `https://<controller>/api/info`, trying port 443 and then 8043. That page answers without a sign-in. It follows `OMADA_TLS_VERIFY` and `OMADA_TLS_CA_FILE`.
+  - Validated: `omadacId` from `/api/info` equals the `header.dest` that Controller 6.3.0.112 sends (lab, port 8043). 6.3.14.2 answers on port 443 (home controller).
+  - If no port gives an ID, adoption stops with an error that says to set `OMADA_CONTROLLER_ID`.
 
 ### Pre-connect
 
@@ -843,20 +847,6 @@ Known gaps deliberately not being worked on now, and why.
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
-- [Adopt request without a controller ID](#adopt-request-without-a-controller-id)
-
-### Adopt request without a controller ID
-
-Why it is parked:
-
-- Controller 6.3.14.2 sent PRE_ADOPT_REQUEST with no `header.dest` (Observed: JioRouter AX6000, a fresh adopt after Forget).
-- The agent needs the controller ID to open the adoption session. With `OMADA_CONTROLLER_ID` empty it refuses the request, and the controller shows the AP as Adopting until it gives up.
-- Workaround: set `OMADA_CONTROLLER_ID` to `omadacId` from `https://<controller>/api/info`, which answers without a sign-in.
-- Controller 6.3.0.112 in the lab sends `header.dest` (Observed: the test AP learned the ID from it), so lab tests do not show this.
-
-What would unblock it:
-
-- Nothing outside the repo. Read `omadacId` from `/api/info` when the request has no `header.dest`, or check whether the session works without the ID (est. 45 min with tests).
 
 ### Guest logout (portal logout domain)
 

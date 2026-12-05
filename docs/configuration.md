@@ -27,7 +27,7 @@ cp .env.example .env
 
 | Variable | Description |
 | --- | --- |
-| `OMADA_CONTROLLER_ID` | Logical controller identifier used by the ECSP management session |
+| `OMADA_CONTROLLER_ID` | Empty. The controller ID used in every adoption message. Leave it empty: the agent takes it from the controller's adopt request, or from `https://<controller>/api/info` (ports 443, then 8043) when the request has none, as on Controller 6.3.14.2. Set it to `result.omadacId` from that page only if the lookup fails (for example, the web UI is on another port) |
 | `OMADA_SITE_ID` | Site-scoped discovery target and preferred External Portal `site` parameter |
 | `OMADA_DEST_OMADAC_ID` | Low-level discovery destination override when no Site ID is used |
 
