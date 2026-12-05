@@ -144,7 +144,8 @@ Status: ✅
   - `userAccount` in a SET is saved the same way, only when the SET is applied (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
   - Unknown: changing `OMADA_CONTROLLER_HOST` makes the saved state unusable, so the agent reports `isFactory=true` and uses `admin` / `admin`. Whether a controller accepts that for an AP it still lists as adopted is not tested.
   - Validated (lab, 6.3.0.112, the agent running on a Mac as a test AP): adopted with `admin` / `admin`, saved the site account, then reconnected after a restart with `OMADA_DEVICE_PASSWORD` set to a wrong value.
-  - Not tested: changing the site Device Account while the AP is connected. Not tested on the OpenWrt AP yet.
+  - Validated (home, Controller 6.3.14.2, JioRouter AX6000 on OpenWrt 25.12): adopted with `admin` / `admin`, saved the site account (mode 600, the controller's ID), then reconnected after an agent restart. So 6.3.14.2 also sends `newPassword` as a plain MD5. The AP's `.env` still held `admin`, which is not the site password.
+  - Not tested: changing the site Device Account while the AP is connected.
 
 ### System verification
 
