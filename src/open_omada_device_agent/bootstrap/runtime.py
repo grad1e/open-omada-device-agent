@@ -1,6 +1,6 @@
 """The sole default wiring point for application ports and concrete adapters."""
 from dataclasses import dataclass
-from functools import lru_cache, partial
+from functools import lru_cache
 import logging
 import threading
 
@@ -73,9 +73,19 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     capabilities = detect_platform_capabilities(env=dict(settings.capability_environment))
     if mac_is_random(settings.openwrt_lan_bridge):
         log.warning("%s", random_mac_message(settings.openwrt_lan_bridge, settings.mac))
+    state_repository = JsonSessionStateRepository(
+        settings.state_file,
+        device_mac=settings.mac,
+        controller_host=settings.controller_host,
+    )
+
     def controller_host() -> str | None:
-        # Saved state is only used for this same host, so the setting is enough.
-        return settings.controller_host or None
+        # The set host, or with broadcast discovery the controller that
+        # adopted the AP (from the state file).
+        if settings.controller_host:
+            return settings.controller_host
+        state = state_repository.load()
+        return state.controller_host if state else None
 
     startup_bootstrap = OpenWrtStartupBootstrap(
         controller_host=controller_host,
@@ -114,12 +124,6 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     rogue_ap_scanner = OpenWrtRogueApScanner()
     client_snooper = BridgeClientSnooper(settings.client_snoop_interfaces)
     notifications = OutboundNotifications()
-    state_repository = JsonSessionStateRepository(
-        settings.state_file,
-        device_mac=settings.mac,
-        controller_host=settings.controller_host,
-    )
-
     def controller_endpoint() -> tuple[str, int] | None:
         state = state_repository.load()
         return (state.controller_host, state.manage_port) if state else None
@@ -164,10 +168,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     settings = resolve_model(settings, capabilities)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
-        ip_address=partial(
-            get_device_ip,
+        ip_address=lambda: get_device_ip(
             settings.device_ip,
-            settings.controller_host,
+            controller_host() or "",
             settings.public_ip_lookup_url,
             settings.public_ip_lookup_timeout,
         ),

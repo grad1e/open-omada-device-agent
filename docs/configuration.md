@@ -13,7 +13,7 @@ cp .env.example .env
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `OMADA_CONTROLLER_HOST` | required | Controller hostname or IP |
+| `OMADA_CONTROLLER_HOST` | empty | Controller hostname or IP. Leave it empty to find the controller by broadcast, as an EAP does (see below) |
 | `OMADA_DISCOVERY_PORT` | `29810` | UDP discovery port |
 | `OMADA_MANAGE_PORT` | `29814` | Default ECSP V2 management port |
 | `OMADA_LOCAL_DISCOVERY_PORT` | `0` | Local UDP source port; `0` lets the OS choose |
@@ -48,8 +48,18 @@ characters and Site IDs 24 characters.
 | `OMADA_CUSTOMIZE_REGION` | `841` |
 | `OMADA_DEVICE_IP` | `local` |
 
+With `OMADA_CONTROLLER_HOST` empty, the agent broadcasts its discovery to
+`255.255.255.255` on UDP 29810, as a real EAP does. A controller on the same
+layer-2 network sees the AP and lists it as pending. The agent adopts with the
+controller whose `PRE_ADOPT_REQUEST` it gets, and saves that address. After a
+restart it reconnects to the saved controller, not by broadcast. A broadcast
+does not cross a router: for a controller in another subnet or in the cloud,
+set `OMADA_CONTROLLER_HOST`. Any controller on the LAN can adopt the AP, as
+with an EAP. Set the host to allow only one.
+
 `OMADA_DEVICE_IP=local` (the default) advertises the address this host uses to
-reach `OMADA_CONTROLLER_HOST`, found by a UDP route lookup that sends no
+reach `OMADA_CONTROLLER_HOST` (with the host empty: the address a broadcast
+leaves from, until the AP is adopted), found by a UDP route lookup that sends no
 packet. It is re-evaluated for every inform, so a DHCP change is picked up.
 If there is no route, `0.0.0.0` is advertised.
 

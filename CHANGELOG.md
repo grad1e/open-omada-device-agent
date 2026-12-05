@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `OMADA_CONTROLLER_HOST` is now optional. Leave it empty and the agent
+  broadcasts its discovery on the LAN, as an EAP does, and adopts with the
+  controller that answers. It saves that controller's address and reconnects
+  to it after a restart. A broadcast does not cross a router, so a controller
+  in another subnet still needs the host set.
 - The deploy script (and so the setup wizard) now replaces `wpad-basic` with
   the full `wpad` and adds `usteer`, so the controller can turn on Non-Stick
   Roaming, Band Steering and WPA-Enterprise SSIDs, as on an EAP. Wi-Fi is down

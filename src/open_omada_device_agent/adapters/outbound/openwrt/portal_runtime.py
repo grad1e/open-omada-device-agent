@@ -95,6 +95,7 @@ class OpenWrtPortalRuntime:
                 opennds_portal_policy_from_omada_config(
                     free_policy=update.portal_free_policy,
                     portal_configs=update.portal_configs,
+                    controller_host=self._controller_host(),
                 )
             )
             if not result.applied:

@@ -33,7 +33,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Area | Status | Details |
 | --- | --- | --- |
 | Setup | ✅ | Setup wizard (`scripts/setup-openwrt.sh`) or step-by-step guide |
-| Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection. Keeps the site Device Account the controller sends, so no password goes in `.env` |
+| Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection. Keeps the site Device Account the controller sends, so no password goes in `.env`. With no controller address set, it finds a controller on the same LAN by broadcast, as an EAP does (unit tests only so far) |
 | Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
 | SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected). Adding, editing or deleting one SSID changes only that one |
 | OWE (Enhanced Open) | 🧪 | An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one |

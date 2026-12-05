@@ -118,6 +118,13 @@ identifiers are known.
 Status: ✅
 
 - Site-scoped UDP discovery implemented.
+- Broadcast discovery: with `OMADA_CONTROLLER_HOST` empty, DISCOVERY goes to `255.255.255.255:29810` with `SO_BROADCAST`. A real EAP finds its controller this way.
+  - The agent adopts with the host that sent the `PRE_ADOPT_REQUEST` (the UDP source address), and asks that host for `/api/info` when `header.dest` is missing.
+  - The adopting controller's address goes into the state file. Restarts and managed rediscovery use it, by unicast. The old bootstrap reconnect (for agents with no state file) is skipped, since it has no host.
+  - A set `OMADA_CONTROLLER_HOST` works as before: unicast discovery, and the agent adopts with that host whoever sent the PRE_ADOPT.
+  - Tested: unit tests only (`tests/test_broadcast_discovery.py`). Not tested on a controller yet.
+  - Unknown: whether a controller in a Docker container on a Mac gets a LAN broadcast. A controller on the same layer-2 network should (Inferred from how EAPs are found).
+  - Limit: a broadcast does not cross a router. A controller in another subnet still needs `OMADA_CONTROLLER_HOST` (or DHCP option 138, which the agent does not read).
 
 ### Pre-adopt
 
@@ -147,7 +154,7 @@ Status: ✅
   - The agent saves `newUsername`, `newPassword` and the controller ID to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`, only with that controller. It never logs the hash.
   - It refuses to save an account with `newCipher` other than 5 or a non-empty `newSalt` (Inferred: those would not be a plain MD5).
   - `userAccount` in a SET is saved the same way, only when the SET is applied (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
-  - Unknown: changing `OMADA_CONTROLLER_HOST` makes the saved state unusable, so the agent reports `isFactory=true` and uses `admin` / `admin`. Whether a controller accepts that for an AP it still lists as adopted is not tested.
+  - Unknown: changing `OMADA_CONTROLLER_HOST` to a host other than the saved one makes the saved state unusable, so the agent reports `isFactory=true` and uses `admin` / `admin`. Whether a controller accepts that for an AP it still lists as adopted is not tested.
   - Validated (lab, 6.3.0.112, the agent running on a Mac as a test AP): adopted with `admin` / `admin`, saved the site account, then reconnected after a restart with `OMADA_DEVICE_PASSWORD` set to a wrong value.
   - Validated (home, Controller 6.3.14.2, JioRouter AX6000 on OpenWrt 25.12): adopted with `admin` / `admin`, saved the site account (mode 600, the controller's ID), then reconnected after an agent restart. So 6.3.14.2 also sends `newPassword` as a plain MD5. The AP's `.env` still held `admin`, which is not the site password.
   - Not tested: changing the site Device Account while the AP is connected.
