@@ -523,7 +523,7 @@ Status: 🟡
 - A change rewrites every agent SSID, including ones not in that SET.
 - Refused: OUI profiles (`type` other than 0, Inferred; hostapd matches exact MACs only), other bands (Unknown), unknown codes and malformed MACs.
   - Validated: lab, deny and allow lists reach hostapd (`deny_mac_file` / `accept_mac_file`, `macaddr_acl` 0/1), a group edit alone updates both SSIDs, filter off and group delete clear them.
-  - Not yet tested: a real client being blocked or let in (no client was connected).
+  - Validated (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): with the phone on a Deny List, hostapd dropped it 2 s after Apply and refused it when it tried to join again. With an Allow List holding only the phone, the phone joined and a second device was refused. Turning the filter off cleared it on both bands.
 
 ### Per-AP SSID switch
 
@@ -1020,7 +1020,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [SSID VLAN with a client](#ssid-vlan-with-a-client)
 - [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)
 - [Fixed-IP reservation](#fixed-ip-reservation)
-- [MAC filter on a real client](#mac-filter-on-a-real-client)
 - [802.11r roaming](#80211r-roaming)
 - [LLDP neighbours](#lldp-neighbours)
 - [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down)
@@ -1056,11 +1055,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 ### Fixed-IP reservation
 
 - Reserve a fixed IP for the AP in the controller and confirm the AP gets it over DHCP (est. 10 min).
-
-### MAC filter on a real client
-
-- Put a phone's MAC in a group on a Deny List: is the phone dropped and refused?
-- Then switch to an Allow List with only that phone: does it connect while other devices are refused? (est. 10 min).
 
 ### 802.11r roaming
 
