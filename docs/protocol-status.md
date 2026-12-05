@@ -198,6 +198,7 @@ Status: 🟡
   - Now the agent saves version 0 after a failed full sync, so a restart asks for a full sync. After the next incremental SET that applies, it reconnects and asks for a full sync again (Inferred: unit tests only, not yet run in the lab). Reporting version 0 at reconnect brings a full sync (Observed, see [Site roaming settings](#site-roaming-settings-wireless-features)).
   - It retries at most once every 10 minutes, so a full sync that keeps failing does not turn every change into a reconnect. Each retry shows a short disconnect in the controller.
   - A one-off command (`rogueApScan`) does not start a retry.
+  - This also works when the full sync at adoption fails. The agent has no version yet, so it answers the next incremental SET from version 0 instead of failing it.
 - Common controller defaults such as `ssh`, `lldp`, `ipGroup`, `ipv6Group`, `lanSetting`, `logSetting`, and the scheduler globals are accepted as passive when they do not require OpenWrt changes.
 
 ### WLAN/radio config

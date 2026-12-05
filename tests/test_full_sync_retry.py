@@ -69,3 +69,24 @@ def test_saved_version_zero_asks_for_full_sync_on_reconnect():
     assert negotiation_version(
         managed_reconnect=True, known_config_version=0, known_components=(), components=()
     ) == 0
+
+
+def test_session_version_follows_an_applied_set():
+    from open_omada_device_agent.adoption import session_version_after_set
+
+    assert session_version_after_set(current=4, applied_version=5, errcode=CONFIG_OK, body=INC) == 5
+
+
+def test_failed_set_keeps_the_session_version():
+    from open_omada_device_agent.adoption import session_version_after_set
+
+    assert session_version_after_set(current=4, applied_version=4, errcode=CONFIG_ERROR, body=FULL) == 4
+    assert session_version_after_set(current=None, applied_version=0, errcode=CONFIG_ERROR, body=INC) is None
+
+
+def test_failed_first_full_sync_starts_the_session_at_zero():
+    # With no version, every incremental SET would be answered as failed and
+    # the retry after a change that applies would never start.
+    from open_omada_device_agent.adoption import session_version_after_set
+
+    assert session_version_after_set(current=None, applied_version=1, errcode=CONFIG_ERROR, body=FULL) == 0
