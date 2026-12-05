@@ -98,6 +98,9 @@ def fake(tmp_path):
     _exe(bin_dir / "ssh", FAKE_SSH)
     _exe(bin_dir / "nc", "#!/bin/sh\nexit 0\n")
     _exe(bin_dir / "sleep", "#!/bin/sh\nexit 0\n")
+    # Your SSH agent: its keys come from $FAKE_DIR/agent-keys, if there is one.
+    _exe(bin_dir / "ssh-add", '#!/bin/sh\n[ -s "$FAKE_DIR/agent-keys" ] && exec cat "$FAKE_DIR/agent-keys"\n'
+                              'echo "The agent has no identities."\nexit 1\n')
     _exe(bin_dir / "ssh-keygen", '#!/bin/sh\necho "$*" >> "$FAKE_DIR/ssh-keygen.log"\nrm -f "$FAKE_DIR/changed-host"\n')
     _exe(tmp_path / "deploy.sh", FAKE_DEPLOY)
     return tmp_path
@@ -488,3 +491,50 @@ def test_no_ssh_key_says_how_to_make_one(fake):
     result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ssh-keygen -t ed25519" in result.stdout
+
+
+def test_ssh_key_from_the_agent_when_there_is_no_key_file(fake):
+    (fake / "agent-keys").write_text(
+        "ssh-ed25519 AAAAagentkey1 first@manager\nssh-ed25519 AAAAagentkey2 second@manager\n"
+    )
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "first@manager, from your SSH agent" in result.stdout
+    assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAagentkey1 first@manager\n"
+    assert "AAAAagentkey" not in (fake / "ssh.log").read_text()
+
+
+def test_key_file_comes_before_the_agent(fake):
+    (fake / ".ssh").mkdir()
+    (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAfilekey me@laptop\n")
+    (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1 first@manager\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAfilekey me@laptop\n"
+
+
+def test_agent_output_that_is_not_a_key_is_ignored(fake):
+    (fake / "agent-keys").write_text("Could not open a connection to your authentication agent.\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5"] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ssh-keygen -t ed25519" in result.stdout
+    assert not (fake / "copied-key").exists()
+
+
+@pytest.mark.parametrize(
+    ("line", "valid"),
+    [
+        ("ssh-ed25519 AAAAkey user@host", True),
+        ("ssh-ed25519 AAAAkey", True),
+        ("ecdsa-sha2-nistp256 AAAAkey", True),
+        ("sk-ssh-ed25519@openssh.com AAAAkey", True),
+        ("ssh-ed25519", False),
+        ("The agent has no identities.", False),
+        ("", False),
+    ],
+)
+def test_valid_public_key(line, valid):
+    assert bash_fn(f"valid_public_key '{line}' && echo yes || echo no") == ("yes" if valid else "no")

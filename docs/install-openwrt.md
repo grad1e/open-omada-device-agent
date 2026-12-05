@@ -26,7 +26,9 @@ The wizard also:
 - offers to remove an old SSH host key for the AP's address. A reset or a new
   image gives the AP a new key, and SSH then refuses to connect.
 - offers to copy your SSH key to the AP, so later updates don't ask for the
-  root password.
+  root password. It uses a key file in `~/.ssh` (`id_ed25519.pub`,
+  `id_ecdsa.pub` or `id_rsa.pub`), or else the first key your SSH agent holds,
+  for example a password manager's agent.
 - keeps asking while the AP is moving to its new address, instead of giving
   up after 3 minutes.
 

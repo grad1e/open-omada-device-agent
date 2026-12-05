@@ -444,13 +444,45 @@ root_password() {
     ssh_key
 }
 
-# Your public SSH key, or nothing.
+# Finds your public SSH key: a key file in ~/.ssh first, then the first key
+# your SSH agent holds (for example a password manager's agent, which keeps
+# no file). Sets KEY_TEXT (one key line) and KEY_FROM (where it came from).
 public_key() {
-    local f
+    local f line
+    KEY_TEXT=""
+    KEY_FROM=""
     for f in "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ecdsa.pub" "$HOME/.ssh/id_rsa.pub"; do
-        [ -f "$f" ] && { printf '%s' "$f"; return 0; }
+        if [ -f "$f" ]; then
+            line="$(sed -n '1p' "$f")"
+            if valid_public_key "$line"; then
+                KEY_TEXT="$line"
+                KEY_FROM="$f"
+                return 0
+            fi
+        fi
     done
+    if command -v ssh-add >/dev/null 2>&1; then
+        line="$(ssh-add -L 2>/dev/null | sed -n '1p')" || true
+        if valid_public_key "$line"; then
+            KEY_TEXT="$line"
+            KEY_FROM="your SSH agent"
+            return 0
+        fi
+    fi
     return 1
+}
+
+# One OpenSSH public key line: type, base64 key, optional comment.
+valid_public_key() {
+    case "$1" in
+        ssh-ed25519\ ?*|ssh-rsa\ ?*|ecdsa-sha2-*\ ?*|sk-ssh-ed25519@openssh.com\ ?*|sk-ecdsa-sha2-*\ ?*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        *"
+"*) return 1 ;;
+    esac
+    return 0
 }
 
 # Offers to copy your SSH key to the AP, so later updates don't ask for the
@@ -462,15 +494,16 @@ ssh_key() {
         ok "The AP already accepts your SSH key."
         return
     fi
-    local key
-    if ! key="$(public_key)"; then
+    if ! public_key; then
         note "You have no SSH key, so later updates ask for the AP's root password."
         note "To make one: ssh-keygen -t ed25519. Then run the wizard again."
         return
     fi
-    confirm "Copy your SSH key ($key) to the AP, so later updates don't ask for the root password?" Y || return 0
+    local comment="${KEY_TEXT#* * }"
+    [ "$comment" = "$KEY_TEXT" ] && comment=""
+    confirm "Copy your SSH key (${comment:+$comment, }from $KEY_FROM) to the AP, so later updates don't ask for the root password?" Y || return 0
     # The key goes over stdin, so nothing from it lands in the command line.
-    if ap 'f=/etc/dropbear/authorized_keys; k=$(cat); [ -n "$k" ] || exit 1; touch "$f" && chmod 600 "$f" && { grep -qxF "$k" "$f" || printf "%s\n" "$k" >> "$f"; }' <"$key"; then
+    if printf '%s\n' "$KEY_TEXT" | ap 'f=/etc/dropbear/authorized_keys; k=$(cat); [ -n "$k" ] || exit 1; touch "$f" && chmod 600 "$f" && { grep -qxF "$k" "$f" || printf "%s\n" "$k" >> "$f"; }'; then
         ok "Copied your SSH key to the AP."
     else
         warn "Could not copy the key. Later updates ask for the root password."
