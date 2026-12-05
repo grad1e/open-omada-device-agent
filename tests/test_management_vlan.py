@@ -152,6 +152,8 @@ def _adapter(tmp_path: Path, runner, scheduled, spawned, reachable=True):
         network_config=tmp_path / "network",
         wireless_config=tmp_path / "wireless",
         state_dir=tmp_path / "state",
+        runtime_dir=tmp_path / "run",
+        boot_id=lambda: "boot-1",
         confirm_timeout=60,
         on_address_changed=lambda: resets.append(clock[0]),
     )

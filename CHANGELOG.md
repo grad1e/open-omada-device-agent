@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The IP Settings and Management VLAN rollback now survives a reboot. Before,
+  an AP that rebooted inside the 3-minute window kept a bad address and
+  stayed cut off. The copy of the old config is now kept on flash, and at
+  start the agent gives the change a new 3-minute window, then rolls it back
+  if the controller is still unreachable.
+
 - The agent's debug text for a SET no longer includes Wi-Fi keys or RADIUS
   secrets.
 
