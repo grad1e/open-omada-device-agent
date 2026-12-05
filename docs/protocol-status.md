@@ -221,6 +221,7 @@ Status: 🟡
   - RADIUS CoA: a new SSID field `radiusCoa` {`servers`: [{`pwd`}]}, left out when off. It has no client address and no port. CoA is refused unless `OMADA_CAP_RADIUS_COA=true`. Then the agent writes `dae_client` (the first authentication server, which must be an IP address), `dae_secret` and `dae_port` 3799 (Inferred: an EAP accepts CoA from its RADIUS server on the RFC 5176 port).
     - Why it is opt-in (Observed: lab, OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26, two radios): hostapd listened on 3799, and a Disconnect-Request from the lab RADIUS server dropped the phone. Then hostapd crashed and netifd restarted both radios, so all Wi-Fi was down for about 25 s. This happened twice in a row.
     - hostapd answered only requests that carry Message-Authenticator. Without it, it sent no reply.
+    - With the SSID on one radio (5 GHz only), CoA worked (Validated: lab, same OpenWrt and wpad). Two Disconnect-Requests each got a Disconnect-ACK and dropped the phone, and hostapd kept running (same process IDs before and after). So the crash comes with the SSID on two radios.
   - Require Message-Authenticator (on by default) and the accounting Timeout are not sent to the AP at all.
   - VLAN Assignment for Wireless sets `dyVlanMode` 1. It is refused (see [Dynamic VLAN](#dynamic-vlan)).
   - RadSec (`radSecEnable` per server) and RADIUS Proxy (`proxyId`, `proxyPort` in `radiusAuth`, `radiusAccounting` and `radiusCoa`) are refused. Their names come from the controller's message classes (Inferred). RadSec could not be saved without certificates. Proxy needs the controller's own RADIUS proxy server, which relays RADIUS for the AP.
@@ -934,11 +935,13 @@ Why it is parked:
 
 - RADIUS CoA (Disconnect) is written only with `OMADA_CAP_RADIUS_COA=true` (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
 - On the lab AP each Disconnect-Request dropped the client and then crashed hostapd, which restarted all Wi-Fi (Observed: OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26, a WPA-Enterprise SSID on two radios).
-- Unknown: whether it is the two radios sharing port 3799 in one hostapd process, and whether a newer wpad fixes it.
+- With the SSID on one radio, CoA worked twice with no crash (Validated: lab, same versions). The crash comes with two radios, likely both BSSes opening the DAS port 3799 in one hostapd process (Inferred).
+- Unknown: whether a newer wpad fixes it, and whether hostapd's DAS on one radio can disconnect a client on the other radio.
 
 What would unblock it:
 
-- Repeat the test with the SSID on one radio, then with a newer wpad. If one radio works, write `dae_*` on one radio only, or report the bug to OpenWrt (est. 1–2 h).
+- Write `dae_*` on one radio only, then test a Disconnect for a client on each radio. If the other radio's client is not found, report the bug to OpenWrt with the steps above (est. 1–2 h).
+- Or retest with a newer wpad (est. 30 min once one is out).
 
 ### RADIUS MAC authentication
 

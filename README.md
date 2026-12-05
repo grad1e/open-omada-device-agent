@@ -52,7 +52,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
 | Portal guest logout | ⏳ | The logout page a guest opens themselves. Unauthorize from the controller works |
 | Band steering, Non-Stick Roaming | 🧪 | Need the full `wpad` package; Band Steering also needs `usteer`. Roaming between two APs not tested yet |
-| WPA-Enterprise with RADIUS | 🧪 | Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA is opt-in (it crashed hostapd in the lab). RadSec and RADIUS Proxy are refused |
+| WPA-Enterprise with RADIUS | 🧪 | Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA is opt-in (it crashed hostapd in the lab with the SSID on two radios; one radio worked). RadSec and RADIUS Proxy are refused |
 | RADIUS MAC authentication, dynamic VLAN | ⏳ | Refused for now |
 | Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
 | Mesh | ⏳ | |
