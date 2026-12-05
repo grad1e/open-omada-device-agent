@@ -312,7 +312,10 @@ Status: 🟡
 - For each VLAN the agent adds bridge `br-ovlan<id>` with one port, `br-lan.<id>`. netifd makes that port an 802.1Q device on top of br-lan, so frames from the SSID leave the LAN ports tagged. br-lan itself is not changed, so this cannot cut the AP off its network.
 - The agent reloads netifd before `wifi reload`, so the bridge exists when the SSID joins it.
 - When an SSID is changed or deleted, VLAN bridges that no SSID uses any more are removed.
-- Validated: lab, an open SSID on VLAN 20 joined `br-ovlan20` on both radios, and ARP sent from the bridge left through `br-lan.20`. Changing the SSID to VLAN 21 removed the VLAN 20 bridge, and deleting the SSID removed VLAN 21. No controller `ERROR` lines. A client on the VLAN was not tested: the lab uplink has no VLAN 20.
+- Validated: lab, an open SSID on VLAN 20 joined `br-ovlan20` on both radios, and ARP sent from the bridge left through `br-lan.20`. Changing the SSID to VLAN 21 removed the VLAN 20 bridge, and deleting the SSID removed VLAN 21. No controller `ERROR` lines.
+- Validated with a client (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): a WPA2-PSK SSID on VLAN 20, with a temporary DHCP server on `br-ovlan20` on the AP. The phone joined, got an address from it and answered ping from the AP. Its frames left the uplink port tagged with VLAN 20 (`tcpdump` on `lan1`). Setting the SSID back to Default removed the bridge.
+  - Not tested: a VLAN 20 network upstream (DHCP and internet from the router), because the lab uplink does not carry VLAN 20.
+  - For such a test, note that the OpenWrt firewall drops input on `br-ovlan<id>` (it is in no zone). That does not affect clients, whose traffic is bridged to the uplink, but a DHCP server on the AP itself needs an accept rule.
 - Dynamic VLAN and Option 82 are always refused, whatever `OMADA_CAP_DYNAMIC_VLAN` and `OMADA_CAP_OPTION82` say. Nothing applies them yet.
 - RADIUS for an SSID works only with WPA-Enterprise (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
 
@@ -1042,9 +1045,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### SSID VLAN with a client
 
-- On an uplink that carries VLAN 20, put a test SSID on VLAN 20 and connect a phone: does it get an address from the VLAN 20 network and reach the internet?
-- The lab showed that frames leave tagged, but no client has used a VLAN SSID yet (est. 15 min).
-- A quicker partial check: run a temporary DHCP server on `br-ovlan20` on the AP. This proves Wi-Fi to bridge, not the tag on the wire.
+- On an uplink that carries VLAN 20, put a test SSID on VLAN 20 and connect a phone: does it get an address from the VLAN 20 network and reach the internet? (est. 15 min).
+- Done so far: a phone on a VLAN 20 SSID got an address from a temporary DHCP server on the AP, and its frames left the uplink tagged. What is left needs a router or switch that serves VLAN 20.
 
 ### Non-Stick Roaming with two APs
 
