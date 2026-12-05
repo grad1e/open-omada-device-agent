@@ -24,6 +24,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The deploy script could fail to start the agent on an AP without
+  `setsid`: its fallback `start-stop-daemon` call had no pid file, so BusyBox
+  refused to start it while any shell ran.
 - After a full config sync fails (for example an SSID the AP cannot run), the
   AP now asks the controller for a new full sync once you fix the cause in the
   controller. Before, the next small change told the controller the AP was up

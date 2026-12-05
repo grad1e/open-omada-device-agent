@@ -411,7 +411,9 @@ cmd="cd '$REMOTE_DIR' && exec '$REMOTE_AGENT' $AGENT_ARGS >'$LOG_FILE' 2>&1 </de
 if command -v setsid >/dev/null 2>&1; then
     setsid /bin/ash -c "$cmd" &
 elif [ -x /sbin/start-stop-daemon ]; then
-    /sbin/start-stop-daemon -S -b -x /bin/ash -- -c "$cmd"
+    # With a pid file: without one, BusyBox start-stop-daemon refuses to start
+    # while any /bin/ash runs, which is always the case here.
+    /sbin/start-stop-daemon -S -b -m -p /var/run/open-omada-agent-deploy.pid -x /bin/ash -- -c "$cmd"
 else
     /bin/ash -c "$cmd" &
 fi

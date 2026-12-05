@@ -213,3 +213,10 @@ def test_deploy_runs_the_swap_detached_and_can_skip_it():
     # /bin/sh runs (Observed on OpenWrt 25.12).
     assert "start-stop-daemon -S -b -m -p" in text
     assert "--keep-wpad-basic" in text
+
+
+def test_deploy_fallback_start_uses_a_pid_file():
+    # The agent start without setsid has the same start-stop-daemon trap.
+    text = (ROOT / "scripts" / "deploy-openwrt.sh").read_text()
+    assert "start-stop-daemon -S -b -x" not in text
+    assert "/sbin/start-stop-daemon -S -b -m -p /var/run/open-omada-agent-deploy.pid -x /bin/ash" in text
