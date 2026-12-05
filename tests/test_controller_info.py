@@ -1,4 +1,5 @@
 """The controller ID read from ``/api/info`` when PRE_ADOPT has no ``header.dest``."""
+import http.client
 import json
 import ssl
 from types import SimpleNamespace
@@ -56,6 +57,18 @@ def test_fetch_tries_the_next_port_after_a_failure():
 
     assert controller_id == CONTROLLER
     assert urls == ["https://192.0.2.1:443/api/info", "https://192.0.2.1:8043/api/info"]
+
+
+@pytest.mark.parametrize(
+    "error", [http.client.BadStatusLine("garbage"), http.client.IncompleteRead(b""), ssl.SSLError("handshake")]
+)
+def test_fetch_tries_the_next_port_after_a_broken_answer(error):
+    def fetch(url, _context, _timeout):
+        if ":443/" in url:
+            raise error
+        return _info()
+
+    assert fetch_controller_id("192.0.2.1", context=tls_context(False, None), fetch=fetch) == CONTROLLER
 
 
 def test_fetch_stops_at_the_first_port_that_answers():
