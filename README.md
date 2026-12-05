@@ -37,17 +37,18 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
 | SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected). Adding, editing or deleting one SSID changes only that one |
 | OWE (Enhanced Open) | 🧪 | An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one |
-| MAC filtering, rate control | 🧪 | Set on the AP; not checked with a real client or on the air yet |
+| MAC filtering | ✅ | Deny and Allow lists from MAC groups. Tested with a phone: a Deny List drops and refuses it, an Allow List lets only listed devices in |
+| Rate control | 🧪 | Set on the AP; not checked on the air yet |
 | Fast roaming (802.11r) | 🧪 | Applied to the SSID; roaming between two APs not tested yet |
 | Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
 | Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP keeps the client off the other APs |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
-| IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address |
+| IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address, also when the AP reboots during the change |
 | Client rate limits | ✅ | On by default when the kernel supports it; tested with a phone |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
-| VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable. An SSID with a VLAN pool of more than one VLAN is refused |
+| VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable. A phone on an SSID VLAN was tested; an uplink that serves the VLAN was not. An SSID with a VLAN pool of more than one VLAN is refused |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
 | Portal guest logout | ⏳ | The logout page a guest opens themselves. Unauthorize from the controller works |
 | Band steering, Non-Stick Roaming | 🧪 | Need the full `wpad` package; Band Steering also needs `usteer`. Roaming between two APs not tested yet |

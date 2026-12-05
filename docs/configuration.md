@@ -150,14 +150,14 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_80211V` | auto on OpenWrt with `uci` when the hostapd binary has WNM (`wnm_sleep_mode`; full `wpad` builds, not `wpad-basic`) | Also write `bss_transition` for Load Balance. Forcing it on with `wpad-basic` leaves the radio down |
 | `OMADA_CAP_SSID_VLAN` | on with `uci` | Put an SSID with a VLAN on a bridge with `br-lan.<id>`, so its traffic leaves the LAN ports tagged |
 | `OMADA_CAP_DYNAMIC_VLAN` | `false` | No effect yet. Dynamic VLAN is not implemented and is always refused |
-| `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards. `network.lan` must be on br-lan |
+| `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
 | `OMADA_CAP_DHCP_TRACKING` | auto on OpenWrt with `ubus` | Include observed DHCP lease clients |
 | `OMADA_CAP_OPTION82` | `false` | No effect yet. DHCP Option 82 is not implemented and is always refused |
 | `OMADA_CAP_LED` | path-based | Enable sysfs LED brightness/trigger writes |
 | `OMADA_CAP_CLIENT_OPERATIONS` | auto on OpenWrt with `ubus` | Enable supported client control commands |
 | `OMADA_CAP_CLIENT_RATE_LIMITS` | on when `nft -c` accepts the table | Per-client rate limits from the controller, in an nftables bridge table |
-| `OMADA_CAP_IP_SETTINGS` | on with `uci` | Apply Device Config → IP Settings to the LAN interface, with a 3-minute rollback if the controller is unreachable afterwards. In DHCP mode the fallback address is used after 30 s without a lease |
+| `OMADA_CAP_IP_SETTINGS` | on with `uci` | Apply Device Config → IP Settings to the LAN interface, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). In DHCP mode the fallback address is used after 30 s without a lease |
 | `OMADA_CAP_SNMP` | `true` on OpenWrt when `snmpd` is installed | Apply Services → SNMP to `/etc/config/snmpd` |
 | `OMADA_CAP_ROAMING` | `true` on OpenWrt with full `wpad` (802.11v) or `usteer` | Apply site Non-Stick Roaming (needs 802.11v) and Band Steering (needs `usteer`, 802.11v and both bands). `false` leaves usteer alone |
 | `OMADA_CAP_TIMEZONE` | `true` on OpenWrt with `uci` | Set OpenWrt's system time zone from the site time zone the controller sends at every connect |
