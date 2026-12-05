@@ -342,6 +342,92 @@ def test_bootstrap_warns_when_the_country_never_applies():
     assert any("did not switch to PA" in w for w in result.warnings)
 
 
+@dataclass
+class _KernelRunner(BootstrapRunner):
+    """The kernel stays on ``country`` until ``iw reg set`` changes it."""
+    country: str = "00"
+    set_works: bool = True
+
+    def run(self, args, *, input_text=None):
+        command = tuple(args)
+        if command == ("iw", "reg", "get"):
+            self.calls.append((command, input_text))
+            return CommandResult(returncode=0, stdout=f"global\ncountry {self.country}: DFS-UNSET\n")
+        if command[:3] == ("iw", "reg", "set"):
+            self.calls.append((command, input_text))
+            if not self.set_works:
+                return CommandResult(returncode=1, stderr="command failed")
+            self.country = command[3]
+            return CommandResult(returncode=0)
+        return super().run(args, input_text=input_text)
+
+
+def test_disabled_radios_get_the_country_with_iw_reg_set():
+    # A fresh image: radios disabled, so `wifi reload` leaves the kernel on 00.
+    runner = _KernelRunner(responses={("uci", "-q", "show", "wireless"): WIRELESS_SHOW})
+
+    result = OpenWrtStartupBootstrap(
+        runner, config=_wifi_only(wifi_country="IN"), sleep=lambda _s: None
+    ).apply(_caps())
+
+    assert (("iw", "reg", "set", "IN"), None) in runner.calls
+    assert runner.country == "IN"
+    assert result.wireless_changed is True
+    assert result.warnings == ()
+
+
+def test_country_already_in_uci_but_not_in_the_kernel_is_applied():
+    # After a reboot, before the controller turns the radios on.
+    current = CommandResult(returncode=0, stdout="IN\n")
+    runner = _KernelRunner(
+        responses={
+            ("uci", "-q", "show", "wireless"): WIRELESS_SHOW,
+            ("uci", "-q", "get", "wireless.radio0.country"): current,
+            ("uci", "-q", "get", "wireless.radio1.country"): current,
+        }
+    )
+    sleeps = []
+
+    result = OpenWrtStartupBootstrap(
+        runner, config=_wifi_only(wifi_country="IN"), sleep=sleeps.append
+    ).apply(_caps())
+
+    assert _batch_payloads(runner) == []
+    assert (("wifi", "reload"), None) not in runner.calls
+    assert (("iw", "reg", "set", "IN"), None) in runner.calls
+    assert result.wireless_changed is True
+    assert sleeps == []  # no reload, so no wait before iw reg set
+
+
+def test_country_already_in_the_kernel_runs_nothing():
+    current = CommandResult(returncode=0, stdout="IN\n")
+    runner = _KernelRunner(
+        country="IN",
+        responses={
+            ("uci", "-q", "show", "wireless"): WIRELESS_SHOW,
+            ("uci", "-q", "get", "wireless.radio0.country"): current,
+            ("uci", "-q", "get", "wireless.radio1.country"): current,
+        },
+    )
+
+    result = OpenWrtStartupBootstrap(runner, config=_wifi_only(wifi_country="IN")).apply(_caps())
+
+    assert not any(call[0][:3] == ("iw", "reg", "set") for call in runner.calls)
+    assert result.wireless_changed is False
+
+
+def test_failed_iw_reg_set_is_a_warning():
+    runner = _KernelRunner(
+        responses={("uci", "-q", "show", "wireless"): WIRELESS_SHOW}, set_works=False
+    )
+
+    result = OpenWrtStartupBootstrap(
+        runner, config=_wifi_only(wifi_country="IN"), sleep=lambda _s: None
+    ).apply(_caps())
+
+    assert any("iw reg set IN" in w for w in result.warnings)
+
+
 def _prune_caps():
     from open_omada_device_agent.contexts.wireless.domain import (
         RadioBand,

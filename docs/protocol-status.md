@@ -314,6 +314,8 @@ Status: 🟡
 - `chanWidth` enum codes map to `htmode` (Observed: 2=20, 3=40, 4=20/40, 5=80, 6=20/40/80, 7=160 MHz).
 - Auto channel uses ACS limited to `channelRange` and usable channels.
 - `OMADA_WIFI_COUNTRY` sets the country (the controller sends none).
+  - At start, the agent checks that the kernel uses that country before it reads the channel list for the controller. OpenWrt applies the country only when it brings a radio up. A fresh image has its radios disabled, so the kernel stayed on the world domain ("00") and channels 149-165 were left out until the agent restarted (Observed: JioRouter AX6000, OpenWrt 25.12.6). The agent now runs `iw reg set <country>` when the kernel has not switched.
+  - Validated (JioRouter AX6000, radios disabled, kernel on "00"): after an agent restart the kernel was on IN and channel 149 was usable before the channel list was read.
 - `wirelessMode` codes (3 b/g, 4 b/g/n, 13 b/g/n/ax, 7 a/n, 10 a/n/ac, 16 a/n/ac/ax; Auto = key absent) select the htmode family, capped at the hardware (Validated: lab, b/g → `NOHT`/`hw_mode=g`, a/n/ac → `VHT80`, Auto → `HE`).
 
 ### SSID VLAN config
