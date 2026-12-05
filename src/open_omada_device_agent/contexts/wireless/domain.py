@@ -289,7 +289,8 @@ MAC_FILTER_OPERATIONS = (MAC_FILTER_ADD, MAC_FILTER_DELETE, MAC_FILTER_UPDATE)
 MAC_FILTER_DENY = 0
 MAC_FILTER_ALLOW = 1
 MAC_FILTER_TYPE_GROUP = 0
-# ``listId`` -1 in a delete means every list on that SSID and band.
+# ``listId`` -1 in a delete means every list on that SSID and band. An add or
+# update without a ``listId`` (parsed as -1) means no list on that SSID and band.
 MAC_FILTER_ANY_LIST = -1
 
 
@@ -358,11 +359,10 @@ class MacFilterState:
         for rule in change.assoc_rules:
             key = (rule.ssid_id, rule.band)
             links = assoc.setdefault(key, {})
-            if rule.operation == MAC_FILTER_DELETE:
-                if rule.list_id == MAC_FILTER_ANY_LIST:
-                    links.clear()
-                else:
-                    links.pop(rule.list_id, None)
+            if rule.list_id == MAC_FILTER_ANY_LIST:
+                links.clear()
+            elif rule.operation == MAC_FILTER_DELETE:
+                links.pop(rule.list_id, None)
             else:
                 links[rule.list_id] = (rule.action, rule.type)
             if not links:

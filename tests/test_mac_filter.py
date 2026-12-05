@@ -331,3 +331,44 @@ def test_filter_change_skips_ssids_deleted_in_the_same_batch():
 
     assert "delete wireless.openomada_5g_1" in batch
     assert _filter_lines(batch, "openomada_5g_1") == []
+
+
+# --- rules without a listId ---------------------------------------------
+
+def _assoc_without_list(bands=(0, 1)):
+    # Observed (lab, Controller 6.3.0.112): a band change on an SSID with no
+    # MAC filter sends update rules with no ``listId``.
+    return {
+        "rule": [
+            {"operation": 3, "ssidId": SSID_ID, "band": band, "action": 0, "type": 0}
+            for band in bands
+        ]
+    }
+
+
+def test_rule_without_a_list_id_parses_as_no_list():
+    change = parse_config_body({"macFilterAssoc": _assoc_without_list()}).mac_filter
+
+    assert [rule.list_id for rule in change.assoc_rules] == [-1, -1]
+
+
+def test_band_change_without_a_filter_is_applied():
+    runner = _Runner()
+    adapter = OpenWrtUciAdapter(runner)
+    body = {"configVersionInc": 1, "macFilterAssoc": _assoc_without_list(), **_ssid_body()}
+
+    result = adapter.reconcile(parse_config_body(body), _caps())
+
+    assert result.applied
+    assert "macfilter=" not in _batches(runner)[-1]
+
+
+def test_rule_without_a_list_id_unlinks_the_band():
+    state = _state(macFilterGlobal={"enable": True}, macFilterList=_group(MAC1), macFilterAssoc=_assoc())
+
+    change = parse_config_body({"macFilterAssoc": _assoc_without_list(bands=(0,))}).mac_filter
+    state = state.apply(change, full_sync=False)
+
+    assert state.policy(SSID_ID, 0) is None
+    assert state.policy(SSID_ID, 1) is not None
+    assert -1 not in state.assoc.get((SSID_ID, 1), {})

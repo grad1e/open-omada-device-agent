@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Changing the bands of an SSID that has no MAC filter now works. The
+  controller sends MAC filter rules without a list ID for this. The agent
+  refused the whole change, so the new bands only came at the next full sync.
+
 - The IP Settings and Management VLAN rollback now survives a reboot. Before,
   an AP that rebooted inside the 3-minute window kept a bad address and
   stayed cut off. The copy of the old config is now kept on flash, and at
