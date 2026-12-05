@@ -44,6 +44,9 @@ last=""
 for a in "$@"; do last="$a"; done
 echo "ARGS $*" >> "$log"
 case "$last" in
+  *omada-device-account*)
+    # Whether the agent saved the site Device Account.
+    [ -e "$FAKE_DIR/account-saved" ] || exit 2 ;;
   "sh -s"*)
     body=$(cat)
     case "$body" in
@@ -82,9 +85,11 @@ def fake(tmp_path):
     return tmp_path
 
 
-def run_wizard(fake: Path, detect: str, answers: list[str], check: str = "ok\n"):
+def run_wizard(fake: Path, detect: str, answers: list[str], check: str = "ok\n", account_saved: bool = False):
     (fake / "detect").write_text(detect)
     (fake / "check").write_text(check)
+    if account_saved:
+        (fake / "account-saved").write_text("")
     env = dict(os.environ)
     env.update(
         PATH=f"{fake / 'bin'}:{env['PATH']}",
@@ -181,7 +186,7 @@ def test_jio_fresh_install_end_to_end(fake):
         "",               # save and install: yes
         "",               # wait for Connected: yes
         "",               # Enter once Connected
-    ])
+    ], account_saved=True)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "That's not a MAC address" in result.stdout
     assert "Each part of an IPv4 address is 0 to 255" in result.stdout
@@ -214,7 +219,7 @@ def test_jio_fresh_install_end_to_end(fake):
     final = env_of(fake / ".env.ap")
     assert final["OMADA_DEVICE_PASSWORD"] == "admin"
     assert "Device Account password" not in result.stdout
-    assert "keeps the site Device Account the controller sends" in result.stdout
+    assert "saved the site Device Account the controller sent" in result.stdout
     assert "Command failed" not in result.stdout
     assert stat.S_IMODE((fake / ".env.ap").stat().st_mode) == 0o600
 
@@ -377,3 +382,14 @@ def test_pinned_mac_on_dhcp_asks_for_the_new_address(fake):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "The AP's new address" in result.stdout
     assert (fake / "deploy.log").read_text().startswith("--host root@192.0.2.8 ")
+
+
+def test_wizard_warns_when_the_account_was_not_saved(fake):
+    result = run_wizard(fake, GENERIC_DETECT, [
+        "192.0.2.5", "", "192.0.2.10", "", "",   # up to the install
+        "",                  # wait for Connected
+        "",                  # Enter once Connected
+    ])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "has not saved the site Device Account" in result.stdout + result.stderr
+    assert "--device-account" in result.stdout + result.stderr

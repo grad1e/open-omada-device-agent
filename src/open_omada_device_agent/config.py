@@ -279,10 +279,11 @@ CLIENT_BLOCK_STATE_FILE = os.getenv(
 CLIENT_RATE_STATE_FILE = os.getenv(
     "OMADA_CLIENT_RATE_STATE_FILE", f".omada-client-rates-{_state_mac}.json"
 )
-# Site Non-Stick Roaming, kept across agent restarts.
+# The site Device Account the controller sent (user name and password MD5).
 DEVICE_ACCOUNT_FILE = os.getenv(
     "OMADA_DEVICE_ACCOUNT_FILE", f".omada-device-account-{_state_mac}.json"
 )
+# Site Non-Stick Roaming, kept across agent restarts.
 ROAMING_STATE_FILE = os.getenv(
     "OMADA_ROAMING_STATE_FILE", f".omada-roaming-{_state_mac}.json"
 )

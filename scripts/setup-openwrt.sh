@@ -611,7 +611,13 @@ adopt() {
     fi
     pause "Press Enter once it shows Connected. "
     echo
-    ok "The agent keeps the site Device Account the controller sends, so the AP reconnects by itself after restarts."
+    if ap -n "ls /root/open-omada-device-agent/.omada-device-account-*.json" >/dev/null 2>&1; then
+        ok "The agent saved the site Device Account the controller sent. The AP reconnects by itself after restarts."
+    else
+        warn "The agent has not saved the site Device Account. Check the log:"
+        note "  ssh $AP_USER@$AP 'logread -e open_omada | grep -i \"device account\"'"
+        note "To set it by hand, run: scripts/setup-openwrt.sh --device-account"
+    fi
 }
 
 device_account() {

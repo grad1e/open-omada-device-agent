@@ -99,16 +99,24 @@ You usually set nothing here. The agent picks the account like this:
    `admin` / `admin`. While the AP reports `isFactory=true`, the controller
    checks that account, not the site one (Observed on Controller 6.2.14.11 and
    6.3.0.111).
-2. Adopted, with a saved account: it uses the site Device Account the
-   controller sent at adoption.
-3. Adopted, nothing saved (an AP adopted with an older agent): it uses
+2. Adopted, with a saved account from the same controller: it uses the site
+   Device Account that controller sent at adoption.
+3. Adopted, nothing saved for this controller (an AP adopted with an older
+   agent, or moved from another controller): it uses
    `OMADA_DEVICE_USERNAME` and `OMADA_DEVICE_PASSWORD`. If the username is
    empty, it uses the one the controller gives at pre-connect.
 
 The controller sends the site account as `userAccount` in SYSTEM_NEGOTIATION,
 and again in a SET when you change it under Site Settings → Device Account.
-The password comes as its MD5 hash. The agent saves the user name and that
-hash, readable by root only, and never sees the plain password.
+The password comes as its MD5 hash. The agent saves the user name, that hash
+and the controller ID, readable by root only, and never sees the plain
+password. It does not save an account whose `newCipher` is not 5 or that has a
+`newSalt`, because it can't log in with those.
+
+If reconnects are rejected because the saved account is wrong, delete
+`.omada-device-account-<mac>.json` in the work directory and restart the
+agent. It then uses `OMADA_DEVICE_USERNAME` and `OMADA_DEVICE_PASSWORD` until
+the controller sends the account again.
 
 An AP adopted with an older agent has no saved account. Either set
 `OMADA_DEVICE_PASSWORD` to the site password, or forget the AP in the
