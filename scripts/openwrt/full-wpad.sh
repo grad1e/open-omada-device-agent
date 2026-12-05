@@ -73,6 +73,15 @@ start_wpad() {
     fi
 }
 
+# After a failed step: restart Wi-Fi only if the packages changed, so a deploy
+# to an AP without internet does not drop its Wi-Fi for nothing.
+recover_wpad() {
+    if installed | grep -qx "$basic" && ! installed | grep -qx "$full"; then
+        return 0
+    fi
+    start_wpad
+}
+
 # usteer: Band Steering. The agent keeps it stopped until the controller
 # turns Band Steering on.
 add_usteer() {
@@ -101,7 +110,7 @@ if [ "$PM" = apk ]; then
     apk update >/dev/null 2>&1 || true
     echo "full-wpad: replacing $basic with $full (Wi-Fi is down for a few seconds)"
     if ! apk add "$full" "!$basic"; then
-        start_wpad
+        recover_wpad
         finish "failed: could not install $full; kept $basic"
     fi
 else
@@ -112,7 +121,7 @@ else
     [ -n "$basic_file" ] || finish "failed: could not download $basic to roll back to; kept $basic"
     echo "full-wpad: replacing $basic with $full (Wi-Fi is down for a few seconds)"
     if ! opkg remove "$basic"; then
-        start_wpad
+        recover_wpad
         finish "failed: could not remove $basic; kept it"
     fi
     if ! opkg install "$full_file"; then

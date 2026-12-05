@@ -44,6 +44,7 @@ case "$1" in
     grep -qx "$2" "$FAKE/fetch_fails" 2>/dev/null && exit 1
     touch "$2_2023.09.01-r1_aarch64.ipk" ;;
   remove)
+    grep -qx "$2" "$FAKE/remove_fails" 2>/dev/null && exit 1
     grep -vx "$2" "$FAKE/installed" > "$FAKE/i2"; mv "$FAKE/i2" "$FAKE/installed"
     rm -f "$FAKE/hostapd" ;;
   install)
@@ -154,7 +155,9 @@ def test_failed_apk_swap_keeps_wpad_basic(fake):
     status, installed, calls = run(fake, "apk", ["wpad-basic-mbedtls"])
     assert status == "failed: could not install wpad-mbedtls; kept wpad-basic-mbedtls"
     assert "wpad-basic-mbedtls" in installed
-    assert "wifi up" in calls
+    # Nothing changed (no internet, for example), so Wi-Fi is left alone.
+    assert "wifi up" not in calls
+    assert "init wpad restart" not in calls
 
 
 def test_opkg_failed_download_keeps_wpad_basic(fake):
@@ -171,6 +174,14 @@ def test_opkg_no_rollback_package_means_no_swap(fake):
     assert status.startswith("failed: could not download wpad-basic-wolfssl")
     assert "wpad-basic-wolfssl" in installed
     assert not any(c.startswith("opkg remove") for c in calls)
+
+
+def test_opkg_failed_remove_leaves_wifi_alone(fake):
+    (fake / "remove_fails").write_text("wpad-basic-wolfssl\n")
+    status, installed, calls = run(fake, "opkg", ["wpad-basic-wolfssl"])
+    assert status == "failed: could not remove wpad-basic-wolfssl; kept it"
+    assert "wpad-basic-wolfssl" in installed
+    assert "wifi up" not in calls
 
 
 def test_opkg_failed_install_puts_wpad_basic_back_and_starts_wifi(fake):
