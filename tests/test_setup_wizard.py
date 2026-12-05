@@ -500,9 +500,55 @@ def test_ssh_key_from_the_agent_when_there_is_no_key_file(fake):
     (fake / "no-key-login").write_text("")
     result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "first@manager, from your SSH agent" in result.stdout
+    # Two keys: the wizard asks which one, and Enter takes the first.
+    assert "Which SSH key should the AP accept" in result.stdout
+    assert "1) first@manager (ssh-ed25519, from your SSH agent)" in result.stdout
+    assert "2) second@manager (ssh-ed25519, from your SSH agent)" in result.stdout
+    assert "3) Don't copy a key" in result.stdout
     assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAagentkey1 first@manager\n"
     assert "AAAAagentkey" not in (fake / "ssh.log").read_text()
+
+
+def test_one_key_is_offered_with_a_yes_no_question(fake):
+    (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Copy your SSH key, no comment (ssh-ed25519, from your SSH agent), to the AP" in result.stdout
+    assert "Which SSH key" not in result.stdout
+    assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAagentkey1\n"
+
+
+def test_picker_copies_the_chosen_key(fake):
+    (fake / ".ssh").mkdir()
+    (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAfilekey me@laptop\n")
+    (fake / ".ssh" / "work.pub").write_text("ssh-rsa AAAAworkkey me@work\n")
+    (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1 first@manager\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", "3"] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1) me@laptop (ssh-ed25519, from ~/.ssh/id_ed25519.pub)" in result.stdout
+    assert "2) me@work (ssh-rsa, from ~/.ssh/work.pub)" in result.stdout
+    assert (fake / "copied-key").read_text() == "ssh-ed25519 AAAAagentkey1 first@manager\n"
+
+
+def test_picker_can_copy_no_key(fake):
+    (fake / "agent-keys").write_text("ssh-ed25519 AAAAagentkey1 a@x\nssh-ed25519 AAAAagentkey2 b@x\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", "3"] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (fake / "copied-key").exists()
+
+
+def test_a_key_in_a_file_and_the_agent_is_listed_once(fake):
+    (fake / ".ssh").mkdir()
+    (fake / ".ssh" / "id_ed25519.pub").write_text("ssh-ed25519 AAAAsamekey me@laptop\n")
+    (fake / "agent-keys").write_text("ssh-ed25519 AAAAsamekey me@laptop\n")
+    (fake / "no-key-login").write_text("")
+    result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "192.0.2.10", "", "", "n"])
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Which SSH key" not in result.stdout
+    assert "from ~/.ssh/id_ed25519.pub" in result.stdout
 
 
 def test_key_file_comes_before_the_agent(fake):

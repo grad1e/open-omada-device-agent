@@ -22,8 +22,9 @@ All notable changes to this project are documented in this file.
   when your computer still has the AP's old SSH host key. It offers to remove
   the old key. If the AP is slow to come up at its new address, the wizard
   asks whether to keep waiting. It also offers to copy your SSH key to the AP,
-  so later updates don't ask for the root password. With no key file in
-  `~/.ssh`, it uses the first key your SSH agent holds.
+  so later updates don't ask for the root password. It finds keys in `~/.ssh`
+  and in your SSH agent. When you have more than one, it lists them and you
+  pick which one to copy.
 - A new AP now adopts on Controller 6.3.14.2 without `OMADA_CONTROLLER_ID`.
   That controller leaves the controller ID out of its adopt request, so the
   AP stayed in Adopting. The agent now reads the ID from the controller's
