@@ -444,32 +444,50 @@ root_password() {
     ssh_key
 }
 
-# Finds your public SSH key: a key file in ~/.ssh first, then the first key
-# your SSH agent holds (for example a password manager's agent, which keeps
-# no file). Sets KEY_TEXT (one key line) and KEY_FROM (where it came from).
-public_key() {
-    local f line
-    KEY_TEXT=""
-    KEY_FROM=""
-    for f in "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ecdsa.pub" "$HOME/.ssh/id_rsa.pub"; do
-        if [ -f "$f" ]; then
-            line="$(sed -n '1p' "$f")"
-            if valid_public_key "$line"; then
-                KEY_TEXT="$line"
-                KEY_FROM="$f"
-                return 0
-            fi
-        fi
+# Finds your public SSH keys: key files in ~/.ssh (the usual names first),
+# then the keys your SSH agent holds (for example a password manager's agent,
+# which keeps no file). A key found twice is listed once. Fills KEYS_TEXT
+# (one key line each) and KEYS_FROM (where each came from).
+public_keys() {
+    local f line body shown seen=" "
+    KEYS_TEXT=()
+    KEYS_FROM=()
+    for f in "$HOME/.ssh/id_ed25519.pub" "$HOME/.ssh/id_ecdsa.pub" "$HOME/.ssh/id_rsa.pub" "$HOME"/.ssh/*.pub; do
+        [ -f "$f" ] || continue
+        line="$(sed -n '1p' "$f")"
+        valid_public_key "$line" || continue
+        body="$(key_body "$line")"
+        case "$seen" in *" $body "*) continue ;; esac
+        seen="$seen$body "
+        shown="$f"
+        case "$f" in "$HOME"/*) shown='~'/"${f#"$HOME"/}" ;; esac
+        KEYS_TEXT+=("$line")
+        KEYS_FROM+=("$shown")
     done
     if command -v ssh-add >/dev/null 2>&1; then
-        line="$(ssh-add -L 2>/dev/null | sed -n '1p')" || true
-        if valid_public_key "$line"; then
-            KEY_TEXT="$line"
-            KEY_FROM="your SSH agent"
-            return 0
-        fi
+        while IFS= read -r line; do
+            valid_public_key "$line" || continue
+            body="$(key_body "$line")"
+            case "$seen" in *" $body "*) continue ;; esac
+            seen="$seen$body "
+            KEYS_TEXT+=("$line")
+            KEYS_FROM+=("your SSH agent")
+        done < <(ssh-add -L 2>/dev/null || true)
     fi
-    return 1
+    [ "${#KEYS_TEXT[@]}" -gt 0 ]
+}
+
+# The base64 part of a key line, which tells keys apart.
+key_body() {
+    local rest="${1#* }"
+    printf '%s' "${rest%% *}"
+}
+
+# "comment (type, from where)" for the questions below.
+key_label() {
+    local text="$1" from="$2" comment="${1#* * }"
+    [ "$comment" = "$text" ] && comment="no comment"
+    printf '%s (%s, from %s)' "$comment" "${text%% *}" "$from"
 }
 
 # One OpenSSH public key line: type, base64 key, optional comment.
@@ -494,14 +512,24 @@ ssh_key() {
         ok "The AP already accepts your SSH key."
         return
     fi
-    if ! public_key; then
+    if ! public_keys; then
         note "You have no SSH key, so later updates ask for the AP's root password."
         note "To make one: ssh-keygen -t ed25519. Then run the wizard again."
         return
     fi
-    local comment="${KEY_TEXT#* * }"
-    [ "$comment" = "$KEY_TEXT" ] && comment=""
-    confirm "Copy your SSH key (${comment:+$comment, }from $KEY_FROM) to the AP, so later updates don't ask for the root password?" Y || return 0
+    local count="${#KEYS_TEXT[@]}" pick=1 i=0 labels=()
+    if [ "$count" -eq 1 ]; then
+        confirm "Copy your SSH key, $(key_label "${KEYS_TEXT[0]}" "${KEYS_FROM[0]}"), to the AP, so later updates don't ask for the root password?" Y || return 0
+    else
+        while [ "$i" -lt "$count" ]; do
+            labels+=("$(key_label "${KEYS_TEXT[$i]}" "${KEYS_FROM[$i]}")")
+            i=$((i + 1))
+        done
+        choose pick "Which SSH key should the AP accept, so later updates don't ask for the root password?" 1 \
+            "${labels[@]}" "Don't copy a key"
+        [ "$pick" -gt "$count" ] && return 0
+    fi
+    local KEY_TEXT="${KEYS_TEXT[$((pick - 1))]}"
     # The key goes over stdin, so nothing from it lands in the command line.
     if printf '%s\n' "$KEY_TEXT" | ap 'f=/etc/dropbear/authorized_keys; k=$(cat); [ -n "$k" ] || exit 1; touch "$f" && chmod 600 "$f" && { grep -qxF "$k" "$f" || printf "%s\n" "$k" >> "$f"; }'; then
         ok "Copied your SSH key to the AP."
