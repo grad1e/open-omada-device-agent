@@ -46,6 +46,10 @@ _local_ip_cache: dict[tuple[str, int], tuple[float, str | None]] = {}
 _local_ip_warned: set[str] = set()
 
 
+# Where discovery goes when no controller address is set, as on an EAP.
+BROADCAST_ADDRESS = "255.255.255.255"
+
+
 def local_source_ip(host: str, port: int = 29810) -> str | None:
     """Source address the kernel picks for traffic to ``host``.
 
@@ -54,7 +58,9 @@ def local_source_ip(host: str, port: int = 29810) -> str | None:
     cached for ``LOCAL_IP_CACHE_SECONDS``.
     """
     if not host:
-        return None
+        # No controller known yet (broadcast discovery): the address the
+        # kernel would send a broadcast from.
+        host = BROADCAST_ADDRESS
     now = time.monotonic()
     cached = _local_ip_cache.get((host, port))
     if cached is not None and now - cached[0] < LOCAL_IP_CACHE_SECONDS:
@@ -75,6 +81,8 @@ def _probe_source_ip(host: str, port: int) -> str | None:
             host, port, type=socket.SOCK_DGRAM
         )[0]
         with socket.socket(family, socket.SOCK_DGRAM) as probe:
+            if host == BROADCAST_ADDRESS:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             probe.connect(target)
             address = probe.getsockname()[0]
     except OSError as exc:

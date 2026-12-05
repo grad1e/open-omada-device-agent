@@ -81,7 +81,8 @@ def load_state(
             expected_mac,
         )
         return None
-    if state.controller_host != expected_controller_host:
+    # With no host set (broadcast discovery), the saved one is the controller.
+    if expected_controller_host and state.controller_host != expected_controller_host:
         log.info(
             "Ignoring managed-state file %s because controller host changed (%s -> %s)",
             state_path,
@@ -120,12 +121,17 @@ class JsonSessionStateRepository:
         )
         if state is None:
             return None
-        if state.mac != self._device_mac or state.controller_host != self._controller_host:
+        if state.mac != self._device_mac or not self._host_matches(state):
             return None
         return state
 
+    def _host_matches(self, state: ManagedState) -> bool:
+        # No set host (broadcast discovery): the controller that adopted the
+        # AP is the one in the state file.
+        return not self._controller_host or state.controller_host == self._controller_host
+
     def save(self, state: ManagedState) -> ManagedState:
-        if state.mac != self._device_mac or state.controller_host != self._controller_host:
+        if state.mac != self._device_mac or not self._host_matches(state):
             raise ValueError("managed state identity does not match repository identity")
         state_path = Path(self._path).expanduser()
         state_path.parent.mkdir(parents=True, exist_ok=True)

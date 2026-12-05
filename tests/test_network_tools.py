@@ -15,6 +15,10 @@ class _FakeUdp:
         self.address = address
         self.fail = fail
         self.connected = None
+        self.options = []
+
+    def setsockopt(self, *option):
+        self.options.append(option)
 
     def __enter__(self):
         return self
@@ -50,6 +54,17 @@ def test_local_mode_falls_back_to_unspecified_without_a_route(monkeypatch):
 
     assert get_device_ip("local", "192.0.2.1") == "0.0.0.0"
     assert local_source_ip("") is None
+
+
+def test_no_controller_host_uses_the_broadcast_source_address(monkeypatch):
+    # Broadcast discovery: before adoption no controller address is known,
+    # so advertise the address a broadcast would leave from.
+    probe = _FakeUdp("192.0.2.10")
+    monkeypatch.setattr(network_tools.socket, "socket", lambda *_a: probe)
+
+    assert get_device_ip("local", "") == "192.0.2.10"
+    assert probe.connected == ("255.255.255.255", 29810)
+    assert (network_tools.socket.SOL_SOCKET, network_tools.socket.SO_BROADCAST, 1) in probe.options
 
 
 def test_fixed_address_is_advertised_as_is(monkeypatch):

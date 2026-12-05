@@ -78,8 +78,6 @@ class AgentSettings:
     device_account_file: Path | None = None
 
     def validate(self) -> None:
-        if not self.controller_host:
-            raise RuntimeError("OMADA_CONTROLLER_HOST is required")
         if not (1 <= self.discovery_port <= 65535 and 1 <= self.manage_port <= 65535):
             raise RuntimeError("OMADA discovery/manage ports must be between 1 and 65535")
         if self.openwrt_bootstrap and not (1 <= self.opennds_gateway_port <= 65535):

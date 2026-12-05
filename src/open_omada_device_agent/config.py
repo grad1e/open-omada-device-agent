@@ -291,10 +291,6 @@ ROAMING_STATE_FILE = os.getenv(
 
 def validate_runtime_config() -> None:
     """Validate fields required before network I/O begins."""
-    if not CONTROLLER_HOST:
-        raise RuntimeError(
-            "OMADA_CONTROLLER_HOST is required. Copy .env.example to .env and configure your controller."
-        )
     if not (1 <= DISCOVERY_PORT <= 65535 and 1 <= MANAGE_PORT <= 65535):
         raise RuntimeError("OMADA discovery/manage ports must be between 1 and 65535")
     if TLS_CA_FILE and not Path(TLS_CA_FILE).expanduser().exists():

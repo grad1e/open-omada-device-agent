@@ -20,6 +20,7 @@ from .adapters.inbound.ecsp.protocol import (
 )
 from .controller_info import fetch_controller_id, tls_context
 from .identity import controller_setting
+from .network_tools import BROADCAST_ADDRESS
 from .application.settings import AgentSettings
 from .contexts.device.domain import DeviceProfile
 
@@ -93,16 +94,16 @@ def _adopt_port(body: dict[str, Any], default: int) -> int:
     return port
 
 
-def _controller_id_from_api_info(services: Any) -> str:
+def _controller_id_from_api_info(services: Any, controller_host: str) -> str:
     """The controller ID from ``/api/info``, for a PRE_ADOPT without ``header.dest``."""
     settings = services.settings
     log.warning(
         "PRE_ADOPT_REQUEST has no header.dest and OMADA_CONTROLLER_ID is empty; "
         "asking %s for its controller ID at /api/info",
-        settings.controller_host,
+        controller_host,
     )
     return fetch_controller_id(
-        settings.controller_host,
+        controller_host,
         context=tls_context(settings.tls_verify, settings.tls_ca_file),
         timeout=min(float(settings.tcp_timeout), 5.0),
     )
@@ -214,7 +215,7 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
 
 def _try_bootstrap_managed_reconnect(*, dump_tx: bool, services: ManagedSessionServices) -> bool:
     """Upgrade path for devices adopted before local reconnect state existed."""
-    if not services.settings.controller_id:
+    if not services.settings.controller_id or not services.settings.controller_host:
         return False
 
     log.info(
@@ -262,6 +263,20 @@ def _try_bootstrap_managed_reconnect(*, dump_tx: bool, services: ManagedSessionS
             )
             return False
     return False
+
+
+def _discovery_host(controller_host: str, saved_state: Any) -> str:
+    """Where to send DISCOVERY: the set host, the adopting controller, or everyone.
+
+    A real EAP broadcasts its discovery on the LAN. With no set host the agent
+    does the same; during managed rediscovery it keeps to the controller that
+    adopted it.
+    """
+    if controller_host:
+        return controller_host
+    if saved_state is not None and saved_state.controller_host:
+        return saved_state.controller_host
+    return BROADCAST_ADDRESS
 
 
 class DiscoveryUnreachable(RuntimeError):
@@ -346,8 +361,13 @@ def _run_cycle(
             _run_saved_managed_session(dump_tx=dump_tx, services=services)
             return True
 
-    target = (services.settings.controller_host, services.settings.discovery_port)
+    target = (
+        _discovery_host(services.settings.controller_host, saved_state if managed_recovery else None),
+        services.settings.discovery_port,
+    )
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if target[0] == BROADCAST_ADDRESS:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     sock.bind(("0.0.0.0", services.settings.local_discovery_port))
     sock.settimeout(0.5)
     local = sock.getsockname()
@@ -519,8 +539,10 @@ def _run_cycle(
             if no_adopt:
                 log.warning("--no-adopt set; not opening the TCP adoption channel. Exiting.")
                 return False
+            # With broadcast discovery the controller is whoever answered.
+            controller_host = services.settings.controller_host or addr[0]
             if not controller_id:
-                controller_id = _controller_id_from_api_info(services)
+                controller_id = _controller_id_from_api_info(services, controller_host)
 
             # Keep UDP discovery alive across a rejected Device Account attempt.
             # A new discovery frame can make the controller retry PRE_ADOPT on
@@ -528,7 +550,7 @@ def _run_cycle(
             try:
                 run_v2_adoption(
                     services=services,
-                    controller_host=services.settings.controller_host,
+                    controller_host=controller_host,
                     adopt_port=adopt_port,
                     controller_id=controller_id,
                     dump_json=dump_tx,
@@ -555,7 +577,7 @@ def _run_cycle(
                 pre_adopt_dedup.attempt_finished(time.monotonic())
                 log.error(
                     "Could not open the adoption connection to %s:%d: %s Keeping discovery alive.",
-                    services.settings.controller_host,
+                    controller_host,
                     adopt_port,
                     exc,
                 )
