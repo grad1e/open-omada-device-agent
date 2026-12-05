@@ -5,7 +5,6 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class AgentSettings:
-    controller_host: str
     discovery_port: int
     manage_port: int
     local_discovery_port: int

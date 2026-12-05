@@ -363,7 +363,7 @@ def opennds_portal_policy_from_omada_config(
     redirect_url = _portal_redirect_url(
         free_policy=free_policy,
         portal_configs=portal_configs,
-        controller_host=config.CONTROLLER_HOST if controller_host is None else controller_host,
+        controller_host=controller_host or "",
     )
     fqdns, preauth_rules = _allow_portal_host(
         redirect_url, base.walled_garden_fqdns, base.preauthenticated_user_rules

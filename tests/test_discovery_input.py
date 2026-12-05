@@ -24,6 +24,11 @@ class _FakeSocket:
     def getsockname(self):
         return ("0.0.0.0", 29810)
 
+    def setsockopt(self, *_option):
+
+        pass
+
+
     def sendto(self, _frame, _target):
         pass
 
@@ -38,7 +43,6 @@ class _FakeSocket:
 
 def _services():
     settings = SimpleNamespace(
-        controller_host="192.0.2.1",
         discovery_port=29810,
         local_discovery_port=0,
         controller_id="controller",

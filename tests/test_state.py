@@ -10,6 +10,7 @@ from open_omada_device_agent.contexts.lifecycle.domain import ManagedState
 def test_managed_state_round_trip_does_not_persist_password(tmp_path):
     path = tmp_path / "state.json"
     saved = save_state(
+        controller_host="192.0.2.1",
         controller_id="0123456789abcdef0123456789abcdef",
         manage_port=29814,
         site_id="0123456789abcdef01234567",
@@ -31,6 +32,7 @@ def test_managed_state_round_trip_does_not_persist_password(tmp_path):
 def test_clear_managed_state(tmp_path):
     path = tmp_path / "state.json"
     save_state(
+        controller_host="192.0.2.1",
         controller_id="0123456789abcdef0123456789abcdef",
         manage_port=29814,
         path=path,
@@ -44,12 +46,11 @@ def test_json_repository_implements_lifecycle_persistence_port(tmp_path):
     repository = JsonSessionStateRepository(
         tmp_path / "managed.json",
         device_mac=config.MAC,
-        controller_host=config.CONTROLLER_HOST,
     )
     saved = repository.save(ManagedState(
         version=1,
         mac=normalize_mac(config.MAC),
-        controller_host=config.CONTROLLER_HOST,
+        controller_host="192.0.2.1",
         controller_id="controller",
         manage_port=29814,
     ))
@@ -63,12 +64,11 @@ def test_advertised_components_survive_a_restart(tmp_path):
     repository = JsonSessionStateRepository(
         tmp_path / "managed.json",
         device_mac=config.MAC,
-        controller_host=config.CONTROLLER_HOST,
     )
     saved = repository.save(ManagedState(
         version=1,
         mac=normalize_mac(config.MAC),
-        controller_host=config.CONTROLLER_HOST,
+        controller_host="192.0.2.1",
         controller_id="controller",
         manage_port=29814,
         config_version=11,

@@ -38,7 +38,6 @@ def test_runner_reports_a_missing_tool_as_a_failed_command(no_openwrt_tools):
 def test_set_and_tick_on_a_generic_host_do_not_raise(no_openwrt_tools, tmp_path):
     settings = replace(
         AgentSettings.from_environment(),
-        controller_host="controller.example.test",
         mac="02:aa:bb:cc:dd:51",
         state_file=tmp_path / "managed.json",
         wireless_state_file=tmp_path / "wireless.json",

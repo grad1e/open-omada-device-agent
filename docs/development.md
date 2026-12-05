@@ -47,7 +47,8 @@ cp .env.example .env
 open-omada-agent
 ```
 
-In `.env`, set at least `OMADA_CONTROLLER_HOST` and `OMADA_DEVICE_PASSWORD`,
+Run it on the same network (LAN) as the controller: the agent finds the
+controller by broadcast. In `.env`, set at least `OMADA_DEVICE_PASSWORD`,
 and delete the example `OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` lines. The
 controller fills these in at adoption. A new device is adopted with `admin` /
 `admin`. Switch to the site Device Account password once it is Connected (see

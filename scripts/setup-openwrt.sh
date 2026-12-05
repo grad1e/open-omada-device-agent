@@ -160,16 +160,6 @@ valid_ipv4() {
     fi
 }
 
-valid_host() {
-    case "$1" in
-        *[!0-9.]*) ;;
-        *) valid_ipv4 "$1"; return ;;
-    esac
-    case "$1" in
-        *[!A-Za-z0-9.-]*|-*|.*) warn "Use an IP address or a host name (example: 192.168.10.10)."; return 1 ;;
-    esac
-}
-
 valid_prefix() {
     case "$1" in
         *[!0-9]*) ;;
@@ -246,7 +236,6 @@ is_jidu6101() {
 render_env() {
     cat <<EOF
 # Written by scripts/setup-openwrt.sh. All settings: docs/configuration.md
-OMADA_CONTROLLER_HOST=$CONTROLLER
 OMADA_PLATFORM=openwrt
 
 # Device Account. A new access point is adopted with admin / admin.
@@ -665,20 +654,6 @@ reboot"
     AP="$NEW_AP"
 }
 
-controller() {
-    step "Omada controller"
-    ask CONTROLLER "IP address of your Omada controller" "" valid_host
-    if command -v nc >/dev/null 2>&1; then
-        if nc -z -w 3 "$CONTROLLER" 29814 >/dev/null 2>&1; then
-            ok "The controller answers on port 29814."
-        else
-            warn "Nothing answers on $CONTROLLER port 29814 from this computer."
-            note "The AP needs UDP 29810 and TCP 29814 to the controller. Check the address and any firewall."
-            confirm "Continue anyway?" N || exit 1
-        fi
-    fi
-}
-
 details() {
     step "Wi-Fi country"
     local default_country="$AP_COUNTRY"
@@ -699,7 +674,6 @@ review_and_write() {
     local model_line="auto (closest Omada model to the radios)"
     is_jidu6101 "$BOARD" && model_line="EAP683 UR"
     echo "  AP address        $AP"
-    echo "  Controller        $CONTROLLER"
     echo "  Shown as model    $model_line"
     echo "  Radios            $BANDS"
     echo "  Wi-Fi country     $COUNTRY"
@@ -726,7 +700,8 @@ install() {
 
 adopt() {
     step "Adopt it in the controller"
-    echo "  1. Open your Omada controller and go to Devices."
+    echo "  1. Open your Omada controller and go to Devices. It must be on the same"
+    echo "     network (LAN) as the AP: the AP finds it by broadcast, as an EAP does."
     echo "  2. The AP shows as Pending within a few seconds, named by its MAC address."
     echo "     Click Adopt."
     echo "  3. If it asks for a username and password, enter admin / admin."
@@ -896,7 +871,6 @@ main() {
     root_password
     label_mac
     network
-    controller
     details
     review_and_write
     install

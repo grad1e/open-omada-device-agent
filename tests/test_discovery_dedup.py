@@ -37,6 +37,11 @@ class _FakeSocket:
     def getsockname(self):
         return ("0.0.0.0", 29810)
 
+    def setsockopt(self, *_option):
+
+        pass
+
+
     def sendto(self, _frame, _target):
         pass
 
@@ -73,7 +78,6 @@ def test_burst_of_pre_adopt_requests_triggers_one_adoption_attempt(monkeypatch):
     monkeypatch.setattr(discovery, "log_inbound", lambda *a, **k: None)
     monkeypatch.setattr(discovery, "run_v2_adoption", reject)
     settings = SimpleNamespace(
-        controller_host="192.0.2.1",
         discovery_port=29810,
         local_discovery_port=0,
         controller_id="controller",
@@ -102,7 +106,6 @@ def _discovery_services(state):
 
     holder = {"state": state}
     settings = SimpleNamespace(
-        controller_host="192.0.2.1",
         discovery_port=29810,
         local_discovery_port=0,
         controller_id="controller",
@@ -122,7 +125,6 @@ def test_forget_during_managed_session_restarts_discovery_as_factory(monkeypatch
 
     services, holder = _discovery_services(state=object())
     advertised = []
-    bootstrap_calls = []
 
     def session_forgotten(**_kwargs):
         holder["state"] = None  # FORGET_REQUEST clears local state
@@ -133,11 +135,6 @@ def test_forget_during_managed_session_restarts_discovery_as_factory(monkeypatch
         return {}
 
     monkeypatch.setattr(discovery, "_run_saved_managed_session", session_forgotten)
-    monkeypatch.setattr(
-        discovery,
-        "_try_bootstrap_managed_reconnect",
-        lambda **_k: bootstrap_calls.append(1) or False,
-    )
     monkeypatch.setattr(discovery.socket, "socket", lambda *_a: _FakeSocket([]))
     monkeypatch.setattr(discovery, "build_discovery", record_discovery)
     monkeypatch.setattr(discovery, "encode_frame", lambda _m: b"\0\0\0\0{}")
@@ -148,7 +145,6 @@ def test_forget_during_managed_session_restarts_discovery_as_factory(monkeypatch
         pass
 
     assert advertised == [False]  # isFactory=true, not managed rediscovery
-    assert bootstrap_calls == []  # no Device Account reconnect after Forget
 
 
 def test_forget_after_fresh_adoption_keeps_the_agent_running(monkeypatch):
@@ -177,7 +173,6 @@ def test_forget_after_fresh_adoption_keeps_the_agent_running(monkeypatch):
     monkeypatch.setattr(discovery, "log_inbound", lambda *a, **k: None)
     monkeypatch.setattr(discovery, "run_v2_adoption", adopt)
     monkeypatch.setattr(discovery, "_run_saved_managed_session", session_then_forget)
-    monkeypatch.setattr(discovery, "_try_bootstrap_managed_reconnect", lambda **_k: False)
 
     try:
         discovery.run(services=services)
@@ -258,6 +253,11 @@ def test_discovery_survives_a_network_unreachable_send(monkeypatch):
             super().__init__([])
             self.sends = 0
 
+        def setsockopt(self, *_option):
+
+            pass
+
+
         def sendto(self, _frame, _target):
             self.sends += 1
             if self.sends == 1:
@@ -268,7 +268,6 @@ def test_discovery_survives_a_network_unreachable_send(monkeypatch):
     monkeypatch.setattr(discovery, "build_discovery", lambda *a, **k: {})
     monkeypatch.setattr(discovery, "encode_frame", lambda _m: b"\0\0\0\0{}")
     settings = SimpleNamespace(
-        controller_host="192.0.2.1",
         discovery_port=29810,
         local_discovery_port=0,
         controller_id="controller",
@@ -300,6 +299,9 @@ def test_once_exits_when_discovery_cannot_be_sent(monkeypatch):
     services, _holder = _discovery_services(state=None)
 
     class _Unroutable(_FakeSocket):
+        def setsockopt(self, *_option):
+            pass
+
         def sendto(self, _frame, _target):
             raise OSError(101, "Network is unreachable")
 

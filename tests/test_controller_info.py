@@ -128,6 +128,11 @@ class _FakeSocket:
     def getsockname(self):
         return ("0.0.0.0", 29810)
 
+    def setsockopt(self, *_option):
+
+        pass
+
+
     def sendto(self, _frame, _target):
         pass
 

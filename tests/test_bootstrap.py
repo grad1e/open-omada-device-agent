@@ -9,7 +9,6 @@ from open_omada_device_agent.contexts.lifecycle.domain import ManagedState
 def test_runtime_uses_injected_settings_for_profile_and_repository(tmp_path):
     settings = replace(
         AgentSettings.from_environment(),
-        controller_host="controller.example.test",
         mac="02:00:00:00:12:34",
         device_name="injected-ap",
         state_file=tmp_path / "managed.json",
@@ -20,7 +19,7 @@ def test_runtime_uses_injected_settings_for_profile_and_repository(tmp_path):
     state = ManagedState(
         version=1,
         mac=identity.mac.value,
-        controller_host=settings.controller_host,
+        controller_host="192.0.2.1",
         controller_id="controller-id",
         manage_port=settings.manage_port,
     )
@@ -34,14 +33,13 @@ def test_runtime_uses_injected_settings_for_profile_and_repository(tmp_path):
 def test_repository_rejects_state_for_a_different_runtime_identity(tmp_path):
     settings = replace(
         AgentSettings.from_environment(),
-        controller_host="controller.example.test",
         state_file=tmp_path / "managed.json",
     )
     runtime = build_runtime(settings)
     foreign = ManagedState(
         version=1,
         mac="02:00:00:00:ff:ff",
-        controller_host=settings.controller_host,
+        controller_host="192.0.2.1",
         controller_id="controller-id",
         manage_port=settings.manage_port,
     )
@@ -78,7 +76,6 @@ def test_capabilities_use_bootstrap_snapshot_not_later_environment(monkeypatch):
 def test_settings_reject_invalid_opennds_gateway_port():
     settings = replace(
         AgentSettings.from_environment(),
-        controller_host="controller.example.test",
         opennds_gateway_port=70000,
     )
 
@@ -89,7 +86,6 @@ def test_settings_reject_invalid_opennds_gateway_port():
 def test_settings_reject_missing_openwrt_lan_target():
     settings = replace(
         AgentSettings.from_environment(),
-        controller_host="controller.example.test",
         openwrt_lan_bridge="",
     )
 
