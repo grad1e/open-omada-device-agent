@@ -131,6 +131,56 @@ def components_after_set(
     return saved
 
 
+# At most one reconnect per this many seconds to retry a failed full sync, so
+# a full sync that keeps failing cannot turn every small SET into a reconnect.
+FULL_SYNC_RETRY_SECONDS = 600.0
+
+
+@dataclass(frozen=True)
+class SetOutcome:
+    """What the session does after answering a SET_REQUEST."""
+
+    save: bool  # write the state file
+    saved_version: int  # configVersion for the state file; 0 asks for a full sync
+    full_sync_pending: bool
+    reconnect: bool  # end the session so the reconnect asks for a full sync
+
+
+def outcome_after_set(
+    *,
+    body: object,
+    errcode: int,
+    applied_version: int,
+    full_sync_pending: bool,
+    now: float,
+    last_retry_at: float | None,
+) -> SetOutcome:
+    """Decide how a SET changes the saved version and whether to resync.
+
+    A failed full sync (``configVersion``) leaves the AP out of date. A later
+    incremental SET only carries its own change, and adding its
+    ``configVersionInc`` to the old version would tell the controller the AP
+    is in sync. The controller does not resend a failed full sync by itself
+    (Observed: lab, 6.3.0.112). So the agent saves version 0, which makes the
+    next reconnect ask for a full sync, and after an incremental SET that
+    applies (the cause may be fixed now) it reconnects to ask for one.
+    """
+    full = isinstance(body, dict) and body.get("configVersion") is not None
+    if errcode != CONFIG_OK:
+        if full:
+            return SetOutcome(True, 0, True, False)
+        return SetOutcome(False, applied_version, full_sync_pending, False)
+    if full or not full_sync_pending:
+        return SetOutcome(True, applied_version, False, False)
+    # One-off commands (rogueApScan) carry no version and are no config change.
+    change = isinstance(body, dict) and body.get("configVersionInc") is not None
+    retry = change and (last_retry_at is None or now - last_retry_at >= FULL_SYNC_RETRY_SECONDS)
+    return SetOutcome(True, 0, True, retry)
+
+
+_last_full_sync_retry_at: float | None = None
+
+
 def _device_credentials(services: ManagedSessionServices, preconnect_body: Mapping[str, Any]) -> tuple[str, str]:
     """Pick the Device Account user name and password MD5 for verification.
 
@@ -185,6 +235,7 @@ def run_v2_adoption(
     known_components: tuple[str, ...] = (),
     services: ManagedSessionServices,
 ) -> AdoptionResult:
+    global _last_full_sync_retry_at
     if not controller_id:
         raise RuntimeError(
             "No controller ID: PRE_ADOPT_REQUEST had no header.dest, OMADA_CONTROLLER_ID is empty "
@@ -452,6 +503,8 @@ def run_v2_adoption(
         # schema. GET/NOTIFY handlers preserve request correlation and return
         # explicit unsupported responses until payload-specific bodies are known.
         notify_id = 0
+        # A reconnect that asked for a full sync stays pending until one applies.
+        full_sync_pending = managed_reconnect and negotiation_config_version == 0
         stale = getattr(services, "notifications", None)
         if stale is not None:
             stale.clear()  # Output for a previous session's checks is stale.
@@ -522,36 +575,60 @@ def run_v2_adoption(
                     dump_json=dump_json,
                     services=services,
                 )
+                outcome = outcome_after_set(
+                    body=message.get("body"),
+                    errcode=set_errcode,
+                    applied_version=applied_config_version,
+                    full_sync_pending=full_sync_pending,
+                    now=time.monotonic(),
+                    last_retry_at=_last_full_sync_retry_at,
+                )
+                if outcome.full_sync_pending and not full_sync_pending:
+                    log.warning(
+                        "A full config sync failed; the AP may be out of date. It asks for a new "
+                        "full sync after the next change that applies, or use Force Provision."
+                    )
+                full_sync_pending = outcome.full_sync_pending
                 if set_errcode != CONFIG_OK:
                     log.error(
                         "Controller SET_REQUEST failed locally: errcode=%d sequenceId=%d",
                         set_errcode,
                         applied_sequence_id,
                     )
-                    continue
-                config_version = applied_config_version
-                sequence_id = applied_sequence_id
-                saved_components = components_after_set(
-                    saved_components, components, applied=True, body=message.get("body")
-                )
-                services.state_repository.save(ManagedState(
-                    version=1,
-                    mac=services.settings.mac,
-                    controller_host=controller_host,
-                    controller_id=controller_id,
-                    manage_port=adopt_port,
-                    site_id=services.settings.site_id,
-                    username=username,
-                    config_version=applied_config_version,
-                    sequence_id=applied_sequence_id,
-                    updated_at=int(time.time()),
-                    components=saved_components,
-                ))
-                log.info(
-                    "Applied controller config envelope: configVersion=%d sequenceId=%d; managed state updated",
-                    applied_config_version,
-                    applied_sequence_id,
-                )
+                else:
+                    # The controller's view of the version, used for the next
+                    # incremental SET's answer, moves on either way.
+                    config_version = applied_config_version
+                    sequence_id = applied_sequence_id
+                    saved_components = components_after_set(
+                        saved_components, components, applied=True, body=message.get("body")
+                    )
+                if outcome.save:
+                    services.state_repository.save(ManagedState(
+                        version=1,
+                        mac=services.settings.mac,
+                        controller_host=controller_host,
+                        controller_id=controller_id,
+                        manage_port=adopt_port,
+                        site_id=services.settings.site_id,
+                        username=username,
+                        config_version=outcome.saved_version,
+                        sequence_id=sequence_id,
+                        updated_at=int(time.time()),
+                        components=saved_components,
+                    ))
+                if set_errcode == CONFIG_OK:
+                    log.info(
+                        "Applied controller config envelope: configVersion=%d sequenceId=%d; managed state updated",
+                        applied_config_version,
+                        applied_sequence_id,
+                    )
+                if outcome.reconnect:
+                    _last_full_sync_retry_at = time.monotonic()
+                    log.warning(
+                        "Reconnecting to ask the controller for the full config sync that failed earlier"
+                    )
+                    return AdoptionResult(managed_ready, controller_id, username)
             elif msg_type == int(MessageType.GET_REQUEST):
                 get_sequence_id, get_errcode = _handle_managed_get_request(
                     sock,

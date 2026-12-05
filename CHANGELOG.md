@@ -14,6 +14,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- After a full config sync fails (for example an SSID the AP cannot run), the
+  AP now asks the controller for a new full sync once you fix the cause in the
+  controller. Before, the next small change told the controller the AP was up
+  to date, and the missed settings only arrived after Force Provision. The
+  retry is a short reconnect, at most once every 10 minutes.
 - On a freshly installed AP, the controller now shows all 5 GHz channels the
   Wi-Fi country allows, such as 149-165 in India. Before, it showed only
   36-48 until the agent restarted. A fresh OpenWrt image has its radios off,
