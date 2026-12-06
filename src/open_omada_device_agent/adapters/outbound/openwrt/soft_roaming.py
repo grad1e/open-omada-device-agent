@@ -17,8 +17,10 @@ ubus ``bss_transition_request``:
   at most one request a minute after that.
 - Only clients that are authorized, not WDS, and announce BSS Transition
   support (extended capability bit 19) are asked.
-- The request has no candidate list, so the client scans and picks any AP
-  of the SSID, a real EAP too. A phone answered such a request with status 7
+- The request lists up to 4 other APs with the same SSID as candidates,
+  strongest first, from a background neighbour scan
+  (``non_stick_candidates.py``). The client may still pick any AP of the
+  SSID, a real EAP too. Without candidates a phone answered with status 7
   ("no suitable candidate") and stayed (Observed: lab).
 - ``disassociation_timer`` stays 0: with a non-zero timer hostapd itself
   disconnects the client when it runs out (hostapd ``wnm_send_bss_tm_req``).
@@ -42,13 +44,14 @@ import re
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .non_stick_candidates import NonStickCandidates
 
 log = logging.getLogger("open_omada.openwrt.non_stick")
 
@@ -79,6 +82,7 @@ class RoamRequest:
     mac: str
     signal: int
     disassociate: bool
+    candidates: tuple[str, ...] = ()
 
     def payload(self) -> dict[str, Any]:
         body: dict[str, Any] = {
@@ -88,6 +92,8 @@ class RoamRequest:
         }
         if self.disassociate:
             body["disassociation_timer"] = DISASSOC_TIMER
+        if self.candidates:
+            body["neighbors"] = list(self.candidates)
         return body
 
 
@@ -179,11 +185,13 @@ class OpenWrtSoftRoaming:
         runner: CommandRunner | None = None,
         clock: Callable[[], float] = time.monotonic,
         policy: NonStickPolicy | None = None,
+        candidates: NonStickCandidates | None = None,
     ) -> None:
         self._state_file = Path(state_file)
         self._runner = runner or SubprocessRunner()
         self._clock = clock
         self._policy = policy or NonStickPolicy()
+        self._candidates = candidates
         self._settings = self._load()
 
     @property
@@ -258,7 +266,12 @@ class OpenWrtSoftRoaming:
                 ]
             )
             snapshot[iface] = self._clients(iface)
-        requests = self._policy.step(self._clock(), snapshot, force=settings.force_disassociation)
+        if self._candidates is not None and self._has_weak_client(snapshot):
+            # Scan now, so the candidates are ready when the client is asked.
+            self._candidates.prefetch()
+        requests = self._with_candidates(
+            self._policy.step(self._clock(), snapshot, force=settings.force_disassociation)
+        )
         for request in requests:
             result = self._runner.run(
                 [
@@ -276,13 +289,49 @@ class OpenWrtSoftRoaming:
                 self._policy.failed(request)
                 continue
             log.info(
-                "Non-Stick: asked %s on %s (%d dBm) to roam%s",
+                "Non-Stick: asked %s on %s (%d dBm) to roam, %d candidate(s)%s",
                 request.mac,
                 request.iface,
                 request.signal,
+                len(request.candidates),
                 ", disconnecting in about 10 s" if request.disassociate else "",
             )
         return requests
+
+    def _has_weak_client(self, snapshot: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> bool:
+        threshold = self._policy.threshold
+        return any(
+            isinstance(info.get("signal"), int)
+            and info["signal"] < threshold
+            and info.get("authorized")
+            and not info.get("wds")
+            and supports_bss_transition(info)
+            for clients in snapshot.values()
+            for info in clients.values()
+        )
+
+    def _with_candidates(self, requests: list[RoamRequest]) -> list[RoamRequest]:
+        if not requests or self._candidates is None:
+            return requests
+        ssids: dict[str, str] = {}
+        out = []
+        for request in requests:
+            if request.iface not in ssids:
+                ssids[request.iface] = self._ssid(request.iface)
+            out.append(replace(request, candidates=self._candidates.for_ssid(ssids[request.iface])))
+        return out
+
+    def _ssid(self, iface: str) -> str:
+        result = self._runner.run(
+            ["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "get_status"]
+        )
+        if result.returncode != 0 or not result.stdout.strip():
+            return ""
+        try:
+            ssid = json.loads(result.stdout).get("ssid")
+        except (ValueError, AttributeError):
+            return ""
+        return ssid if isinstance(ssid, str) else ""
 
     def _interfaces(self) -> list[str]:
         listed = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "list", "hostapd.*"])
