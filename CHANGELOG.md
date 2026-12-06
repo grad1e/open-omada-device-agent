@@ -29,6 +29,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A client that leaves an agent SSID without saying goodbye (for example
+  when it roams to another AP) is now dropped after about 30 s of silence,
+  not 5 minutes. hostapd first checks with a null frame, so a client still in
+  range stays. The controller then moves the client to its new AP sooner. It
+  reaches the AP with the next SSID apply.
 - A client that accepts a Non-Stick roam request and then stops sending is
   now removed from the AP, after one or two 5 s reads. Before, the AP kept it
   for up to 5 minutes, reported it to the controller and asked it to roam
