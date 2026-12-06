@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file.
   candidates in its roam request, strongest first. A phone ignored the
   request without them. The AP scans for them in the background when a
   client's signal turns weak, at most once every 10 minutes. In a lab test a
-  phone answered such a request. Moving a phone with it is not shown yet.
+  phone accepted such a request and moved to the EAP.
 - The agent now finds the controller like an EAP: it broadcasts its
   discovery on the LAN and adopts with the controller that answers. It saves
   that controller's address and reconnects to it after a restart. If that
