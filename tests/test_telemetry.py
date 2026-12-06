@@ -334,6 +334,21 @@ def test_maps_hostapd_clients_to_wireless_client_state():
     assert clients[0].association_time == 42
 
 
+def test_disassociated_hostapd_entries_are_not_clients():
+    clients = hostapd_client_states(
+        OpenWrtWirelessInterface(ifname="wlan0", ssid="guest", band=RadioBand.TWO_G),
+        {
+            "clients": {
+                "02:aa:bb:cc:dd:01": {"assoc": True, "signal": -61},
+                "02:aa:bb:cc:dd:02": {"assoc": False, "signal": -80},
+                "02:aa:bb:cc:dd:03": {"signal": -70},  # older hostapd without the flag
+            }
+        },
+    )
+
+    assert [client.mac for client in clients] == ["02:aa:bb:cc:dd:01", "02:aa:bb:cc:dd:03"]
+
+
 def test_collect_openwrt_wireless_clients_discovers_and_queries_hostapd():
     runner = SequenceRunner(
         results=[
