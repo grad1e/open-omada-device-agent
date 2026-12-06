@@ -341,6 +341,10 @@ def hostapd_client_states(
     for raw_mac, raw_client in raw_clients.items():
         if not isinstance(raw_client, Mapping):
             continue
+        if raw_client.get("assoc") is False:
+            # Disassociated, waiting for hostapd to remove it (for example
+            # after Non-Stick removed a client that roamed away).
+            continue
         try:
             mac = MacAddress(str(raw_mac)).value
         except ValueError:
