@@ -41,19 +41,39 @@ def test_only_an_accepting_answer_counts():
     assert accepted_roam("phy1-ap0", ["x"]) is None
 
 
-def test_messages_are_read_on_one_or_several_lines():
+def test_only_roam_answers_are_parsed_and_a_bad_line_is_skipped():
     lines = [
+        '{ "probe": {"address": "02:aa:bb:cc:dd:03"} }\n',
         '{ "bss-transition-response": {"address": "02:aa:bb:cc:dd:01", "status-code": 0} }\n',
+        '{ "bss-transition-response": {"address": \n',
         "\n",
-        "{\n",
-        '  "bss-transition-response": {"address": "02:aa:bb:cc:dd:02",\n',
-        '  "status-code": 0}\n',
-        "}\n",
+        '{ "bss-transition-response": {"address": "02:aa:bb:cc:dd:02", "status-code": 0} }\n',
     ]
 
     messages = list(json_messages(lines))
 
     assert [m["bss-transition-response"]["address"] for m in messages] == [MAC, OTHER]
+
+
+def test_a_run_that_ends_early_waits_before_subscribing_again():
+    runs = []
+    slept = []
+    clock = [0.0]
+
+    def lines(iface, stop):
+        runs.append(iface)
+        if len(runs) == 1:
+            return []  # no hostapd object yet: ubus exits at once
+        clock[0] += 60.0  # a full bounded run
+        if len(runs) == 3:
+            stop.set()
+        return []
+
+    watch = BssTransitionWatch(lines, sleep=slept.append, clock=lambda: clock[0])
+    watch._run("phy1-ap0", threading.Event())
+
+    assert runs == ["phy1-ap0"] * 3
+    assert slept == [5.0]
 
 
 def test_watch_collects_answers_per_interface_and_stops_removed_interfaces():
