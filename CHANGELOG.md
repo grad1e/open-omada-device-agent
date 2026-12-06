@@ -33,8 +33,9 @@ All notable changes to this project are documented in this file.
   now removed from the AP, after one or two 5 s reads. Before, the AP kept it
   for up to 5 minutes, reported it to the controller and asked it to roam
   again. A client that keeps sending is not removed. Not yet tested on
-  hardware. Whether the controller then stops showing the client on this AP
-  is not known yet.
+  hardware. A client that roams away by itself is still kept for up to
+  5 minutes. The controller then keeps any client, also on a real EAP,
+  for about 5 more minutes.
 - The AP no longer reports a station that hostapd lists as not associated.
 - The deploy script could fail to start the agent on an AP without
   `setsid`: its fallback `start-stop-daemon` call had no pid file, so BusyBox
