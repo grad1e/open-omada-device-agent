@@ -805,6 +805,9 @@ def _default_sections(
     )
 
 
+CLIENT_INACTIVITY_SECONDS = 30
+
+
 def _wlan_lines(
     wlan: WirelessNetwork,
     capabilities: PlatformCapabilities,
@@ -839,6 +842,12 @@ def _wlan_lines(
         _set("wireless", section, "ssid", wlan.name),
         _set("wireless", section, "hidden", "0" if wlan.broadcast is not False else "1"),
         _set("wireless", section, RATE_CONTROL_SSID_OPTION, ",".join(str(code) for code in _rate_codes(wlan))),
+        # A client that moves to another AP often does not tell this one.
+        # After this many silent seconds hostapd sends it a null frame and
+        # drops it when the frame is not acknowledged. hostapd's default is
+        # 300 s, and until then the controller shows the client here. A real
+        # EAP drops such a client within seconds (Observed: lab).
+        _set("wireless", section, "max_inactivity", str(CLIENT_INACTIVITY_SECONDS)),
     ]
     if wlan.client_isolation is not None:
         lines.append(_set("wireless", section, "isolate", "1" if wlan.client_isolation else "0"))
