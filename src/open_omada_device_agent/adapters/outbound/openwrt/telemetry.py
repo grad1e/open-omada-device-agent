@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ....contexts.clients.domain import ClientRadioBand, WirelessClientState
@@ -168,8 +168,53 @@ class OpenWrtHostapdClientTelemetry:
             except json.JSONDecodeError:
                 continue
             if isinstance(hostapd_status, Mapping):
-                clients.extend(hostapd_client_states(interface, hostapd_status))
+                states = hostapd_client_states(interface, hostapd_status)
+                if states:
+                    states = with_connected_seconds(
+                        states, self._station_connected_seconds(interface.ifname)
+                    )
+                clients.extend(states)
         return tuple(sorted(clients, key=lambda client: client.mac))
+
+    def _station_connected_seconds(self, ifname: str) -> dict[str, int]:
+        # hostapd's get_clients in OpenWrt's wpad has no connected time; iw has.
+        try:
+            result = self._runner.run(["iw", "dev", ifname, "station", "dump"])
+        except OSError:
+            return {}
+        if result.returncode != 0:
+            return {}
+        return parse_station_connected_seconds(result.stdout)
+
+
+_STATION_LINE = re.compile(r"^Station\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b")
+_CONNECTED_LINE = re.compile(r"^\s*connected time:\s*(\d+)\s*seconds?\b")
+
+
+def parse_station_connected_seconds(text: str) -> dict[str, int]:
+    """Connected seconds per station MAC from ``iw dev <if> station dump``."""
+    seconds: dict[str, int] = {}
+    station: str | None = None
+    for line in text.splitlines():
+        match = _STATION_LINE.match(line)
+        if match:
+            station = match.group(1).lower()
+            continue
+        match = _CONNECTED_LINE.match(line)
+        if match and station is not None:
+            seconds[station] = int(match.group(1))
+    return seconds
+
+
+def with_connected_seconds(
+    clients: tuple[WirelessClientState, ...], connected: Mapping[str, int]
+) -> tuple[WirelessClientState, ...]:
+    return tuple(
+        replace(client, connected_seconds=connected[client.mac])
+        if client.mac in connected
+        else client
+        for client in clients
+    )
 
 
 def collect_openwrt_wireless_inform(

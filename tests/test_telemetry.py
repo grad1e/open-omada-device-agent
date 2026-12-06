@@ -362,6 +362,10 @@ def test_collect_openwrt_wireless_clients_discovers_and_queries_hostapd():
                 returncode=0,
                 stdout=json.dumps({"clients": {"aa:bb:cc:dd:ee:ff": {"signal": -60}}}),
             ),
+            CommandResult(
+                returncode=0,
+                stdout="Station aa:bb:cc:dd:ee:ff (on wlan0)\n\tconnected time:\t12 seconds\n",
+            ),
         ],
         calls=[],
     )
@@ -370,9 +374,11 @@ def test_collect_openwrt_wireless_clients_discovers_and_queries_hostapd():
     clients = collect_openwrt_wireless_clients(capabilities=caps, runner=runner)
 
     assert [client.mac for client in clients] == ["aa:bb:cc:dd:ee:ff"]
+    assert clients[0].connected_seconds == 12
     assert runner.calls == [
         ("ubus", "call", "network.wireless", "status"),
         ("ubus", "call", "hostapd.wlan0", "get_clients"),
+        ("iw", "dev", "wlan0", "station", "dump"),
     ]
 
 

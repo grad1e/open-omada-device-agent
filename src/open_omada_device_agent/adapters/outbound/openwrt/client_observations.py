@@ -115,6 +115,8 @@ def client_stats_payload(clients: tuple[WirelessClientState, ...]) -> list[dict]
             item["txR"] = client.tx_rate
         if client.association_time is not None:
             item["aTime"] = client.association_time
+        if client.connected_seconds is not None:
+            item["time"] = omada_connected_time(client.connected_seconds)
         payload.append(item)
     return payload
 
@@ -186,7 +188,26 @@ def _merge_client(
             if overlay.association_time is not None
             else base.association_time
         ),
+        connected_seconds=(
+            overlay.connected_seconds
+            if overlay.connected_seconds is not None
+            else base.connected_seconds
+        ),
     )
+
+
+def omada_connected_time(seconds: int) -> str:
+    """How long a client has been connected, as the controller reads ``time``.
+
+    The controller parses "<days> days <h>:<m>:<s>" and takes the connection
+    start as the INFORM time minus this value. Without it the start is the
+    INFORM time itself (Observed: controller 6.3.0.112 client code).
+    """
+    seconds = max(0, int(seconds))
+    days, rest = divmod(seconds, 86400)
+    hours, rest = divmod(rest, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{days} days {hours:02d}:{minutes:02d}:{secs:02d}"
 
 
 def _radio_id(radio: ClientRadioBand) -> int | str:

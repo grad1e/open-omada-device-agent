@@ -84,5 +84,8 @@ class WirelessClientState:
     rx_rate: int | None = None
     tx_rate: int | None = None
     association_time: int | None = None
+    # Seconds since the client associated (Omada ``time``).
+    connected_seconds: int | None = None
+
     def __post_init__(self) -> None:
         object.__setattr__(self, "mac", MacAddress(self.mac).value)
