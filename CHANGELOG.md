@@ -29,6 +29,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A client that accepts a Non-Stick roam request is now removed from the
+  AP about 5 to 10 s after it leaves. Before, the AP kept it for 5 minutes:
+  the controller still showed it on this AP, and Non-Stick asked it to roam
+  again. A client that keeps sending is not removed.
 - The deploy script could fail to start the agent on an AP without
   `setsid`: its fallback `start-stop-daemon` call had no pid file, so BusyBox
   refused to start it while any shell ran.
