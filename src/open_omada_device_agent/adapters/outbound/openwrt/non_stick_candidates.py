@@ -7,14 +7,18 @@ length and marks the request as carrying a preferred candidate list
 
 The candidates are other APs with the same SSID, found by the scan the
 Rogue AP view uses (``iw dev <if> scan ap-force``). They are ordered by the
-signal this AP hears from them, strongest first. That is a guess at what is
-near the client: the AP cannot see what the client hears (Inferred).
+signal this AP hears from them, strongest first, with APs on the client's
+band first, so a 5 GHz client is not sent to 2.4 GHz just because 2.4 GHz
+carries farther. That is a guess at what is near the client: the AP cannot
+see what the client hears (Inferred). The Security bit is always set: the
+agent assumes an AP with the same SSID uses the same security (Inferred).
 
 A scan takes a few seconds per radio and pauses the radio briefly, so it
 runs in the background, only when a client reads weak, and at most once
 every 10 minutes. A client is asked after three weak reads (about 10 s), so
 the scan has usually finished by then. When it has not, the request goes
-out with no candidates, as before.
+out with no candidates, as before. A scan that finds nothing (or fails, for
+example while a Rogue AP scan holds the radio) is retried after 2 minutes.
 """
 from __future__ import annotations
 
@@ -41,6 +45,7 @@ log = logging.getLogger("open_omada.openwrt.non_stick")
 
 MAX_CANDIDATES = 4
 SCAN_MAX_AGE_SECONDS = 600.0
+EMPTY_SCAN_RETRY_SECONDS = 120.0
 
 # Neighbor Report BSSID Information (IEEE 802.11-2020 9.4.2.36).
 _REACHABLE = 0x3
@@ -120,14 +125,23 @@ def neighbor_report_hex(neighbour: NeighbourAp, preference: int) -> str | None:
     return body.hex()
 
 
-def candidates_for_ssid(neighbours: Iterable[NeighbourAp], ssid: str) -> tuple[str, ...]:
-    """Same-SSID APs, strongest first, with preference 255, 254, ..."""
+def _same_band(a: RadioBand, b: RadioBand | None) -> bool:
+    five = (RadioBand.FIVE_G, RadioBand.FIVE_G2)
+    return a is b or (a in five and b in five)
+
+
+def candidates_for_ssid(
+    neighbours: Iterable[NeighbourAp], ssid: str, band: RadioBand | None = None
+) -> tuple[str, ...]:
+    """Same-SSID APs, the client's band first, then strongest first.
+
+    Preferences go 255, 254, ... in that order.
+    """
     if not ssid:
         return ()
     matching = sorted(
         (n for n in neighbours if n.ssid == ssid and n.signal is not None),
-        key=lambda n: n.signal,  # type: ignore[arg-type, return-value]
-        reverse=True,
+        key=lambda n: (not _same_band(n.band, band), -(n.signal or 0)),
     )
     reports: list[str] = []
     for neighbour in matching:
@@ -147,6 +161,7 @@ class NonStickCandidates:
     clock: Callable[[], float] = time.monotonic
     start_thread: Callable[[Callable[[], None]], None] = _daemon_thread
     max_age: float = SCAN_MAX_AGE_SECONDS
+    empty_retry: float = EMPTY_SCAN_RETRY_SECONDS
     _results: tuple[NeighbourAp, ...] = ()
     _scanned_at: float | None = None
     _running: bool = False
@@ -155,18 +170,19 @@ class NonStickCandidates:
     def prefetch(self) -> None:
         """Start a scan in the background when the last one is old."""
         with self._lock:
-            stale = self._scanned_at is None or self.clock() - self._scanned_at >= self.max_age
+            wait = self.max_age if self._results else self.empty_retry
+            stale = self._scanned_at is None or self.clock() - self._scanned_at >= wait
             start = stale and not self._running
             if start:
                 self._running = True
         if start:
             self.start_thread(self._refresh)
 
-    def for_ssid(self, ssid: str) -> tuple[str, ...]:
+    def for_ssid(self, ssid: str, band: RadioBand | None = None) -> tuple[str, ...]:
         self.prefetch()
         with self._lock:
             results = self._results
-        return candidates_for_ssid(results, ssid)
+        return candidates_for_ssid(results, ssid, band)
 
     def _refresh(self) -> None:
         results: tuple[NeighbourAp, ...] = ()
@@ -175,7 +191,6 @@ class NonStickCandidates:
         except Exception:  # noqa: BLE001 - a failed scan must not stop Non-Stick
             log.exception("Non-Stick: neighbour scan failed")
         with self._lock:
-            # A failed scan also waits max_age, so a busy radio is not rescanned often.
             self._results = results
             self._scanned_at = self.clock()
             self._running = False

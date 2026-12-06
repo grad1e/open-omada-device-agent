@@ -119,7 +119,7 @@ def test_first_ask_starts_a_scan_and_later_asks_use_it():
 
 
 def test_scan_is_repeated_only_after_ten_minutes():
-    scans = _Scans([])
+    scans = _Scans([_ap("02:aa:bb:cc:dd:02", -50)])
     now = [0.0]
     cache = NonStickCandidates(scans, clock=lambda: now[0], start_thread=lambda run: run())
 
@@ -131,6 +131,37 @@ def test_scan_is_repeated_only_after_ten_minutes():
     now[0] = 600.0
     cache.for_ssid(SSID)
     assert scans.count == 2
+
+
+def test_empty_scan_is_retried_after_two_minutes():
+    scans = _Scans([])
+    now = [0.0]
+    cache = NonStickCandidates(scans, clock=lambda: now[0], start_thread=lambda run: run())
+
+    cache.for_ssid(SSID)
+    now[0] = 119.0
+    cache.for_ssid(SSID)
+    assert scans.count == 1
+
+    now[0] = 120.0
+    cache.for_ssid(SSID)
+    assert scans.count == 2
+
+
+def test_clients_band_comes_first_then_signal():
+    neighbours = [
+        _ap("02:aa:bb:cc:dd:02", -45, band=RadioBand.TWO_G, channel=6, phy=PM_11NG),
+        _ap("02:aa:bb:cc:dd:03", -65),
+        _ap("02:aa:bb:cc:dd:04", -60, band=RadioBand.FIVE_G2, channel=100),
+    ]
+
+    on_5g = candidates_for_ssid(neighbours, SSID, RadioBand.FIVE_G)
+    on_2g = candidates_for_ssid(neighbours, SSID, RadioBand.TWO_G)
+    unknown = candidates_for_ssid(neighbours, SSID)
+
+    assert [r[:12] for r in on_5g] == ["02aabbccdd04", "02aabbccdd03", "02aabbccdd02"]
+    assert [r[:12] for r in on_2g] == ["02aabbccdd02", "02aabbccdd04", "02aabbccdd03"]
+    assert [r[:12] for r in unknown] == ["02aabbccdd02", "02aabbccdd04", "02aabbccdd03"]
 
 
 def test_failed_scan_gives_no_candidates_and_waits():
@@ -167,7 +198,7 @@ class _Hostapd:
             client = {"authorized": True, "wds": False, "signal": self.signal, "extended_capabilities": BTM_CAPS}
             return CommandResult(0, json.dumps({"clients": {MAC: client}}))
         if args[-1] == "get_status":
-            return CommandResult(0, json.dumps({"ssid": self.ssid, "channel": 36}))
+            return CommandResult(0, json.dumps({"ssid": self.ssid, "freq": 5180, "channel": 36}))
         if args[-2] in ("bss_transition_request", "bss_mgmt_enable"):
             return CommandResult(0)
         return CommandResult(1)
@@ -195,14 +226,22 @@ def _run_port(tmp_path, runner, candidates):
 def test_roam_request_lists_same_ssid_candidates(tmp_path, caplog):
     caplog.set_level("INFO")
     runner = _Hostapd()
-    scans = _Scans([_ap("02:aa:bb:cc:dd:02", -60), _ap("02:aa:bb:cc:dd:03", -50, ssid="OtherNet")])
+    scans = _Scans([
+        _ap("02:aa:bb:cc:dd:02", -60),
+        _ap("02:aa:bb:cc:dd:03", -50, ssid="OtherNet"),
+        _ap("02:aa:bb:cc:dd:04", -40, band=RadioBand.TWO_G, channel=6, phy=PM_11NG),
+    ])
     cache = NonStickCandidates(scans, start_thread=lambda run: run())
 
     _run_port(tmp_path, runner, cache)
 
     assert len(runner.requests) == 1
-    assert runner.requests[0]["neighbors"] == ["02aabbccdd02" + "07180000" + "732409" + "0301ff"]
-    assert "1 candidate(s)" in caplog.text
+    # The interface is on 5180 MHz, so the 5 GHz AP comes before the stronger 2.4 GHz one.
+    assert runner.requests[0]["neighbors"] == [
+        "02aabbccdd02" + "07180000" + "732409" + "0301ff",
+        "02aabbccdd04" + "07080000" + "510607" + "0301fe",
+    ]
+    assert "2 candidate(s)" in caplog.text
 
 
 def test_no_get_status_or_scan_while_no_client_is_asked(tmp_path):
