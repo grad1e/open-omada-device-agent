@@ -23,6 +23,7 @@ from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
+from ..adapters.outbound.openwrt.bss_transition_watch import BssTransitionWatch
 from ..adapters.outbound.openwrt.soft_roaming import OpenWrtSoftRoaming
 from ..adapters.outbound.openwrt.non_stick_candidates import NonStickCandidates
 from ..adapters.outbound.openwrt.lldp import OpenWrtLldpAdapter
@@ -163,6 +164,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         candidates=NonStickCandidates(rogue_ap_scanner.scan_now)
         if capabilities.supports_rogue_ap_scan
         else None,
+        watch=BssTransitionWatch() if capabilities.supports_non_stick else None,
     )
     if capabilities.supports_non_stick:
         # Runs while the controller is away too, like an EAP.

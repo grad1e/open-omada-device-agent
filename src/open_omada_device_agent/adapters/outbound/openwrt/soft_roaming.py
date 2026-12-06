@@ -31,6 +31,14 @@ ubus ``bss_transition_request``:
   a client with no other AP in range is disconnected at most once every
   5 minutes.
 
+A client that accepts a request (``bss-transition-response`` with status 0,
+see ``bss_transition_watch.py``) and then sends nothing for one 5 s read is
+removed from hostapd with ``del_client`` (reason 12, BSS Transition, no
+ban). Without that, hostapd keeps it for 5 minutes, the agent reports it to
+the controller on this AP, and Non-Stick asks it to roam again (Observed:
+lab). A client that keeps sending is left alone and is checked for at most
+a minute.
+
 The level and timings are the agent's choice; the controller sends none.
 Ping-Pong Suppression and AI Roaming are logged, not applied. The settings
 are kept in a state file, because a plain reconnect does not send them
@@ -51,6 +59,7 @@ from typing import Any
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import RadioBand
+from .bss_transition_watch import BssTransitionWatch
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .non_stick_candidates import NonStickCandidates
 from .rogue_ap_scan import band_for_frequency
@@ -67,6 +76,8 @@ KICK_BACKOFF_SECONDS = 300.0
 VALIDITY_PERIOD = 100
 DISASSOC_TIMER = 100
 UBUS_CALL_TIMEOUT = "5"
+LEAVE_CHECK_SECONDS = 60.0  # how long to watch a client that accepted a roam
+REASON_BSS_TRANSITION = 12  # IEEE 802.11 reason: disassociated because of BSS Transition
 
 _IFACE = re.compile(r"^[A-Za-z0-9_.-]+$")
 _MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
@@ -103,6 +114,12 @@ def supports_bss_transition(client: Mapping[str, Any]) -> bool:
     """Extended capability bit 19 (BSS Transition), from hostapd ``get_clients``."""
     caps = client.get("extended_capabilities")
     return isinstance(caps, list) and len(caps) > 2 and isinstance(caps[2], int) and bool(caps[2] & 0x08)
+
+
+@dataclass
+class _PendingLeave:
+    accepted_at: float
+    rx_packets: int | None = None
 
 
 @dataclass
@@ -188,12 +205,15 @@ class OpenWrtSoftRoaming:
         clock: Callable[[], float] = time.monotonic,
         policy: NonStickPolicy | None = None,
         candidates: NonStickCandidates | None = None,
+        watch: BssTransitionWatch | None = None,
     ) -> None:
         self._state_file = Path(state_file)
         self._runner = runner or SubprocessRunner()
         self._clock = clock
         self._policy = policy or NonStickPolicy()
         self._candidates = candidates
+        self._watch = watch
+        self._leaving: dict[tuple[str, str], _PendingLeave] = {}
         self._settings = self._load()
 
     @property
@@ -258,9 +278,15 @@ class OpenWrtSoftRoaming:
         if not settings.enabled:
             # Counts from before must not carry over when Non-Stick comes back.
             self._policy.forget_clients()
+            self._leaving.clear()
+            if self._watch is not None:
+                self._watch.watch(())
             return []
-        snapshot = {}
-        for iface in self._interfaces():
+        interfaces = self._interfaces()
+        if self._watch is not None:
+            self._watch.watch(interfaces)
+        snapshot: dict[str, dict[str, Mapping[str, Any]]] = {}
+        for iface in interfaces:
             self._runner.run(
                 [
                     "ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}",
@@ -268,6 +294,7 @@ class OpenWrtSoftRoaming:
                 ]
             )
             snapshot[iface] = self._clients(iface)
+        self._remove_departed(snapshot)
         if self._candidates is not None and self._has_weak_client(snapshot):
             # Scan now, so the candidates are ready when the client is asked.
             self._candidates.prefetch()
@@ -299,6 +326,43 @@ class OpenWrtSoftRoaming:
                 ", disconnecting in about 10 s" if request.disassociate else "",
             )
         return requests
+
+    def _remove_departed(self, snapshot: dict[str, dict[str, Mapping[str, Any]]]) -> None:
+        """Remove clients that accepted a roam and then went quiet; drop them from ``snapshot``."""
+        now = self._clock()
+        if self._watch is not None:
+            for roam in self._watch.take():
+                self._leaving[(roam.iface, roam.mac)] = _PendingLeave(now)
+        for key, pending in list(self._leaving.items()):
+            iface, mac = key
+            info = snapshot.get(iface, {}).get(mac)
+            rx = _rx_packets(info) if info is not None else None
+            if rx is None or now - pending.accepted_at > LEAVE_CHECK_SECONDS:
+                # Gone already, no counter to compare, or it stayed.
+                del self._leaving[key]
+                continue
+            if pending.rx_packets is None or rx != pending.rx_packets:
+                pending.rx_packets = rx
+                continue
+            del self._leaving[key]
+            result = self._runner.run(
+                [
+                    "ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "del_client",
+                    json.dumps(
+                        {"addr": mac, "reason": REASON_BSS_TRANSITION, "deauth": False, "ban_time": 0}
+                    ),
+                ]
+            )
+            if result.returncode != 0:
+                log.warning(
+                    "Non-Stick: could not remove %s from %s after it roamed: %s",
+                    mac,
+                    iface,
+                    (result.stderr or result.stdout or f"exit {result.returncode}").strip(),
+                )
+                continue
+            snapshot[iface].pop(mac, None)
+            log.info("Non-Stick: %s left %s after accepting a roam request; removed it", mac, iface)
 
     def _has_weak_client(self, snapshot: Mapping[str, Mapping[str, Mapping[str, Any]]]) -> bool:
         threshold = self._policy.threshold
@@ -391,3 +455,9 @@ class OpenWrtSoftRoaming:
             )
         )
         tmp.replace(self._state_file)
+
+
+def _rx_packets(info: Mapping[str, Any]) -> int | None:
+    packets = info.get("packets")
+    rx = packets.get("rx") if isinstance(packets, Mapping) else None
+    return rx if isinstance(rx, int) and not isinstance(rx, bool) else None
