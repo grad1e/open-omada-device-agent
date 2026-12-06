@@ -8,9 +8,12 @@ the controller and Non-Stick would ask it to roam again (Observed: lab,
 
 hostapd sends a ``bss-transition-response`` ubus notification for every
 answer, with ``status-code`` 0 when the client accepts (Observed: the same
-answer shows in the system log as ``BSS-TM-RESP ... status_code=0``). The
+answer shows in the system log as ``BSS-TM-RESP ... status_code=0``; the
+notification and field names are in the ``wpad`` 25.12 binary). The
 notification names no interface, so there is one ``ubus subscribe`` process
-per hostapd interface.
+per hostapd interface. Each runs for at most a minute (``ubus -t``) and then
+subscribes again, so it never stays attached to a hostapd object that a wifi
+reload replaced.
 """
 from __future__ import annotations
 
@@ -27,7 +30,9 @@ from typing import Any
 log = logging.getLogger("open_omada.openwrt.non_stick")
 
 _MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
-RESTART_SECONDS = 5.0
+SUBSCRIBE_SECONDS = 60  # one ``ubus subscribe`` run, then subscribe again
+RESTART_SECONDS = 5.0  # wait after a run that ended early (no hostapd object yet)
+_NOTIFICATION = "bss-transition-response"
 
 
 @dataclass(frozen=True)
@@ -52,26 +57,22 @@ def accepted_roam(iface: str, message: Any) -> AcceptedRoam | None:
 
 
 def json_messages(lines: Iterable[str]) -> Iterator[Any]:
-    """JSON values from ``ubus subscribe`` output, one or more lines each."""
-    buffer = ""
+    """Roam answers from ``ubus subscribe`` output, which prints one JSON object per line.
+
+    Other notifications are skipped without parsing them.
+    """
     for line in lines:
-        buffer += line
-        if not buffer.strip():
-            buffer = ""
+        if _NOTIFICATION not in line:
             continue
         try:
-            value = json.loads(buffer)
+            yield json.loads(line)
         except ValueError:
-            if len(buffer) > 65536:
-                buffer = ""
-            continue
-        buffer = ""
-        yield value
+            log.debug("Ignoring unreadable hostapd notification: %.200s", line)
 
 
 def _subscribe_lines(iface: str, stop: threading.Event) -> Iterator[str]:
     process = subprocess.Popen(
-        ["ubus", "subscribe", f"hostapd.{iface}"],
+        ["ubus", "-t", str(SUBSCRIBE_SECONDS), "subscribe", f"hostapd.{iface}"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
@@ -100,9 +101,11 @@ class BssTransitionWatch:
         lines: Callable[[str, threading.Event], Iterable[str]] = _subscribe_lines,
         *,
         sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._lines = lines
         self._sleep = sleep
+        self._clock = clock
         self._lock = threading.Lock()
         self._accepted: list[AcceptedRoam] = []
         self._watchers: dict[str, threading.Event] = {}
@@ -130,6 +133,7 @@ class BssTransitionWatch:
 
     def _run(self, iface: str, stop: threading.Event) -> None:
         while not stop.is_set():
+            started = self._clock()
             try:
                 for message in json_messages(self._lines(iface, stop)):
                     roam = accepted_roam(iface, message)
@@ -143,6 +147,6 @@ class BssTransitionWatch:
                         self.add(roam)
             except Exception:  # noqa: BLE001 - keep watching
                 log.exception("Watching hostapd.%s for roam answers failed", iface)
-            if not stop.is_set():
-                # hostapd restarted (wifi reload) or ubus exited: subscribe again.
+            if not stop.is_set() and self._clock() - started < RESTART_SECONDS:
+                # No hostapd object (wifi down or reloading): wait before trying again.
                 self._sleep(RESTART_SECONDS)
