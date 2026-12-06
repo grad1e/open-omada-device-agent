@@ -125,6 +125,7 @@ Status: ✅
   - Removed: the bootstrap reconnect for agents adopted before the state file existed. It needed a set host. Such an AP now starts as a factory device and may need a Forget and a new Adopt (Inferred: not tested; no agent this old is known to be in use).
   - Validated (lab, Controller 6.3.0.112 in Docker on a Mac, the agent on the same Mac as a test AP, no host set): the controller logged the device as discovered on the first broadcast and listed it as Pending with the Mac's LAN address. The PRE_ADOPT came from the Mac's LAN address, the AP adopted on the first Adopt click, and the state file held that address. After an agent restart it reconnected to that address without a broadcast or an Adopt click. The controller logged no errors, only the `CONNECTED_ERROR` status blip at restart.
   - Validated (same lab, after the setting was removed): with a leftover `OMADA_CONTROLLER_HOST=192.0.2.1` the agent logged the warning, broadcast, adopted on the first click and saved the lab controller's address, not 192.0.2.1.
+  - Validated (same lab, the Jio on OpenWrt 25.12, on the same LAN as the Mac): after a Forget the Jio broadcast as a factory device, the controller in Docker on the Mac listed it as Pending, and it adopted on the first click. So a LAN broadcast from another host reaches a controller in Docker on a Mac (its UDP 29810 is published on the host).
   - Observed: the home controller (6.3.14.2, a gateway on the same LAN) also listed a broadcasting test AP as Pending. Any controller on the LAN sees the AP, as with an EAP.
   - Not tested: on OpenWrt, and with two controllers that both send PRE_ADOPT (the agent takes the first; the other is not answered while the first session runs, Inferred from the code).
   - Limit: a broadcast does not cross a router. A controller in another subnet or the cloud cannot find the AP until the agent reads DHCP option 138 (see [Controller in another subnet](#controller-in-another-subnet)).
@@ -204,7 +205,8 @@ Status: 🟡
 - Unsupported keys return local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged).
 - A failed full sync (`configVersion`) is retried.
   - Observed (lab, 6.3.0.112): the Jio refused a full sync because of a WPA-Enterprise SSID it could not run. The controller did not resend it. The next incremental SET (`configVersionInc` 1) was answered with the old version plus 1, so the controller treated the AP as in sync. An SSID from the failed sync only arrived after Force Provision.
-  - Now the agent saves version 0 after a failed full sync, so a restart asks for a full sync. After the next incremental SET that applies, it reconnects and asks for a full sync again (Inferred: unit tests only, not yet run in the lab). Reporting version 0 at reconnect brings a full sync (Observed, see [Site roaming settings](#site-roaming-settings-wireless-features)).
+  - Now the agent saves version 0 after a failed full sync, so a restart asks for a full sync. After the next incremental SET that applies, it reconnects and asks for a full sync again. Reporting version 0 at reconnect brings a full sync (Observed, see [Site roaming settings](#site-roaming-settings-wireless-features)).
+  - Validated (lab, Controller 6.3.0.112, Jio on OpenWrt 25.12): an SSID with a VLAN pool of `20,21` made a Force Provision full sync (`configVersion` 3) fail, and the agent saved version 0. After the pool was removed, the next incremental SET (`configVersionInc` 1) applied, the agent reconnected 3 s later with version 0, and the controller sent a full sync (`configVersion` 4) that applied. The agent saved version 4 and did not reconnect again. The controller logged no errors, only the `CONNECTED_ERROR` status blip at each reconnect.
   - It retries at most once every 10 minutes, so a full sync that keeps failing does not turn every change into a reconnect. Each retry shows a short disconnect in the controller.
   - A one-off command (`rogueApScan`) does not start a retry.
   - This also works when the full sync at adoption fails. The agent has no version yet, so it answers the next incremental SET from version 0 instead of failing it.
@@ -881,20 +883,7 @@ Known gaps deliberately not being worked on now, and why.
 - [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
-- [Lab check of the full-sync retry](#lab-check-of-the-full-sync-retry)
 - [Controller in another subnet](#controller-in-another-subnet)
-
-### Lab check of the full-sync retry
-
-Why it is parked:
-
-- The [SET](#set) retry after a failed full sync is covered by unit tests only. No test runs the whole session.
-
-What would unblock it (est. 30 min with the Jio on the lab controller):
-
-1. Add an SSID the Jio cannot run (WPA-Enterprise with `wpad-basic`, or one more SSID than fits), then Force Provision. The agent logs "A full config sync failed".
-2. Add a plain SSID, then delete or turn off the SSID that does not fit.
-3. Expect "Reconnecting to ask the controller for the full config sync", a full sync, and the plain SSID on the Jio without Force Provision.
 
 ### Controller in another subnet
 
