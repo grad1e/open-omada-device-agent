@@ -704,12 +704,14 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
 - A full sync (adoption, or `configVersion` 0) carries both keys. A reconnect that reports the saved `configVersion` gets nothing. When the component list changed since the last session, the agent reports `configVersion` 0 once to get them (Observed). It saves the new list only after a full SET is applied, so a failed sync is asked for again.
 - Non-Stick Roaming (the agent's own code; client reaction is Inferred from one phone test):
   - On an EAP it seems to send an 802.11v roam suggestion below a built-in level and let the client choose (Inferred: TP-Link community posts, which put the level near -70 dBm on 2.4 GHz and -74 dBm on 5 GHz).
-  - Every 5 s the agent reads each hostapd interface's clients (`ubus call hostapd.<iface> get_clients`). A client whose `signal` stays below -72 dBm for three reads in a row (about 10 s) gets `bss_transition_request` with `disassociation_imminent` false and no candidate list. A client gets a minute after joining first, and at most one request a minute.
+  - Every 5 s the agent reads each hostapd interface's clients (`ubus call hostapd.<iface> get_clients`). A client whose `signal` stays below -72 dBm for three reads in a row (about 10 s) gets `bss_transition_request` with `disassociation_imminent` false. A client gets a minute after joining first, and at most one request a minute.
   - Only clients that are authorized, not WDS, and announce BSS Transition (extended capability bit 19) are asked.
   - Before each read the agent calls `bss_mgmt_enable` with `bss_transition` true on each interface, as usteer does, so the beacons announce BSS Transition. OpenWrt sets `bss_transition` only on SSIDs with Load Balance, and a client may ignore a request from an AP that does not announce it (Inferred). The call drops no clients and does nothing when it is already on. It stays on until hostapd restarts, also after Non-Stick is turned off.
-  - With no candidate list the client scans and picks any AP of the SSID, a real EAP too. Observed: lab, a phone at -63 dBm answered a bare request with status 7 ("no suitable candidate") and stayed connected.
+  - The request carries up to 4 candidates in `neighbors`: other APs with the same SSID (the interface's `ssid` from `get_status`), strongest first, with preference 255, 254 and so on. Each is a Neighbor Report element body in hex (BSSID, BSSID info with reachable, security and the HT/VHT/HE bits, operating class, channel, PHY type, and subelement 3 with the preference). hostapd adds the element header and sets the "preferred candidate list included" bit. The format follows hostapd's `ubus.c` and usteer. Unit tested only.
+  - The candidates come from the same scan as the Rogue AP view (`iw dev <if> scan ap-force`). The scan runs in the background when a client first reads weak, at most once every 10 minutes, so it has usually finished when the client is asked about 10 s later. If not, the request goes out with no candidates. Inferred: the AP orders the candidates by the signal it hears from them, which is only a guess at what the client hears. The client may still pick an AP that is not listed.
+  - Without a candidate list the client scans and picks any AP of the SSID, a real EAP too. Observed: lab, a phone at -63 dBm answered a bare request with status 7 ("no suitable candidate") and stayed connected.
   - Observed (home test, lab controller 6.3.0.112, Jio and an EAP225-Outdoor v3 on one SSID, no Band Steering since usteer was not installed, Load Balance not checked): a phone next to the EAP225 stayed on the Jio's 5 GHz radio at -60 to -74 dBm. At -72 dBm it never had three weak reads in a row, so no request was sent. With a test level of -60 dBm, one request went out at -63 dBm. The phone stayed, and hostapd logged no BSS Transition response.
-  - Inferred: a request without a candidate list is too weak to move this phone. Listing the same SSID's other BSSIDs from a scan as candidates may help (see Parked work).
+  - Inferred: a request without a candidate list is too weak to move this phone. The candidate list was added for this. It is not yet tested on hardware (see "Non-Stick Roaming with two APs" under Waiting).
   - `disassociation_timer` stays 0, because hostapd disconnects the client itself when a non-zero timer runs out (hostapd `wnm_send_bss_tm_req`). Only Force Disassociation (`forceDisassoc` 1) sets it, to 100 beacon intervals (about 10 s). A client disconnected this way gets only soft requests for the next 5 minutes, so a weak client with nowhere else to go is disconnected at most once every 5 minutes. Inferred: the Force path has not been run on hardware.
   - The level and timings are the agent's choice. The controller sends none.
   - The setting is kept in `.omada-roaming-<mac>.json` and works while the controller is away.
@@ -873,7 +875,6 @@ Known gaps deliberately not being worked on now, and why.
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Lab check of the full-sync retry](#lab-check-of-the-full-sync-retry)
-- [Non-Stick candidate list](#non-stick-candidate-list)
 - [Controller in another subnet](#controller-in-another-subnet)
 
 ### Lab check of the full-sync retry
@@ -887,18 +888,6 @@ What would unblock it (est. 30 min with the Jio on the lab controller):
 1. Add an SSID the Jio cannot run (WPA-Enterprise with `wpad-basic`, or one more SSID than fits), then Force Provision. The agent logs "A full config sync failed".
 2. Add a plain SSID, then delete or turn off the SSID that does not fit.
 3. Expect "Reconnecting to ask the controller for the full config sync", a full sync, and the plain SSID on the Jio without Force Provision.
-
-### Non-Stick candidate list
-
-Why it is parked:
-
-- Non-Stick sends `bss_transition_request` with no candidate list. In the home test a phone ignored it (see [Site roaming settings](#site-roaming-settings-wireless-features)).
-
-What would unblock it (est. half a day, then a 20 min walk test):
-
-1. Scan for BSSIDs of the same SSID (`iw dev <if> scan`, or the 802.11k neighbour list).
-2. Send them as the request's candidate list, strongest first.
-3. Repeat the walk test from the Jio to the EAP.
 
 ### Controller in another subnet
 
@@ -1141,7 +1130,10 @@ carries VLANs. Run them on a lab controller, never a production one.
 ### Non-Stick Roaming with two APs
 
 - Done once (home test, no usteer, Load Balance not checked): the phone ignored a request without a candidate list. See [Site roaming settings](#site-roaming-settings-wireless-features).
-- Next: after the candidate list is built (see Parked work), walk from the Jio to the EAP again: does the phone move after the request? (est. 20 min).
+- Next: the candidate list is built. Walk from the Jio to the EAP again (est. 20 min):
+  1. Adopt the Jio and the EAP on one site with one SSID, and turn on Non-Stick.
+  2. Stand next to the EAP with a phone on the Jio. In the agent log, expect "Non-Stick: neighbour scan found" and then "asked ... to roam, 1 candidate(s)" or more.
+  3. Check whether the phone moves to the EAP, and the `bss_transition_response_rx` counter in `ubus call hostapd.<iface> get_status`.
 - The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
 
 ### Fixed-IP reservation

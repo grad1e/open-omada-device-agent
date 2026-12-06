@@ -24,6 +24,7 @@ from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
 from ..adapters.outbound.openwrt.soft_roaming import OpenWrtSoftRoaming
+from ..adapters.outbound.openwrt.non_stick_candidates import NonStickCandidates
 from ..adapters.outbound.openwrt.lldp import OpenWrtLldpAdapter
 from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
@@ -157,7 +158,12 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_client_rate_limits:
         # A reboot empties the kernel table and a reconnect sends no limits.
         client_rates.restore()
-    soft_roaming = OpenWrtSoftRoaming(settings.roaming_state_file or config.ROAMING_STATE_FILE)
+    soft_roaming = OpenWrtSoftRoaming(
+        settings.roaming_state_file or config.ROAMING_STATE_FILE,
+        candidates=NonStickCandidates(rogue_ap_scanner.scan_now)
+        if capabilities.supports_rogue_ap_scan
+        else None,
+    )
     if capabilities.supports_non_stick:
         # Runs while the controller is away too, like an EAP.
         soft_roaming.start()
