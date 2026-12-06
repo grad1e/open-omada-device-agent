@@ -50,8 +50,10 @@ from typing import Any
 
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
+from ....contexts.wireless.domain import RadioBand
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .non_stick_candidates import NonStickCandidates
+from .rogue_ap_scan import band_for_frequency
 
 log = logging.getLogger("open_omada.openwrt.non_stick")
 
@@ -313,25 +315,31 @@ class OpenWrtSoftRoaming:
     def _with_candidates(self, requests: list[RoamRequest]) -> list[RoamRequest]:
         if not requests or self._candidates is None:
             return requests
-        ssids: dict[str, str] = {}
+        bss: dict[str, tuple[str, RadioBand | None]] = {}
         out = []
         for request in requests:
-            if request.iface not in ssids:
-                ssids[request.iface] = self._ssid(request.iface)
-            out.append(replace(request, candidates=self._candidates.for_ssid(ssids[request.iface])))
+            if request.iface not in bss:
+                bss[request.iface] = self._ssid_and_band(request.iface)
+            ssid, band = bss[request.iface]
+            out.append(replace(request, candidates=self._candidates.for_ssid(ssid, band)))
         return out
 
-    def _ssid(self, iface: str) -> str:
+    def _ssid_and_band(self, iface: str) -> tuple[str, RadioBand | None]:
         result = self._runner.run(
             ["ubus", "-t", UBUS_CALL_TIMEOUT, "call", f"hostapd.{iface}", "get_status"]
         )
         if result.returncode != 0 or not result.stdout.strip():
-            return ""
+            return "", None
         try:
-            ssid = json.loads(result.stdout).get("ssid")
-        except (ValueError, AttributeError):
-            return ""
-        return ssid if isinstance(ssid, str) else ""
+            status = json.loads(result.stdout)
+        except ValueError:
+            return "", None
+        if not isinstance(status, dict):
+            return "", None
+        ssid = status.get("ssid")
+        freq = status.get("freq")
+        band = band_for_frequency(float(freq)) if isinstance(freq, (int, float)) else None
+        return (ssid if isinstance(ssid, str) else ""), band
 
     def _interfaces(self) -> list[str]:
         listed = self._runner.run(["ubus", "-t", UBUS_CALL_TIMEOUT, "list", "hostapd.*"])
