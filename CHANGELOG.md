@@ -33,7 +33,8 @@ All notable changes to this project are documented in this file.
   connected, read from `iw dev <iface> station dump`. Without it the
   controller treats every agent client as just connected. This may be why a
   phone that roamed from the agent AP to an EAP stayed on the agent AP in the
-  controller for about 5 minutes. Not yet confirmed in the lab.
+  controller for about 5 minutes. In two lab runs the controller then moved
+  the phone to the EAP within about 30 s, before the agent AP dropped it.
 - A client that leaves an agent SSID without saying goodbye (for example
   when it roams to another AP) is now dropped after about 30 s of silence,
   not 5 minutes. hostapd first checks with a null frame, so a client still in
