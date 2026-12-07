@@ -120,10 +120,23 @@ def test_ipv6_controller_uses_an_ipv6_socket(monkeypatch):
 
 def test_route_failure_warns_once(monkeypatch, caplog):
     monkeypatch.setattr(network_tools.socket, "socket", lambda *_a: _FakeUdp("", fail=True))
-    monkeypatch.setattr(network_tools, "LOCAL_IP_CACHE_SECONDS", 0.0)
+    monkeypatch.setattr(network_tools, "FAILED_LOCAL_IP_CACHE_SECONDS", 0.0)
 
     with caplog.at_level("DEBUG", logger="open_omada.network"):
         local_source_ip("192.0.2.1")
         local_source_ip("192.0.2.1")
 
     assert [r.levelname for r in caplog.records] == ["WARNING", "DEBUG"]
+
+
+def test_failed_route_is_retried_before_the_minute_is_up(monkeypatch):
+    # Observed: a new AP showed 0.0.0.0 in the Pending list because the first
+    # probe ran before the network was up and its failure was cached for 60 s.
+    sockets = iter([_FakeUdp("", fail=True), _FakeUdp("192.0.2.10")])
+    monkeypatch.setattr(network_tools.socket, "socket", lambda *_a: next(sockets))
+    clock = iter([100.0, 103.0, 106.0])
+    monkeypatch.setattr(network_tools.time, "monotonic", lambda: next(clock))
+
+    assert local_source_ip("192.0.2.20") is None
+    assert local_source_ip("192.0.2.20") is None  # 3 s later: still cached
+    assert local_source_ip("192.0.2.20") == "192.0.2.10"  # 6 s later: probed again

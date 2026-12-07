@@ -42,6 +42,10 @@ def get_device_ip(
 # only this often, so a hostname is not resolved on every inform and a DHCP
 # address change still shows up within a minute.
 LOCAL_IP_CACHE_SECONDS = 60.0
+# A failed probe (no route yet, for example right after boot or a wireless
+# change) is retried sooner. Caching it for the full minute made a new AP
+# show 0.0.0.0 in the controller's Pending list until the cache ran out.
+FAILED_LOCAL_IP_CACHE_SECONDS = 5.0
 _local_ip_cache: dict[tuple[str, int], tuple[float, str | None]] = {}
 _local_ip_warned: set[str] = set()
 
@@ -55,7 +59,8 @@ def local_source_ip(host: str, port: int = 29810) -> str | None:
 
     Connecting a UDP socket only selects a route; no packet is sent. IPv4 and
     IPv6 controller addresses and hostnames are supported. The result is
-    cached for ``LOCAL_IP_CACHE_SECONDS``.
+    cached for ``LOCAL_IP_CACHE_SECONDS``; a failure only for
+    ``FAILED_LOCAL_IP_CACHE_SECONDS``.
     """
     if not host:
         # No controller known yet (broadcast discovery): the address the
@@ -63,8 +68,10 @@ def local_source_ip(host: str, port: int = 29810) -> str | None:
         host = BROADCAST_ADDRESS
     now = time.monotonic()
     cached = _local_ip_cache.get((host, port))
-    if cached is not None and now - cached[0] < LOCAL_IP_CACHE_SECONDS:
-        return cached[1]
+    if cached is not None:
+        max_age = LOCAL_IP_CACHE_SECONDS if cached[1] is not None else FAILED_LOCAL_IP_CACHE_SECONDS
+        if now - cached[0] < max_age:
+            return cached[1]
     address = _probe_source_ip(host, port)
     _local_ip_cache[(host, port)] = (now, address)
     return address
