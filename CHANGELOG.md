@@ -42,9 +42,11 @@ All notable changes to this project are documented in this file.
 - An adopted AP now takes the controller ID from a new controller that adopts
   it. Before, it kept the old controller's ID, for example after a new
   controller was installed on the same address. The new controller then
-  closed every session and the AP stayed in "Configuring". An AP already
-  stuck this way needs its state files fixed by hand (see
-  `docs/protocol-status.md`).
+  closed every session and the AP stayed in "Configuring".
+- An AP that is already stuck this way now fixes itself. When the controller
+  closes a session right after the sync without answering, the agent reads
+  the controller's ID from `/api/info` and reconnects with it. Before, its
+  state files had to be fixed by hand.
 
 - Client link rates (`rxR`, `txR`) are now sent in kbit/s. They were sent in
   hostapd's units of 10 bit/s, so the controller showed rates 100 times too
