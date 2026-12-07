@@ -141,6 +141,12 @@ Status: ✅
   - Validated: `omadacId` from `/api/info` equals the `header.dest` that Controller 6.3.0.112 sends (lab, port 8043). 6.3.14.2 answers on port 443 (home controller).
   - Validated (Controller 6.3.14.2, JioRouter AX6000, no `OMADA_CONTROLLER_ID`): the PRE_ADOPT had no `header.dest`, the agent read the ID from port 443 and the AP adopted on the first Adopt click.
   - If no port gives an ID, adoption stops with an error that says to set `OMADA_CONTROLLER_ID`.
+- A controller ID in `header.dest` of the PRE_ADOPT_REQUEST wins over a saved ID and over `OMADA_CONTROLLER_ID`. The controller that sends PRE_ADOPT is the one adopting the AP.
+  - Before this fix, an adopted AP kept the old controller's ID when a new controller on the same address adopted it. The new controller then closed every session about 0.2 s after the initial sync, so the AP stayed in "Configuring". Its `server.log` said `disconnect device ... because deviceImage is missing` (Observed: Controller 6.4.0.41 replacing 6.3.0.112 on the same address).
+  - With no `header.dest` during managed rediscovery, the agent asks the sending host's `/api/info` instead of keeping the saved ID. If that gives no ID, the saved one is kept.
+  - Validated (lab, Controller 6.4.0.41, JioRouter AX6000): with the old ID in the state file, Forget and Adopt in the new controller. The PRE_ADOPT carried the new ID in `header.dest`, the agent adopted with it, both state files were saved with it, and the AP reconnected after an agent restart. 6.4.0.41 sends `header.dest`.
+  - Not tested on hardware: the `/api/info` path during managed rediscovery (unit tests only).
+  - Known limit: an AP already stuck in this loop does not recover by itself. Its direct reconnect reaches the initial sync each time, so it never falls back to discovery. See [Stale controller ID after a controller swap](#stale-controller-id-after-a-controller-swap) in Parked work.
 
 ### Pre-connect
 
@@ -156,7 +162,7 @@ Status: ✅
 - Which account the agent uses: `admin` / `admin` with no managed state, else the saved site Device Account, else `OMADA_DEVICE_USERNAME` / `OMADA_DEVICE_PASSWORD`.
 - The site account comes from `userAccount` in SYSTEM_NEGOTIATION.
   - Observed (lab, Controller 6.3.0.112, test AP): fields `curUsername`, `curPassword`, `newUsername`, `newPassword`. Both passwords are 32 upper-case hex digits, the MD5 of the password. The class also has `curCipher`, `newCipher`, `newSalt`, `compatiblePassword` and three `sp*` fields (Inferred from the controller's message class). They were not sent.
-  - The agent saves `newUsername`, `newPassword` and the controller ID to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`, only with that controller. It never logs the hash.
+  - The agent saves `newUsername`, `newPassword` and the controller ID to `.omada-device-account-<mac>.json` (mode 600) and uses the hash in place of `MD5(password)`, only with that controller. It never logs the hash. When a new controller adopts the AP, the agent still verifies with the saved account (it is looked up by the saved controller ID), then saves the new controller's account under the new ID.
   - It refuses to save an account with `newCipher` other than 5 or a non-empty `newSalt` (Inferred: those would not be a plain MD5).
   - `userAccount` in a SET is saved the same way, only when the SET is applied (Inferred: the controller sends it when Site Settings → Device Account changes; not seen yet).
   - Validated (lab, 6.3.0.112, the agent running on a Mac as a test AP): adopted with `admin` / `admin`, saved the site account, then reconnected after a restart with `OMADA_DEVICE_PASSWORD` set to a wrong value.
@@ -928,6 +934,7 @@ Known gaps deliberately not being worked on now, and why.
 - [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
 - [Periodic rogue AP scan](#periodic-rogue-ap-scan)
 - [WLAN Optimization background scan and Adaptive mode](#wlan-optimization-background-scan-and-adaptive-mode)
+- [Stale controller ID after a controller swap](#stale-controller-id-after-a-controller-swap)
 - [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
@@ -1053,6 +1060,14 @@ What would unblock it:
 - Why parked: the per-channel scan works and is Validated. The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
 - To unblock: report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body. For RRM, turn Adaptive on in the lab and watch what the AP receives.
 - Estimate: background scan half a day; Adaptive mode 2 to 3 days of research first.
+
+### Stale controller ID after a controller swap
+
+- What: an AP that was adopted with the wrong controller ID before the fix keeps reconnecting. Each session reaches the initial sync and then the controller closes it ("deviceImage is missing"). The agent counts that as a good session, so it never falls back to discovery.
+- Why parked: new adoptions now use the right ID, and the only stuck AP seen (lab) was fixed by hand.
+- To fix one by hand: stop the agent, put the controller's `omadacId` from `/api/info` in `controller_id` of `.omada-agent-state-<mac>.json` and in `controllerId` of `.omada-device-account-<mac>.json`, then start the agent.
+- To unblock a code fix: when a session closes right after the sync with no INFORM_RESPONSE, compare `/api/info` with the saved ID and reconnect with the new one. Test it by putting an old ID back in the state file on a lab AP.
+- Estimate: 1 to 2 hours with tests.
 
 ### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
 
