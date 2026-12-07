@@ -112,7 +112,7 @@ def _caps(**overrides):
 def _optimizer(runner):
     notifications = OutboundNotifications()
     optimizer = OpenWrtWlanOptimization(
-        notifications.put, runner, start_thread=lambda target: target()
+        notifications.put, runner, start_thread=lambda target: target(), sleep=lambda _: None
     )
     return optimizer, notifications
 
@@ -187,6 +187,41 @@ def test_scan_sends_set_notify_with_channel_result():
             ]
         },
     }
+
+
+def _scan_request(cmd_id=8):
+    return parse_config_body(
+        {"channelDeploy": {"scanChannel": {"cmdId": cmd_id, "radioId": 1, "channel": 40, "type": 0}}}
+    )
+
+
+def test_failed_scan_sends_no_result():
+    busy = CommandResult(240, "", "command failed: Device or resource busy (-16)")
+    runner = _scan_runner()
+    runner.responses[("iw", "dev", "phy1-ap0", "scan")] = [busy, busy]
+    optimizer, notifications = _optimizer(runner)
+
+    assert optimizer.reconcile(_scan_request(), _caps()).applied
+    # Tried twice, then nothing: an empty BSS list would say the channel is free.
+    assert runner.calls.count(("iw", "dev", "phy1-ap0", "scan", "freq", "5200", "ap-force")) == 2
+    assert notifications.drain() == []
+
+
+def test_busy_scan_is_retried_once():
+    busy = CommandResult(240, "", "command failed: Device or resource busy (-16)")
+    runner = _scan_runner()
+    runner.responses[("iw", "dev", "phy1-ap0", "scan")] = [busy, SCAN_5200]
+    runner.responses[("iw", "dev", "phy1-ap0", "survey", "dump")] = [
+        _survey(1, 1), _survey(100, 10), _survey(250, 70)
+    ]
+    optimizer, notifications = _optimizer(runner)
+
+    optimizer.reconcile(_scan_request(), _caps())
+
+    [notification] = notifications.drain()
+    channel = notification.content["channelDeploy"]["scanResult"][0]["channels"][0]
+    assert len(channel["bss"]) == 2
+    assert channel["cu"] == 40
 
 
 def test_set_channel_and_channel_zero_change_nothing_and_send_nothing():
