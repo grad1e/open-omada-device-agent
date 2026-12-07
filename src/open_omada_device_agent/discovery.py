@@ -5,9 +5,11 @@ import json
 import logging
 import socket
 import time
+from dataclasses import replace
 from typing import Any
 
 from .adoption import AuthenticationRejected, run_v2_adoption
+from .device_account import move_account
 from .contexts.lifecycle.application import ManagedSessionServices
 from .adapters.inbound.ecsp.protocol import (
     MAX_DISCOVERY_PAYLOAD,
@@ -96,11 +98,20 @@ def _adopt_port(body: dict[str, Any], default: int) -> int:
 
 def _controller_id_from_api_info(services: Any, controller_host: str) -> str:
     """The controller ID from ``/api/info``, for a PRE_ADOPT without ``header.dest``."""
-    settings = services.settings
     log.warning(
         "PRE_ADOPT_REQUEST has no header.dest; asking %s for its controller ID at /api/info",
         controller_host,
     )
+    return _api_info_id(services, controller_host)
+
+
+# A reconnect that syncs but gets no INFORM_RESPONSE checks /api/info at most
+# this often.
+UNANSWERED_ID_CHECK_SECONDS = 60.0
+
+
+def _api_info_id(services: Any, controller_host: str) -> str:
+    settings = services.settings
     return fetch_controller_id(
         controller_host,
         context=tls_context(settings.tls_verify, settings.tls_ca_file),
@@ -139,6 +150,7 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
     """
     pre_sync_failures = 0
     max_failures = max(1, int(services.settings.managed_reconnect_attempts))
+    next_id_check_at = 0.0
 
     while True:
         state = services.state_repository.load()
@@ -168,6 +180,9 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
                     "Managed ECSP session ended after successful sync; reconnecting in %.1fs",
                     _retry_delay(services),
                 )
+                if not result.inform_answered and time.monotonic() >= next_id_check_at:
+                    next_id_check_at = time.monotonic() + UNANSWERED_ID_CHECK_SECONDS
+                    _follow_new_controller_id(state, services=services)
             else:
                 pre_sync_failures += 1
                 log.warning(
@@ -210,6 +225,30 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
             return False
 
         time.sleep(_retry_delay(services))
+
+
+def _follow_new_controller_id(state: Any, *, services: ManagedSessionServices) -> bool:
+    """Move the saved state to the controller's current ID, if it changed.
+
+    A controller installed on the same address has a new ID. If the AP was
+    adopted with the old one, that controller closes every session right
+    after the initial sync, before it answers an INFORM (Observed: 6.4.0.41,
+    "deviceImage is missing"). The saved Device Account moves with the state,
+    since that controller accepted it.
+    """
+    current_id = _api_info_id(services, state.controller_host)
+    if not current_id or current_id == state.controller_id:
+        return False
+    log.warning(
+        "Controller at %s now has ID %r, not the saved %r, and closed the session without "
+        "answering; reconnecting with the new ID",
+        state.controller_host,
+        current_id,
+        state.controller_id,
+    )
+    move_account(services.settings.device_account_file, state.controller_id, current_id)
+    services.state_repository.save(replace(state, controller_id=current_id))
+    return True
 
 
 def _discovery_hosts(saved_state: Any) -> tuple[str, ...]:

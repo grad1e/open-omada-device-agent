@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -147,6 +147,18 @@ def account_for(path: Path | None, controller_id: str) -> DeviceAccount | None:
         )
         return None
     return account
+
+
+def move_account(path: Path | None, old_controller_id: str, new_controller_id: str) -> bool:
+    """Keep the saved account when the controller's ID changed under the AP.
+
+    Only an account saved for ``old_controller_id`` moves. Return True when
+    the file now holds the account for ``new_controller_id``.
+    """
+    account = load_account(path)
+    if account is None or account.controller_id != old_controller_id:
+        return False
+    return save_account(path, replace(account, controller_id=new_controller_id))
 
 
 def _sync_dir(directory: Path) -> None:
