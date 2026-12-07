@@ -56,6 +56,10 @@ class AdoptionResult:
     reached_system_verify: bool = False
     controller_id: str = ""
     username: str = ""
+    # The controller answered an INFORM in this session. A controller that
+    # does not know the AP under this controller ID closes the session after
+    # the initial sync, before it answers (Observed: 6.4.0.41).
+    inform_answered: bool = False
 
 
 def component_fingerprint(components: Mapping[str, str]) -> tuple[str, ...]:
@@ -297,6 +301,7 @@ def run_v2_adoption(
     seq = 1
     started_at = time.monotonic()
     managed_ready = False
+    inform_answered = False
     try:
         preconnect = build_message(
             mac=services.settings.mac,
@@ -583,7 +588,9 @@ def run_v2_adoption(
                 continue
             _log_message("RX/TCP", message, dump_json=dump_json)
 
-            if msg_type == int(MessageType.SET_REQUEST):
+            if msg_type == int(MessageType.INFORM_RESPONSE):
+                inform_answered = True
+            elif msg_type == int(MessageType.SET_REQUEST):
                 applied_config_version, applied_sequence_id, set_errcode = _send_set_response(
                     sock,
                     message,
@@ -651,7 +658,7 @@ def run_v2_adoption(
                     log.warning(
                         "Reconnecting to ask the controller for the full config sync that failed earlier"
                     )
-                    return AdoptionResult(managed_ready, controller_id, username)
+                    return AdoptionResult(managed_ready, controller_id, username, inform_answered)
             elif msg_type == int(MessageType.GET_REQUEST):
                 get_sequence_id, get_errcode = _handle_managed_get_request(
                     sock,
@@ -710,11 +717,11 @@ def run_v2_adoption(
                     response_type.name,
                     cleared,
                 )
-                return AdoptionResult(managed_ready, controller_id, username)
+                return AdoptionResult(managed_ready, controller_id, username, inform_answered)
 
     except (EOFError, ConnectionError, OSError) as exc:
         log.warning("ECSP TCP session ended: %s", exc)
-        return AdoptionResult(managed_ready, controller_id, locals().get("username", ""))
+        return AdoptionResult(managed_ready, controller_id, locals().get("username", ""), inform_answered)
     finally:
         try:
             sock.close()
