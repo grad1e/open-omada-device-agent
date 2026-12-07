@@ -36,6 +36,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A new AP no longer shows IP 0.0.0.0 in the controller's Pending list for up
+  to a minute. When the agent cannot find its own address yet, for example
+  right after boot, it now tries again after 5 s instead of 60 s.
 - An adopted AP now takes the controller ID from a new controller that adopts
   it. Before, it kept the old controller's ID, for example after a new
   controller was installed on the same address. The new controller then

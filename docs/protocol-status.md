@@ -129,6 +129,7 @@ Status: ✅
   - Validated (same lab, the Jio on OpenWrt 25.12, on the same LAN as the Mac): after a Forget the Jio broadcast as a factory device, the controller in Docker on the Mac listed it as Pending, and it adopted on the first click. So a LAN broadcast from another host reaches a controller in Docker on a Mac (its UDP 29810 is published on the host).
   - Observed: the home controller (6.3.14.2, a gateway on the same LAN) also listed a broadcasting test AP as Pending. Any controller on the LAN sees the AP, as with an EAP.
   - Not tested: on OpenWrt, and with two controllers that both send PRE_ADOPT (the agent takes the first; the other is not answered while the first session runs, Inferred from the code).
+  - The AP's own address in DISCOVERY and INFORM is the source address the kernel picks for the controller (or the broadcast address). It is cached for 60 s. If no address can be found, the agent sends 0.0.0.0 and tries again after 5 s. Before, it kept 0.0.0.0 for the full 60 s, so a new AP whose first discovery ran before its network was up showed 0.0.0.0 in the Pending list for up to a minute (Observed: JioRouter AX6000 after a wpad swap, lab 6.3.0.112). Tested: unit tests only.
   - Limit: a broadcast does not cross a router. A controller in another subnet or the cloud cannot find the AP until the agent reads DHCP option 138 (see [Controller in another subnet](#controller-in-another-subnet)).
 
 ### Pre-adopt
