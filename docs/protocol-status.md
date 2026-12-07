@@ -901,6 +901,7 @@ Not tested:
 Known limits:
 
 - `type` 1 (scan all radios at once) goes only to APs that report `supportBackground` (Inferred: controller code). The agent does not report it, so it gets the slower per-channel scan.
+  - A real EAP225-Outdoor (firmware 5.3.1) reports it: the controller stores `device_misc.support_background: 1` for it (Observed: lab, Controller 6.3.0.112). So real EAPs on recent firmware likely get the background scan.
 - `cu` for a channel other than the AP's own covers only the 0.5 s dwell, so it is rough.
 
 ### Mesh
@@ -1060,7 +1061,13 @@ What would unblock it:
 
 - What: the controller sends one `scanChannel` with `type` 1 to an AP that reports `supportBackground`, and the AP scans every channel at once. Adaptive WLAN Optimization (RRM) uses its own settings and messages.
 - Why parked: the per-channel scan works and is Validated. The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
-- To unblock: report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body. For RRM, turn Adaptive on in the lab and watch what the AP receives.
+- What is known:
+  - A real EAP225-Outdoor on firmware 5.3.1 reports background-scan support (Observed: lab controller database, `device_misc.support_background: 1`).
+  - Whether an EAP650 reports it is Unknown. The flag is not in the controller's web API, its web pages or its model templates, so it can only be read from the database of a controller with that AP adopted.
+- To unblock:
+  1. Read `device_misc.support_background` for other EAP models on a self-hosted controller (its database is reachable), to confirm which real EAPs use the background scan.
+  2. Report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body to get the `type` 1 fields.
+  3. For RRM, turn Adaptive on in the lab and watch what the AP receives.
 - Estimate: background scan half a day; Adaptive mode 2 to 3 days of research first.
 
 ### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
