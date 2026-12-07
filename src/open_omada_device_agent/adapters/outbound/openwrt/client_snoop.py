@@ -21,6 +21,7 @@ import ipaddress
 import logging
 import os
 from pathlib import Path
+import re
 import select
 import socket
 import struct
@@ -42,7 +43,8 @@ MAX_CLIENTS = 1024
 MAX_IPV6 = 4
 MAX_NAME = 64
 
-# Higher ranks are better evidence. A lower rank may still replace a stale value.
+# Higher ranks are better evidence. A lower rank may still replace a stale
+# address after REPLACE_AFTER, and a name only once it has aged out.
 RANK_ARP = 1
 RANK_MDNS = 2
 RANK_DHCP = 3
@@ -217,7 +219,7 @@ def _parse_mdns(mac: str, message: bytes, *, own_address: str) -> tuple[Observat
             if address != own_address or not name.lower().endswith(".local"):
                 continue
             hostname = _clean_name(name[: -len(".local")].encode())
-            if hostname is None:
+            if hostname is None or _generated_name(hostname, address):
                 continue
             ipv4 = address if rtype == 1 else None
             return (
@@ -261,6 +263,22 @@ def _clean_name(raw: bytes) -> str | None:
     text = raw.split(b"\x00", 1)[0].decode("utf-8", "replace").strip()
     text = "".join(ch for ch in text if ch.isprintable())[:MAX_NAME]
     return text or None
+
+
+_MAC_LIKE = re.compile(r"^[0-9a-f]{2}([-:.]?[0-9a-f]{2}){5}$", re.IGNORECASE)
+
+
+def _generated_name(name: str, address: str) -> bool:
+    """An mDNS name made from the sender's address, not a name someone chose.
+
+    Android apps that use the JmDNS library announce ``JMDNS-<ip with
+    dashes>`` (Observed: a vivo phone sent ``JMDNS-192-0-2-122``). Such a
+    name would replace the device's real name in the controller.
+    """
+    lowered = name.lower()
+    if address in lowered or address.replace(".", "-") in lowered or address.replace(":", "-") in lowered:
+        return True
+    return bool(_MAC_LIKE.match(name))
 
 
 def _mac(raw: bytes) -> str | None:
@@ -342,8 +360,8 @@ class ClientAddressTable:
                 if len(entry.ipv6) > MAX_IPV6:
                     newest = sorted(entry.ipv6.items(), key=lambda item: item[1])[-MAX_IPV6:]
                     entry.ipv6 = dict(newest)
-                if observation.hostname and _should_replace(
-                    entry.hostname_rank, entry.hostname_seen, observation.hostname_rank, now
+                if observation.hostname and _should_replace_name(
+                    entry.hostname_rank, entry.hostname_seen, observation.hostname_rank, now, self._name_ttl
                 ):
                     entry.hostname = observation.hostname
                     entry.hostname_rank = observation.hostname_rank
@@ -381,6 +399,19 @@ class ClientAddressTable:
 
 def _should_replace(current_rank: int, current_seen: float, new_rank: int, now: float) -> bool:
     return new_rank >= current_rank or now - current_seen > REPLACE_AFTER
+
+
+def _should_replace_name(
+    current_rank: int, current_seen: float, new_rank: int, now: float, name_ttl: float
+) -> bool:
+    """A worse name wins only once the better one has aged out.
+
+    A phone sends its DHCP name only when it renews its lease, often hours
+    apart, but announces mDNS names all the time. With the address rule (five
+    minutes) the mDNS name replaced the DHCP name soon after every renewal,
+    and the controller showed the client under a new name.
+    """
+    return new_rank >= current_rank or now - current_seen > name_ttl
 
 
 # --- kernel filter -----------------------------------------------------------

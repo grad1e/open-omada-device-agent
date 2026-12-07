@@ -155,6 +155,34 @@ def test_unrelated_or_broken_frames_are_ignored(frame):
     assert parse_frame(frame) == ()
 
 
+def _mdns_frame(name, address="192.0.2.50"):
+    body = _mdns_response(name, address)
+    return _eth(CLIENT, 0x0800, _ipv4_udp(address, "224.0.0.251", 5353, 5353, body))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "JMDNS-192-0-2-50.local",  # Observed: an Android app's JmDNS name
+        "192-0-2-50.local",
+        "host-192.0.2.50.local",
+        "02aabbccdd01.local",
+        "02-aa-bb-cc-dd-01.local",
+    ],
+)
+def test_mdns_names_made_from_the_address_are_not_names(name):
+    (obs,) = parse_frame(_mdns_frame(name))
+
+    # The packet still gives the sender's address.
+    assert (obs.ipv4, obs.hostname) == ("192.0.2.50", None)
+
+
+def test_a_chosen_mdns_name_is_kept():
+    (obs,) = parse_frame(_mdns_frame("Example-Phone.local"))
+
+    assert obs.hostname == "Example-Phone"
+
+
 # --- table ---------------------------------------------------------------------
 
 
@@ -305,3 +333,37 @@ def test_snooping_shrugs_off_a_bridge_going_down(monkeypatch, caplog):
 
     assert len(calls) == 2  # kept going without the 5 s error back-off
     assert "snooping error" not in caplog.text
+
+
+def test_dhcp_name_is_not_replaced_by_a_later_mdns_name():
+    # A phone renews DHCP hours apart but announces mDNS all the time. The
+    # mDNS name used to win five minutes after each renewal.
+    clock = _Clock()
+    table = ClientAddressTable(clock=clock, name_ttl=86400)
+    table.observe(parse_frame(_dhcp_request(hostname=b"Example-Tablet", requested="192.0.2.50")))
+
+    clock.now += 3600
+    table.observe(parse_frame(_mdns_frame("Example-Tablet-mDNS.local")))
+
+    assert table.clients()[0].hostname == "Example-Tablet"
+
+
+def test_mdns_name_is_used_once_the_dhcp_name_has_aged_out():
+    clock = _Clock()
+    table = ClientAddressTable(clock=clock, name_ttl=600)
+    table.observe(parse_frame(_dhcp_request(hostname=b"Example-Tablet", requested="192.0.2.50")))
+
+    clock.now += 601
+    table.observe(parse_frame(_mdns_frame("Example-Tablet-mDNS.local")))
+
+    assert table.clients()[0].hostname == "Example-Tablet-mDNS"
+
+
+def test_roamed_client_with_only_a_jmdns_name_gets_no_name():
+    # After a roam the phone keeps its address and sends no DHCP, so the AP
+    # only hears its mDNS. A JmDNS name must not become the client's name.
+    table = ClientAddressTable(clock=_Clock())
+    table.observe(parse_frame(_mdns_frame("JMDNS-192-0-2-50.local")))
+
+    (client,) = table.clients()
+    assert (client.ipv4, client.hostname) == ("192.0.2.50", None)
