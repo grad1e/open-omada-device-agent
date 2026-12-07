@@ -17,7 +17,7 @@ from .....contexts.networking.domain import LanIpSetting, ManagementVlan, valida
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
     MAC_FILTER_ANY_LIST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
-    CaptivePortalIntent, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
+    CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
@@ -117,6 +117,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "portalConfigList",
     "portalFreePolicyConfig",
     "rogueApScan",
+    "channelDeploy",
     "dst",
     "lldp",
     "snmp",
@@ -230,6 +231,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         client_rate_config=client_rate_config,
         rogue_ap_scan=body.get("rogueApScan") is not None,
         network_checks=_parse_network_checks(body),
+        channel_deploy=_parse_channel_deploy(body.get("channelDeploy")),
         snmp=_parse_snmp(body.get("snmp")),
         roaming=_parse_roaming(body.get("roaming")),
         band_steering=_parse_band_steering(body.get("bandSteering")),
@@ -397,6 +399,36 @@ def _parse_band_steering(raw: Any) -> BandSteeringSettings | None:
         return BandSteeringSettings(BandSteeringMode(mode))
     except ValueError:
         raise ValueError(f"unknown bandSteering mode {mode}") from None
+
+
+def _parse_channel_deploy(raw: Any) -> tuple[ChannelDeployRequest, ...]:
+    """SET ``channelDeploy``: ``setChannel`` and/or ``scanChannel`` (Observed:
+    lab, Controller 6.3.0.112, ``{"scanChannel": {"cmdId": 6, "radioId": 0,
+    "channel": 6, "type": 0}}`` and ``{"setChannel": {"radioId": 1,
+    "channel": 40}}``)."""
+    if raw is None:
+        return ()
+    data = _require_mapping(raw, "channelDeploy")
+    requests = []
+    for key, scan in (("setChannel", False), ("scanChannel", True)):
+        item = data.get(key)
+        if item is None:
+            continue
+        item = _require_mapping(item, f"channelDeploy.{key}")
+        radio_id = _optional_int(item.get("radioId"))
+        channel = _optional_int(item.get("channel"))
+        if radio_id is None or channel is None:
+            raise ValueError(f"channelDeploy.{key} needs radioId and channel")
+        requests.append(
+            ChannelDeployRequest(
+                scan=scan,
+                radio_id=radio_id,
+                channel=channel,
+                cmd_id=_optional_int(item.get("cmdId")),
+                scan_type=_optional_int(item.get("type")),
+            )
+        )
+    return tuple(requests)
 
 
 def _parse_network_checks(body: Mapping[str, Any]) -> tuple[NetworkCheckRequest, ...]:

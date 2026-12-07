@@ -98,6 +98,15 @@ def ap_components_v2(
         # Controller 6.3.0.111 model templates list rogueAp=3.0 and
         # rogueApInform=2.0 for the EAP650; results travel in ``rogueApList``.
         components.update({"rogueAp": "3.0", "rogueApInform": "2.0"})
+    if capabilities.supports_wlan_optimization:
+        # Without channelDeploy (version >= 1) WLAN Optimization lists the AP
+        # as "not available for the device with this firmware"; it also needs
+        # powerControl while power adjustment is on (Validated: lab, Controller
+        # 6.3.0.112). The scan arrives as SET ``channelDeploy``. The new power
+        # and channel plan comes back as ordinary wirelessBasic radio settings,
+        # which the UCI adapter applies (Inferred: controller code); no
+        # ``powerControl`` SET was seen. Versions are the EAP683 UR template's.
+        components.update({"channelDeploy": "1.2", "powerControl": "1.0"})
     if capabilities.supports_network_check:
         # Controller 6.3.0.111 shows Tools -> Network Check when the AP lists
         # dnslookup/arptable >= 1.0; each tool is its own SET key.
