@@ -194,6 +194,11 @@ Status: 🟡
 
 - `upTime` as `"<days> days HH:MM:SS"` and `lanInfo.rate` as an integer string (Validated: lab, no controller errors).
 - Clients without `rssi` are left out until hostapd reports one.
+- Client fields for the controller's client health score (controller 6.3.0.112 health code read with `javap`, Observed):
+  - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
+  - `aTime`: how long the association took, in ms. The score is 10 under 2000 ms and drops to 1 at 11000 ms. hostapd does not report it, so the agent does not send it, and the controller leaves the association time score unset (-1). An earlier version could send hostapd's connected seconds here.
+  - Unknown: which of `rxR` and `txR` the controller shows as upload and which as download. The agent sends hostapd's `rate.rx` (client to AP) as `rxR`. The UI showed that value as Download, so the direction may be swapped.
+  - Lab result (Validated, 2026-12-07, lab Jio, 10-minute slot from 15:10 UTC): both phones on the Jio got `avgSnr` 38 and 25 and `snrScore` 9 and 6. Before, `snrScore` was -1 with no `avgSnr`. `associationTimeScore` stays -1 as expected.
 - Device, wired LAN, active hostapd clients enriched with DHCP/openNDS metadata, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*`, and aggregate `radioTraffic_*` when `ubus` is available.
 
 ### SET
@@ -916,13 +921,13 @@ What would unblock it (est. half a day, plus 30 min in the lab with a DHCP serve
 
 Why it is parked:
 
-- The agent sends hostapd's connected time as `aTime`. The controller keeps `aTime` only when it is under 1,000,000 and stores it as a health metric, so it is likely not uptime (Inferred: controller 6.3.0.112 client code read with `javap`). Uptime now goes in `time`. This wpad's `get_clients` has no connected time, so `aTime` is usually not sent today.
+- `aTime` is how long the client took to associate, in ms (Observed: controller 6.3.0.112 health code scores it 10 under 2000 ms, falling to 1 at 11000 ms). hostapd does not report this, so the agent no longer sends `aTime`. The controller then leaves the association time score at -1. The overall client score is still computed (Observed: lab, score 10).
 
-What would unblock it (est. 1 to 2 hours):
+What would unblock it (est. half a day):
 
-1. Find what the controller's health code expects in `aTime`: the unit and meaning.
-2. Send the right value, or stop sending `aTime`.
-3. Check the client's health view in the lab controller.
+1. Time the gap between hostapd's auth and assoc events for each client (hostapd ubus events, or the `AP-STA-CONNECTED` log line against the auth request).
+2. Send it as `aTime` in ms.
+3. Check that the lab controller's association time score is no longer -1.
 
 ### Non-Stick removal after an accepted roam
 
