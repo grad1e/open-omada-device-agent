@@ -29,6 +29,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Client link rates (`rxR`, `txR`) are now sent in kbit/s. They were sent in
+  hostapd's units of 10 bit/s, so the controller showed rates 100 times too
+  high (a phone at 720.6 Mbps showed 72060 Mbps).
 - Each client in the INFORM now carries `snr`, the signal minus the
   channel's noise floor. hostapd reports no SNR, so the controller's client
   health had no SNR score for clients on the agent AP.
