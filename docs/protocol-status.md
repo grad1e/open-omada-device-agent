@@ -545,6 +545,19 @@ Status: 🟡
 - Active hostapd station RSSI/SNR/rate/traffic enriched with DHCP IP/hostname and openNDS portal state.
 - Stale DHCP/openNDS-only clients are filtered out.
 
+#### Client names
+
+- The agent learns names from DHCP (option 12, best), then mDNS (`<name>.local` for the sender's own address). An ARP packet gives only an address.
+- The controller takes `name` from each AP's INFORM and keeps one host name per client. A non-blank `name` from any AP replaces it. A missing or blank `name` leaves it as it was. A user alias set in the controller is never replaced by an INFORM (Observed: controller 6.3.0.112 client code; `name` is `ClientStats.deviceName`). So when the agent has no good name it leaves `name` out.
+- Before this fix the name changed as a phone roamed between the AP and an EAP. A vivo phone showed as "V2514", "Android_<random>" and "JMDNS-192-0-2-122" (Observed: lab walk tests, 2026-12-06). Two causes (Validated in the agent's code):
+  - An mDNS name replaced a DHCP name five minutes after the DHCP packet, the same rule used for addresses. A phone renews its lease only hours apart, so the mDNS name won after each renewal.
+  - An Android app using the JmDNS library announces `JMDNS-<ip with dashes>`. After a roam the phone keeps its address and sends no DHCP to the new AP, so that name was often the only one the AP heard.
+- Now:
+  - An mDNS name that contains the sender's own address (dotted or dashed) or looks like a MAC is not used as a name. The packet still gives the address.
+  - A worse name replaces a better one only after the better one has aged out (24 hours), not after five minutes.
+- Tested: unit tests only. Not tested on a device: a walk test that roams a phone AP → EAP → AP and watches the name in the controller.
+- Known limit: when the AP never heard the phone's DHCP and the phone announces a real mDNS name that differs from its DHCP name, the controller still switches to that mDNS name while the phone is on the AP (Inferred from the controller code above). Setting an alias for the client in the controller pins the name.
+
 ### Captive portal
 
 Status: 🟡

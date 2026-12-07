@@ -36,6 +36,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A phone that roams to the AP no longer gets a generated name such as
+  `JMDNS-<ip>` in the controller. The agent skips mDNS names built from the
+  phone's IP address or MAC, and a DHCP name is no longer replaced by an
+  mDNS name after five minutes. When the agent has no good name it sends
+  none, and the controller keeps the name it has.
 - A new AP no longer shows IP 0.0.0.0 in the controller's Pending list for up
   to a minute. When the agent cannot find its own address yet, for example
   right after boot, it now tries again after 5 s instead of 60 s.
