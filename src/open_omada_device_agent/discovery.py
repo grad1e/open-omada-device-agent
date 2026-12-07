@@ -98,8 +98,7 @@ def _controller_id_from_api_info(services: Any, controller_host: str) -> str:
     """The controller ID from ``/api/info``, for a PRE_ADOPT without ``header.dest``."""
     settings = services.settings
     log.warning(
-        "PRE_ADOPT_REQUEST has no header.dest and OMADA_CONTROLLER_ID is empty; "
-        "asking %s for its controller ID at /api/info",
+        "PRE_ADOPT_REQUEST has no header.dest; asking %s for its controller ID at /api/info",
         controller_host,
     )
     return fetch_controller_id(
@@ -442,16 +441,31 @@ def _run_cycle(
                 continue
             log_inbound(msg, addr, dump_json=dump_tx)
 
+            is_pre_adopt = msg_type == int(MessageType.PRE_ADOPT_REQUEST)
             learned_id = header.get("dest")
+            pre_adopt_has_id = False
             if isinstance(learned_id, str) and learned_id:
                 # A 24-character destination is a Site ID in Controller 6.2.
                 # Do not overwrite the logical controller ID with a Site ID.
                 if len(learned_id) == 24:
                     destination_id = learned_id
+                elif is_pre_adopt:
+                    # The controller that sends PRE_ADOPT is the one adopting
+                    # the AP, so its ID wins over a saved or configured one.
+                    pre_adopt_has_id = True
+                    if controller_id and learned_id != controller_id:
+                        log.warning(
+                            "PRE_ADOPT_REQUEST is from controller %r, not %r; adopting with the new ID",
+                            learned_id,
+                            controller_id,
+                        )
+                    if destination_id == controller_id:
+                        destination_id = learned_id
+                    controller_id = learned_id
                 elif not controller_id:
                     controller_id = learned_id
 
-            if msg_type != int(MessageType.PRE_ADOPT_REQUEST):
+            if not is_pre_adopt:
                 continue
 
             try:
@@ -481,6 +495,20 @@ def _run_cycle(
             controller_host = addr[0]
             if not controller_id:
                 controller_id = _controller_id_from_api_info(services, controller_host)
+            elif managed_recovery and not pre_adopt_has_id:
+                # The saved ID belongs to the controller that adopted the AP
+                # before. Another controller may now be adopting it (a new
+                # install on the same address), so ask this one for its ID.
+                api_id = _controller_id_from_api_info(services, controller_host)
+                if api_id and api_id != controller_id:
+                    log.warning(
+                        "PRE_ADOPT_REQUEST is from controller %r, not %r; adopting with the new ID",
+                        api_id,
+                        controller_id,
+                    )
+                    if destination_id == controller_id:
+                        destination_id = api_id
+                    controller_id = api_id
 
             # Keep UDP discovery alive across a rejected Device Account attempt.
             # A new discovery frame can make the controller retry PRE_ADOPT on

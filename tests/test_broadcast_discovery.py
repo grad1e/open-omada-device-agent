@@ -142,6 +142,9 @@ def _run_managed_recovery(monkeypatch, frames, adopt=None):
     monkeypatch.setattr(discovery.socket, "socket", lambda *_a: sock)
     monkeypatch.setattr(discovery, "build_discovery", lambda *a, **k: {})
     monkeypatch.setattr(discovery, "run_v2_adoption", adopt or (lambda **_k: None))
+    # A PRE_ADOPT without header.dest makes the agent ask /api/info; no
+    # network in tests, so that controller gives no ID.
+    monkeypatch.setattr(discovery, "fetch_controller_id", lambda host, **_k: "")
     with pytest.raises(_StopLoop):
         discovery.run(services=_services(state=_state("192.0.2.60")))
     return sock

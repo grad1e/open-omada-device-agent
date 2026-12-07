@@ -145,7 +145,7 @@ class _FakeSocket:
         pass
 
 
-def _services(controller_id=""):
+def _services(controller_id="", saved_state=None):
     settings = SimpleNamespace(
         controller_host="192.0.2.1",
         discovery_port=29810,
@@ -161,10 +161,12 @@ def _services(controller_id=""):
         tls_verify=False,
         tls_ca_file=None,
     )
-    return SimpleNamespace(settings=settings, state_repository=SimpleNamespace(load=lambda: None), device_profile=None)
+    return SimpleNamespace(
+        settings=settings, state_repository=SimpleNamespace(load=lambda: saved_state), device_profile=None
+    )
 
 
-def _adopt_with(monkeypatch, header, *, controller_id="", api_id=CONTROLLER):
+def _adopt_with(monkeypatch, header, *, controller_id="", api_id=CONTROLLER, saved_state=None):
     used, lookups = [], []
     monkeypatch.setattr(discovery.socket, "socket", lambda *_a: _FakeSocket(
         [encode_frame({"header": {"type": int(discovery.MessageType.PRE_ADOPT_REQUEST), **header},
@@ -178,8 +180,13 @@ def _adopt_with(monkeypatch, header, *, controller_id="", api_id=CONTROLLER):
         raise discovery.AuthenticationRejected("stop here")
 
     monkeypatch.setattr(discovery, "run_v2_adoption", adopt)
+    # A saved state with a failing direct reconnect puts discovery in
+    # managed rediscovery, as after the adopting controller went away.
+    monkeypatch.setattr(discovery, "_run_saved_managed_session", lambda **_k: False)
     with pytest.raises(_StopLoop):
-        discovery.run(services=_services(controller_id), force_discovery=True)
+        discovery.run(
+            services=_services(controller_id, saved_state), force_discovery=saved_state is None
+        )
     return used, lookups
 
 
@@ -210,3 +217,54 @@ def test_no_id_anywhere_still_reaches_the_adoption_check(monkeypatch):
     used, _ = _adopt_with(monkeypatch, {}, api_id="")
 
     assert used == [""]
+
+
+OLD_CONTROLLER = "11111111111111111111111111111111"
+
+
+def _saved(controller_id=OLD_CONTROLLER):
+    return SimpleNamespace(
+        controller_id=controller_id,
+        controller_host="192.0.2.1",
+        manage_port=29814,
+        site_id="",
+        mac="02:aa:bb:cc:dd:01",
+        config_version=0,
+        components=(),
+    )
+
+
+def test_pre_adopt_dest_replaces_the_saved_controller_id(monkeypatch):
+    # A new controller on the same address adopts an AP that another
+    # controller adopted before. The old ID made the new controller drop
+    # every INFORM ("deviceImage is missing", Observed: 6.4.0.41).
+    used, lookups = _adopt_with(monkeypatch, {"dest": CONTROLLER}, saved_state=_saved())
+
+    assert used == [CONTROLLER]
+    assert lookups == []
+
+
+def test_pre_adopt_dest_replaces_a_configured_controller_id(monkeypatch):
+    used, _ = _adopt_with(monkeypatch, {"dest": CONTROLLER}, controller_id=OLD_CONTROLLER)
+
+    assert used == [CONTROLLER]
+
+
+def test_managed_pre_adopt_without_dest_asks_api_info(monkeypatch):
+    used, lookups = _adopt_with(monkeypatch, {}, saved_state=_saved())
+
+    assert used == [CONTROLLER]
+    assert lookups == ["192.0.2.1"]
+
+
+def test_managed_pre_adopt_keeps_the_saved_id_when_api_info_gives_none(monkeypatch):
+    used, _ = _adopt_with(monkeypatch, {}, api_id="", saved_state=_saved())
+
+    assert used == [OLD_CONTROLLER]
+
+
+def test_site_id_dest_does_not_replace_the_saved_controller_id(monkeypatch):
+    # A 24-character dest is a Site ID (Controller 6.2), not a controller ID.
+    used, _ = _adopt_with(monkeypatch, {"dest": "0123456789abcdef01234567"}, api_id="", saved_state=_saved())
+
+    assert used == [OLD_CONTROLLER]
