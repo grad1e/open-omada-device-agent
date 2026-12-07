@@ -1,6 +1,7 @@
 """Client fields the controller's client health score reads.
 
-The controller scores SNR only when it is above 0. hostapd gives no SNR.
+The controller scores SNR only when it is above 0 and reads rxR and txR in
+kbit/s. hostapd gives no SNR and its rates are in units of 10 bit/s.
 """
 import json
 
@@ -84,12 +85,14 @@ class _Runner:
         return CommandResult(1, "")
 
 
-def test_inform_client_gets_snr():
+def test_inform_client_gets_snr_and_kbps_rates():
     clients = OpenWrtHostapdClientTelemetry(_Runner()).collect()
 
     item = client_stats_payload(clients)[0]
 
     assert item["snr"] == 35
+    assert item["rxR"] == 18000
+    assert item["txR"] == 720000
     assert "aTime" not in item
 
 

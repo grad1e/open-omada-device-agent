@@ -312,7 +312,7 @@ def test_maps_hostapd_clients_to_wireless_client_state():
                     "snr": 35,
                     "bytes": {"tx": 1200, "rx": 345},
                     "packets": {"tx": 12, "rx": 5},
-                    "rate": {"tx": 7200, "rx": 6500},
+                    "rate": {"tx": 72000000, "rx": 1800000},
                     "connected_time": 42,
                 }
             }
@@ -329,8 +329,9 @@ def test_maps_hostapd_clients_to_wireless_client_state():
     assert clients[0].tx_bytes == 345
     assert clients[0].tx_packets == 12
     assert clients[0].rx_packets == 5
-    assert clients[0].tx_rate == 7200
-    assert clients[0].rx_rate == 6500
+    # hostapd's 10 bit/s units become Omada kbit/s.
+    assert clients[0].tx_rate == 720000
+    assert clients[0].rx_rate == 18000
     # connected_time is not how long the association took.
     assert clients[0].association_time is None
 

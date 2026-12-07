@@ -81,6 +81,7 @@ class WirelessClientState:
     tx_bytes: int = 0
     rx_packets: int | None = None
     tx_packets: int | None = None
+    # Link rates in kbit/s (Omada rxR and txR).
     rx_rate: int | None = None
     tx_rate: int | None = None
     # How long the association took, in ms (Omada aTime). Not measured on

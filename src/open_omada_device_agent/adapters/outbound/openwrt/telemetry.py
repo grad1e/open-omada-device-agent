@@ -457,13 +457,20 @@ def hostapd_client_states(
                 tx_bytes=_counter(bytes_info, "rx", "rx_bytes"),
                 rx_packets=_optional_int(packet_info.get("rx"), packet_info.get("rx_packets")),
                 tx_packets=_optional_int(packet_info.get("tx"), packet_info.get("tx_packets")),
-                rx_rate=_optional_int(rate_info.get("rx"), raw_client.get("rx_rate")),
-                tx_rate=_optional_int(rate_info.get("tx"), raw_client.get("tx_rate")),
+                # hostapd rates are in units of 10 bit/s; Omada rxR and txR
+                # are in kbit/s (Validated: hostapd 120090000 is iw's
+                # 1200.9 Mbit/s).
+                rx_rate=_kbps(_optional_int(rate_info.get("rx"), raw_client.get("rx_rate"))),
+                tx_rate=_kbps(_optional_int(rate_info.get("tx"), raw_client.get("tx_rate"))),
                 # aTime is not sent: the controller wants how long the
                 # association took, in ms, and hostapd does not report it.
             )
         )
     return tuple(clients)
+
+
+def _kbps(hostapd_rate: int | None) -> int | None:
+    return None if hostapd_rate is None else hostapd_rate // 100
 
 
 def _augment_with_hostapd_ssid_stats(
