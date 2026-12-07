@@ -35,6 +35,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
 | Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
+| WLAN Optimization | 🟡 Optimize Now scans the AP one channel at a time; the agent scans off channel with `iw` and reports load, noise and nearby APs. The new channel, width and power plan arrives as normal radio settings | [WLAN Optimization](#wlan-optimization) |
 | Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
@@ -859,6 +860,39 @@ Status: 🟡
 - `rogueApGlobal`/`rogueApSetting` are passive.
 - No periodic background scan, no `bandWidth`.
 
+### WLAN Optimization
+
+Status: 🟡
+
+- The AP lists the components `channelDeploy` 1.2 and `powerControl` 1.0 (the EAP683 UR template's versions).
+  - Validated: lab, Controller 6.3.0.112. Without them WLAN Optimization lists the AP under Excluded Devices with "WLAN Optimization is not available for the device with this firmware". With them the list is empty. The reported firmware version is not the gate.
+  - The controller checks `powerControl` only while power adjustment is on (Inferred: controller code). No `powerControl` SET was seen.
+- Optimize Now sends SET `channelDeploy` one step at a time (Observed: lab):
+  - `{"setChannel": {"radioId": 1, "channel": 40}}`, then about 10 s later
+  - `{"scanChannel": {"cmdId": 8, "radioId": 1, "channel": 40, "type": 0}}`,
+  - and after a radio's last channel a scan of channel 0.
+  - The controller picks the channels. In the lab it asked for 6 on 2.4 GHz and 40 and 149 on 5 GHz. The steps come 40 to 50 s apart.
+- The agent does not move the radio on `setChannel`. It scans the asked channel off channel with `iw dev <ap> scan freq <f> ap-force`, about 0.5 s on the lab Jio, so clients stay on the AP's channel. Channel 0 gets no reply (Inferred: it ends the radio's scan).
+- The result goes back as a NOTIFY with `sub` 2 (SET_NOTIFY) and content `{"cmdId", "channelDeploy": {"scanResult": [{"radioId", "chWidth", "channels": [{"ch", "cu", "nf", "bss": [{"m", "r", "b"}]}]}]}}`:
+  - `cu`: busy share of the channel in percent from `iw survey dump`, measured across the scan.
+  - `nf`: noise floor in dBm. `r`: signal in dBm.
+  - `chWidth` and `b`: Omada width code (2 = 20 MHz, 3 = 40, 5 = 80, 7 = 160).
+  - Validated: lab. The controller stored the Jio's results in `globalrfscanresult` (`load_util`, `ns_floor`, `bandwidth`, as for the EAP225) and matched the EAP225's BSSID to that AP.
+- The plan comes back as ordinary `wirelessBasic_2G` and `wirelessBasic_5G` SETs, which the UCI adapter applies.
+  - Validated: lab, Global optimization. The Jio's 2.4 GHz radio moved from channel 9 (20/40 Auto) to channel 1 at 20 MHz. No `ERROR` or `Exception` in `server.log`.
+- `OMADA_CAP_WLAN_OPTIMIZATION=false` stops listing the components, so the controller excludes the AP again.
+
+Not tested:
+
+- 6 GHz and a second 5 GHz radio. The Jio has neither.
+- Adaptive WLAN Optimization (RRM).
+- An AP whose `iw` cannot scan one frequency.
+
+Known limits:
+
+- `type` 1 (scan all radios at once) goes only to APs that report `supportBackground` (Inferred: controller code). The agent does not report it, so it gets the slower per-channel scan.
+- `cu` for a channel other than the AP's own covers only the 0.5 s dwell, so it is rough.
+
 ### Mesh
 
 Status: 🚧
@@ -892,6 +926,7 @@ Known gaps deliberately not being worked on now, and why.
 - [Switch and other device profiles](#switch-and-other-device-profiles)
 - [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
 - [Periodic rogue AP scan](#periodic-rogue-ap-scan)
+- [WLAN Optimization background scan and Adaptive mode](#wlan-optimization-background-scan-and-adaptive-mode)
 - [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
@@ -1010,6 +1045,13 @@ Why it is parked:
 What would unblock it:
 
 - A local controller that shows the results.
+
+### WLAN Optimization background scan and Adaptive mode
+
+- What: the controller sends one `scanChannel` with `type` 1 to an AP that reports `supportBackground`, and the AP scans every channel at once. Adaptive WLAN Optimization (RRM) uses its own settings and messages.
+- Why parked: the per-channel scan works and is Validated. The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
+- To unblock: report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body. For RRM, turn Adaptive on in the lab and watch what the AP receives.
+- Estimate: background scan half a day; Adaptive mode 2 to 3 days of research first.
 
 ### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
 

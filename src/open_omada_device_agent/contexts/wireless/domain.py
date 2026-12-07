@@ -424,3 +424,20 @@ class MacFilterState:
             key = (int(link["ssidId"]), int(link["band"]))
             assoc.setdefault(key, {})[int(link["listId"])] = (int(link["action"]), int(link["type"]))
         return cls(enabled=bool(data.get("enabled", False)), lists=lists, assoc=assoc)
+
+
+@dataclass(frozen=True)
+class ChannelDeployRequest:
+    """One WLAN Optimization step (SET key ``channelDeploy``).
+
+    ``setChannel`` asks the AP to move a radio to ``channel``; ``scanChannel``
+    asks it to scan ``channel`` and report with a SET_NOTIFY that echoes
+    ``cmd_id``. A scan of channel 0 follows the last channel of a radio
+    (Observed: lab, Controller 6.3.0.112).
+    """
+
+    scan: bool
+    radio_id: int
+    channel: int
+    cmd_id: int | None = None
+    scan_type: int | None = None

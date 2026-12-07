@@ -6,6 +6,13 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The AP now takes part in WLAN Optimization. Before, the controller listed
+  it as "not available for the device with this firmware". Optimize Now asks
+  the AP to scan one channel at a time. The agent scans each channel with
+  `iw` without leaving its own channel, so clients stay connected, and
+  reports load, noise and nearby APs. The new channel, width and power plan
+  is applied like any radio setting. Set `OMADA_CAP_WLAN_OPTIMIZATION=false`
+  to keep the AP out.
 - Non-Stick Roaming now lists up to 4 other APs with the same SSID as
   candidates in its roam request, strongest first. A phone ignored the
   request without them. The AP scans for them in the background when a

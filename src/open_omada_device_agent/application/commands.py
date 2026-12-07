@@ -9,7 +9,8 @@ from ..contexts.device.domain import (
 from ..contexts.networking.domain import LanIpSetting, ManagementVlan
 from ..contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ..contexts.wireless.domain import (
-    MacFilterChange, RadioAdvancedConfig, RadioBand, RadioConfig, WirelessNetwork,
+    ChannelDeployRequest, MacFilterChange, RadioAdvancedConfig, RadioBand, RadioConfig,
+    WirelessNetwork,
 )
 from ..contexts.wireless.schedule import ScheduleChange
 from ..contexts.wireless.steering import BandSteeringSettings, RoamingSettings
@@ -44,6 +45,7 @@ class ApplyDeviceConfigurationCommand:
     client_rate_config: ClientRateConfig | None = None
     rogue_ap_scan: bool = False
     network_checks: tuple[NetworkCheckRequest, ...] = ()
+    channel_deploy: tuple[ChannelDeployRequest, ...] = ()
     snmp: SnmpConfig | None = None
     roaming: RoamingSettings | None = None
     band_steering: BandSteeringSettings | None = None

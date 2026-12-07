@@ -196,6 +196,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_ROAMING` | `true` on OpenWrt with full `wpad` (802.11v) or `usteer` | Apply site Non-Stick Roaming (needs 802.11v) and Band Steering (needs `usteer`, 802.11v and both bands). `false` leaves usteer alone |
 | `OMADA_CAP_TIMEZONE` | `true` on OpenWrt with `uci` | Set OpenWrt's system time zone from the site time zone the controller sends at every connect |
 | `OMADA_CAP_LLDP` | `true` on OpenWrt when `lldpd` and `lldpcli` are installed | Run LLDP with `lldpd` on the LAN bridge's wired ports when the controller turns it on, and report neighbours |
+| `OMADA_CAP_WLAN_OPTIMIZATION` | `true` on OpenWrt when `iw` lists the radios | Take part in WLAN Optimization: answer its channel scans with `iw` (off channel, clients stay connected). `false` makes the controller exclude the AP |
 | `OMADA_CAP_ROGUE_AP_SCAN` | `true` on OpenWrt when `iw` lists the radios | Answer the controller's Interference Detection scan with `iw dev <ap> scan ap-force` |
 
 ## OpenWrt startup bootstrap

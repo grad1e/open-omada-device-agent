@@ -6,6 +6,7 @@ import queue
 from typing import Any
 
 # Controller 6.3.0.111 NotifySubjectEnum values (``sub`` in a NOTIFY body).
+NOTIFY_SUBJECT_SET_NOTIFY = 2
 NOTIFY_SUBJECT_TROUBLESHOOTING = 5
 
 

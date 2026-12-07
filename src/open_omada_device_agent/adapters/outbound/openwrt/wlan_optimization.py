@@ -1,0 +1,306 @@
+"""WLAN Optimization (RF planning): answer the controller's channel scans.
+
+Optimize Now sends the SET key ``channelDeploy`` to each AP, one channel at a
+time (Observed: lab, Controller 6.3.0.112):
+
+- ``{"setChannel": {"radioId": 1, "channel": 40}}``, then about 10 s later
+- ``{"scanChannel": {"cmdId": 8, "radioId": 1, "channel": 40, "type": 0}}``,
+- and after the last channel of a radio a scan of channel 0.
+
+An EAP moves the radio to the channel and scans there. This agent does not
+move the radio: ``iw dev <ap> scan freq <f> ap-force`` scans one channel off
+channel in well under a second (Observed: 0.46 s on the lab Jio), so clients
+stay on the AP's own channel. ``setChannel`` is only acknowledged.
+
+The result goes back as a SET_NOTIFY (``sub`` 2) whose content echoes the
+``cmdId`` (Inferred: controller code matches ``<mac>-<cmdId>``)::
+
+    {"cmdId": 8, "channelDeploy": {"scanResult": [{"radioId": 1, "chWidth": 5,
+     "channels": [{"ch": 40, "cu": 12, "nf": -92,
+                   "bss": [{"m": "AA-BB-CC-DD-EE-FF", "r": -70, "b": 5}]}]}]}}
+
+``chWidth`` and ``b`` use the Omada channel width code (2 = 20 MHz, 3 = 40,
+5 = 80, 7 = 160); ``cu`` is the busy share of the channel in percent and
+``nf`` the noise floor in dBm. These match what the controller stores for an
+EAP225's scan (Observed: ``globalrfscanresult``: ``ch_width`` 2 and 5,
+``load_util`` 0-100, ``ns_floor`` in dBm). Channel 0 gets no result
+(Inferred: it ends the radio's scan; the controller waits its fixed 40 s
+either way).
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from ....application.commands import ApplyDeviceConfigurationCommand
+from ....application.contracts import PlatformCapabilities
+from ....application.notifications import NOTIFY_SUBJECT_SET_NOTIFY
+from ....contexts.wireless.domain import ChannelDeployRequest, RadioBand
+from ....util.mac_format import to_omada
+from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .device_profile import RADIO_ID_BY_BAND
+from .rogue_ap_scan import ApInterface, parse_ap_interfaces, parse_scan
+
+log = logging.getLogger("open_omada.wlan_optimization")
+
+Notify = Callable[[int, dict[str, Any]], None]
+
+BAND_BY_RADIO_ID = {radio_id: band for band, radio_id in RADIO_ID_BY_BAND.items()}
+# Omada channel width code by MHz (see uci_radio.OMADA_CHANNEL_WIDTH_MHZ).
+WIDTH_CODE_BY_MHZ = {20: 2, 40: 3, 80: 5, 160: 7}
+
+
+def frequency_for_channel(band: RadioBand, channel: int) -> int | None:
+    if band == RadioBand.TWO_G:
+        if channel == 14:
+            return 2484
+        return 2407 + 5 * channel if 1 <= channel <= 13 else None
+    if band in (RadioBand.FIVE_G, RadioBand.FIVE_G2):
+        return 5000 + 5 * channel if 32 <= channel <= 177 else None
+    if band == RadioBand.SIX_G:
+        if channel == 2:
+            return 5935
+        return 5950 + 5 * channel if 1 <= channel <= 233 else None
+    return None
+
+
+@dataclass(frozen=True)
+class SurveyEntry:
+    frequency: int
+    noise: int | None
+    active_ms: int | None
+    busy_ms: int | None
+
+
+_SURVEY_FREQUENCY = re.compile(r"^\s*frequency:\s*(\d+)\s*MHz")
+_SURVEY_NOISE = re.compile(r"^\s*noise:\s*(-?\d+)\s*dBm")
+_SURVEY_ACTIVE = re.compile(r"^\s*channel active time:\s*(\d+)\s*ms")
+_SURVEY_BUSY = re.compile(r"^\s*channel busy time:\s*(\d+)\s*ms")
+
+
+def parse_survey(text: str) -> dict[int, SurveyEntry]:
+    """Parse ``iw dev <if> survey dump`` into entries by frequency."""
+    found: dict[int, dict[str, int]] = {}
+    current: dict[str, int] | None = None
+    for line in text.splitlines():
+        if match := _SURVEY_FREQUENCY.match(line):
+            current = found.setdefault(int(match.group(1)), {})
+        elif current is None:
+            continue
+        elif match := _SURVEY_NOISE.match(line):
+            current["noise"] = int(match.group(1))
+        elif match := _SURVEY_ACTIVE.match(line):
+            current["active"] = int(match.group(1))
+        elif match := _SURVEY_BUSY.match(line):
+            current["busy"] = int(match.group(1))
+    return {
+        freq: SurveyEntry(freq, values.get("noise"), values.get("active"), values.get("busy"))
+        for freq, values in found.items()
+    }
+
+
+def channel_utilization(before: SurveyEntry | None, after: SurveyEntry | None) -> int | None:
+    """Busy share in percent over the scan, or over all time when no delta exists.
+
+    The in-use channel's counters run since boot, so the change across the
+    scan is used when there is one.
+    """
+    if after is None or after.active_ms is None or after.busy_ms is None:
+        return None
+    active, busy = after.active_ms, after.busy_ms
+    if before is not None and before.active_ms is not None and before.busy_ms is not None:
+        if after.active_ms > before.active_ms:
+            active = after.active_ms - before.active_ms
+            busy = after.busy_ms - before.busy_ms
+    if active <= 0:
+        return None
+    return max(0, min(100, round(100 * busy / active)))
+
+
+_IW_INFO_WIDTH = re.compile(r"width:\s*(\d+)\s*MHz")
+
+
+def interface_width_code(iw_info: str) -> int | None:
+    match = _IW_INFO_WIDTH.search(iw_info)
+    return WIDTH_CODE_BY_MHZ.get(int(match.group(1))) if match else None
+
+
+_BSS_START = re.compile(r"^BSS\s+[0-9a-fA-F:]{17}")
+_VHT_WIDTH = re.compile(r"\* channel width:\s*\d+\s*\((\d+)")
+_HT_SECONDARY = re.compile(r"\* secondary channel offset:\s*(above|below)")
+
+
+def bss_width_mhz(block: str) -> int:
+    """Widest operating width a beacon announces (VHT, then HT); 20 by default."""
+    if match := _VHT_WIDTH.search(block):
+        mhz = int(match.group(1))
+        if mhz in (80, 160):
+            return mhz
+    if _HT_SECONDARY.search(block):
+        return 40
+    return 20
+
+
+def scan_blocks(output: str) -> list[str]:
+    blocks: list[list[str]] = []
+    for line in output.splitlines():
+        if _BSS_START.match(line):
+            blocks.append([line])
+        elif blocks:
+            blocks[-1].append(line)
+    return ["\n".join(block) for block in blocks]
+
+
+def scan_result_bss(
+    output: str, band: RadioBand, channel: int, own: set[str]
+) -> list[dict[str, Any]]:
+    """BSSes whose primary channel is ``channel``, as ``{"m", "r", "b"}``."""
+    seen: dict[str, dict[str, Any]] = {}
+    for block in scan_blocks(output):
+        for neighbour in parse_scan(block, band):
+            if neighbour.channel != channel or neighbour.bssid in own:
+                continue
+            item: dict[str, Any] = {
+                "m": to_omada(neighbour.bssid),
+                "b": WIDTH_CODE_BY_MHZ[bss_width_mhz(block)],
+            }
+            if neighbour.signal is not None:
+                item["r"] = neighbour.signal
+            seen[neighbour.bssid] = item
+    return list(seen.values())
+
+
+class OpenWrtWlanOptimization:
+    """Command port for SET ``channelDeploy``; scans run in a background thread."""
+
+    def __init__(
+        self,
+        notify: Notify,
+        runner: CommandRunner | None = None,
+        *,
+        start_thread: Callable[[Callable[[], None]], None] | None = None,
+    ) -> None:
+        self._notify = notify
+        self._runner = runner or SubprocessRunner()
+        self._start_thread = start_thread or _daemon_thread
+        # One scan at a time: the controller sends them one by one, and two
+        # off-channel scans on one radio would only slow each other down.
+        self._scan_lock = threading.Lock()
+
+    def reconcile(
+        self,
+        update: ApplyDeviceConfigurationCommand,
+        capabilities: PlatformCapabilities,
+    ) -> ReconciliationResult:
+        if not update.channel_deploy:
+            return ReconciliationResult(applied=True, changed=False)
+        if not capabilities.supports_wlan_optimization:
+            return ReconciliationResult(
+                applied=False, changed=False, error="WLAN Optimization is not supported on this AP"
+            )
+        for request in update.channel_deploy:
+            if not request.scan:
+                log.info(
+                    "WLAN Optimization: setChannel radio %d channel %d acknowledged; "
+                    "the radio stays on its channel and scans off channel",
+                    request.radio_id,
+                    request.channel,
+                )
+                continue
+            if request.channel <= 0:
+                log.info(
+                    "WLAN Optimization: scan of radio %d finished (cmdId=%s)",
+                    request.radio_id,
+                    request.cmd_id,
+                )
+                continue
+            self._start_thread(lambda request=request: self._scan(request))
+        return ReconciliationResult(applied=True, changed=False)
+
+    def _scan(self, request: ChannelDeployRequest) -> None:
+        with self._scan_lock:
+            try:
+                content = self.scan_content(request)
+            except Exception:  # noqa: BLE001 - a failed scan must not kill the agent
+                log.exception("WLAN Optimization scan failed (cmdId=%s)", request.cmd_id)
+                return
+        if content is None:
+            return
+        self._notify(NOTIFY_SUBJECT_SET_NOTIFY, content)
+        channels = content["channelDeploy"]["scanResult"][0]["channels"]
+        log.info(
+            "WLAN Optimization: scanned radio %d channel %d (cmdId=%s): %d BSS(es), cu=%s nf=%s",
+            request.radio_id,
+            request.channel,
+            request.cmd_id,
+            len(channels[0]["bss"]),
+            channels[0].get("cu"),
+            channels[0].get("nf"),
+        )
+
+    def scan_content(self, request: ChannelDeployRequest) -> dict[str, Any] | None:
+        """Scan one channel and build the SET_NOTIFY content, or None if it cannot."""
+        band = BAND_BY_RADIO_ID.get(request.radio_id)
+        freq = frequency_for_channel(band, request.channel) if band is not None else None
+        if band is None or freq is None:
+            log.warning(
+                "WLAN Optimization: radio %d channel %d is not valid here",
+                request.radio_id,
+                request.channel,
+            )
+            return None
+        interfaces = parse_ap_interfaces(self._run(["iw", "dev"]) or "")
+        interface = _interface_for(interfaces, band)
+        if interface is None:
+            log.warning("WLAN Optimization: no AP interface on radio %d", request.radio_id)
+            return None
+        own = {item.mac for item in interfaces if item.mac}
+        survey_before = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
+        scan = self._run(
+            ["iw", "dev", interface.ifname, "scan", "freq", str(freq), "ap-force"]
+        )
+        survey_after = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
+        channel: dict[str, Any] = {
+            "ch": request.channel,
+            "bss": scan_result_bss(scan or "", band, request.channel, own),
+        }
+        utilization = channel_utilization(survey_before.get(freq), survey_after.get(freq))
+        if utilization is not None:
+            channel["cu"] = utilization
+        noise = survey_after.get(freq)
+        if noise is not None and noise.noise is not None:
+            channel["nf"] = noise.noise
+        result: dict[str, Any] = {"radioId": request.radio_id, "channels": [channel]}
+        width = interface_width_code(self._run(["iw", "dev", interface.ifname, "info"]) or "")
+        if width is not None:
+            result["chWidth"] = width
+        content: dict[str, Any] = {"channelDeploy": {"scanResult": [result]}}
+        if request.cmd_id is not None:
+            content = {"cmdId": request.cmd_id, **content}
+        return content
+
+    def _run(self, args: Sequence[str]) -> str | None:
+        try:
+            result = self._runner.run(list(args))
+        except OSError as exc:
+            log.warning("%s failed: %s", " ".join(args), exc)
+            return None
+        if result.returncode != 0:
+            log.warning("%s failed (%d): %s", " ".join(args), result.returncode, result.stderr.strip())
+            return None
+        return result.stdout
+
+
+def _interface_for(interfaces: Sequence[ApInterface], band: RadioBand) -> ApInterface | None:
+    for interface in interfaces:
+        if interface.band == band:
+            return interface
+    return None
+
+
+def _daemon_thread(target: Callable[[], None]) -> None:
+    threading.Thread(target=target, name="wlan-optimization-scan", daemon=True).start()
