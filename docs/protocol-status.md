@@ -147,7 +147,9 @@ Status: ✅
   - With no `header.dest` during managed rediscovery, the agent asks the sending host's `/api/info` instead of keeping the saved ID. If that gives no ID, the saved one is kept.
   - Validated (lab, Controller 6.4.0.41, JioRouter AX6000): with the old ID in the state file, Forget and Adopt in the new controller. The PRE_ADOPT carried the new ID in `header.dest`, the agent adopted with it, both state files were saved with it, and the AP reconnected after an agent restart. 6.4.0.41 sends `header.dest`.
   - Not tested on hardware: the `/api/info` path during managed rediscovery (unit tests only).
-  - Known limit: an AP already stuck in this loop does not recover by itself. Its direct reconnect reaches the initial sync each time, so it never falls back to discovery. See [Stale controller ID after a controller swap](#stale-controller-id-after-a-controller-swap) in Parked work.
+- An AP that already holds a wrong controller ID recovers by itself. Its direct reconnect gets through the initial sync, then the controller closes the session before it answers the first INFORM (Observed: 6.3.0.112 and 6.4.0.41). When a session ends that way, the agent reads `result.omadacId` from the saved controller's `/api/info`, at most once a minute. If it differs from the saved ID, the agent moves the state file and the saved Device Account to the new ID and reconnects. The controller accepted that account, since the session got through verification.
+  - A session that ends after the controller answered an INFORM does not trigger the lookup. If `/api/info` gives no ID or the same ID, nothing changes.
+  - Validated (lab, Controller 6.3.0.112, JioRouter AX6000): with another controller's ID in both state files, the first session was closed right after the sync with no INFORM_RESPONSE. The agent read the right ID, moved both files to it, and the next session got INFORM_RESPONSE about 4 s later. It stayed connected, and an agent restart reconnected with the moved account.
 
 ### Pre-connect
 
@@ -935,7 +937,6 @@ Known gaps deliberately not being worked on now, and why.
 - [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
 - [Periodic rogue AP scan](#periodic-rogue-ap-scan)
 - [WLAN Optimization background scan and Adaptive mode](#wlan-optimization-background-scan-and-adaptive-mode)
-- [Stale controller ID after a controller swap](#stale-controller-id-after-a-controller-swap)
 - [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
@@ -1061,14 +1062,6 @@ What would unblock it:
 - Why parked: the per-channel scan works and is Validated. The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
 - To unblock: report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body. For RRM, turn Adaptive on in the lab and watch what the AP receives.
 - Estimate: background scan half a day; Adaptive mode 2 to 3 days of research first.
-
-### Stale controller ID after a controller swap
-
-- What: an AP that was adopted with the wrong controller ID before the fix keeps reconnecting. Each session reaches the initial sync and then the controller closes it ("deviceImage is missing"). The agent counts that as a good session, so it never falls back to discovery.
-- Why parked: new adoptions now use the right ID, and the only stuck AP seen (lab) was fixed by hand.
-- To fix one by hand: stop the agent, put the controller's `omadacId` from `/api/info` in `controller_id` of `.omada-agent-state-<mac>.json` and in `controllerId` of `.omada-device-account-<mac>.json`, then start the agent.
-- To unblock a code fix: when a session closes right after the sync with no INFORM_RESPONSE, compare `/api/info` with the saved ID and reconnect with the new one. Test it by putting an old ID back in the state file on a lab AP.
-- Estimate: 1 to 2 hours with tests.
 
 ### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
 
