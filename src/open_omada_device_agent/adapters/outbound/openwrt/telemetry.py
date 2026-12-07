@@ -173,6 +173,7 @@ class OpenWrtHostapdClientTelemetry:
                     states = with_connected_seconds(
                         states, self._station_connected_seconds(interface.ifname)
                     )
+                    states = with_snr(states, self._channel_noise(interface.ifname))
                 clients.extend(states)
         return tuple(sorted(clients, key=lambda client: client.mac))
 
@@ -185,6 +186,17 @@ class OpenWrtHostapdClientTelemetry:
         if result.returncode != 0:
             return {}
         return parse_station_connected_seconds(result.stdout)
+
+    def _channel_noise(self, ifname: str) -> int | None:
+        # hostapd gives no SNR, so it is signal minus the noise floor of the
+        # channel in use, as iw reports it.
+        try:
+            result = self._runner.run(["iw", "dev", ifname, "survey", "dump"])
+        except OSError:
+            return None
+        if result.returncode != 0:
+            return None
+        return parse_in_use_noise(result.stdout)
 
 
 _STATION_LINE = re.compile(r"^Station\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\b")
@@ -204,6 +216,41 @@ def parse_station_connected_seconds(text: str) -> dict[str, int]:
         if match and station is not None:
             seconds[station] = int(match.group(1))
     return seconds
+
+
+_SURVEY_FREQUENCY_LINE = re.compile(r"^\s*frequency:\s*\d+")
+_SURVEY_NOISE_LINE = re.compile(r"^\s*noise:\s*(-?\d+)\s*dBm")
+
+
+def parse_in_use_noise(text: str) -> int | None:
+    """Noise floor in dBm of the channel marked ``[in use]`` in ``iw survey dump``."""
+    in_use = False
+    for line in text.splitlines():
+        if _SURVEY_FREQUENCY_LINE.match(line):
+            in_use = "[in use]" in line
+            continue
+        match = _SURVEY_NOISE_LINE.match(line)
+        if match and in_use:
+            return int(match.group(1))
+    return None
+
+
+def with_snr(
+    clients: tuple[WirelessClientState, ...], noise: int | None
+) -> tuple[WirelessClientState, ...]:
+    """Fill in SNR as signal minus noise where hostapd gave none.
+
+    The controller's client health ignores an SNR of 0 or less (Observed,
+    controller 6.3.0.112), so only a positive value is set.
+    """
+    if noise is None:
+        return clients
+    result = []
+    for client in clients:
+        if client.snr is None and client.rssi is not None and client.rssi - noise > 0:
+            client = replace(client, snr=client.rssi - noise)
+        result.append(client)
+    return tuple(result)
 
 
 def with_connected_seconds(
@@ -412,11 +459,8 @@ def hostapd_client_states(
                 tx_packets=_optional_int(packet_info.get("tx"), packet_info.get("tx_packets")),
                 rx_rate=_optional_int(rate_info.get("rx"), raw_client.get("rx_rate")),
                 tx_rate=_optional_int(rate_info.get("tx"), raw_client.get("tx_rate")),
-                association_time=_optional_int(
-                    raw_client.get("connected_time"),
-                    raw_client.get("association_time"),
-                    raw_client.get("aTime"),
-                ),
+                # aTime is not sent: the controller wants how long the
+                # association took, in ms, and hostapd does not report it.
             )
         )
     return tuple(clients)

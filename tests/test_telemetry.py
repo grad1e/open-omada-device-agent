@@ -331,7 +331,8 @@ def test_maps_hostapd_clients_to_wireless_client_state():
     assert clients[0].rx_packets == 5
     assert clients[0].tx_rate == 7200
     assert clients[0].rx_rate == 6500
-    assert clients[0].association_time == 42
+    # connected_time is not how long the association took.
+    assert clients[0].association_time is None
 
 
 def test_disassociated_hostapd_entries_are_not_clients():
@@ -366,6 +367,10 @@ def test_collect_openwrt_wireless_clients_discovers_and_queries_hostapd():
                 returncode=0,
                 stdout="Station aa:bb:cc:dd:ee:ff (on wlan0)\n\tconnected time:\t12 seconds\n",
             ),
+            CommandResult(
+                returncode=0,
+                stdout="Survey data from wlan0\n\tfrequency:\t\t\t2412 MHz [in use]\n\tnoise:\t\t\t\t-92 dBm\n",
+            ),
         ],
         calls=[],
     )
@@ -375,10 +380,12 @@ def test_collect_openwrt_wireless_clients_discovers_and_queries_hostapd():
 
     assert [client.mac for client in clients] == ["aa:bb:cc:dd:ee:ff"]
     assert clients[0].connected_seconds == 12
+    assert clients[0].snr == 32
     assert runner.calls == [
         ("ubus", "call", "network.wireless", "status"),
         ("ubus", "call", "hostapd.wlan0", "get_clients"),
         ("iw", "dev", "wlan0", "station", "dump"),
+        ("iw", "dev", "wlan0", "survey", "dump"),
     ]
 
 

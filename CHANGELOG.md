@@ -29,6 +29,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Each client in the INFORM now carries `snr`, the signal minus the
+  channel's noise floor. hostapd reports no SNR, so the controller's client
+  health had no SNR score for clients on the agent AP.
+- The agent no longer sends hostapd's connected time as `aTime`. The
+  controller reads `aTime` as how long the association took, in ms.
+
 - Each client in the INFORM now carries `time`, how long it has been
   connected, read from `iw dev <iface> station dump`. Without it the
   controller treats every agent client as just connected. This may be why a
