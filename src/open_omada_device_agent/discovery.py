@@ -246,8 +246,13 @@ def _follow_new_controller_id(state: Any, *, services: ManagedSessionServices) -
         current_id,
         state.controller_id,
     )
+    # Load the state again: the session may have saved a newer config
+    # version, or cleared the state on a Forget, since ``state`` was read.
+    fresh = services.state_repository.load()
+    if fresh is None or fresh.controller_id != state.controller_id:
+        return False
     move_account(services.settings.device_account_file, state.controller_id, current_id)
-    services.state_repository.save(replace(state, controller_id=current_id))
+    services.state_repository.save(replace(fresh, controller_id=current_id))
     return True
 
 
