@@ -873,6 +873,7 @@ Status: 🟡
   - and after a radio's last channel a scan of channel 0.
   - The controller picks the channels. In the lab it asked for 6 on 2.4 GHz and 40 and 149 on 5 GHz. The steps come 40 to 50 s apart.
 - The agent does not move the radio on `setChannel`. It scans the asked channel off channel with `iw dev <ap> scan freq <f> ap-force`, about 0.5 s on the lab Jio, so clients stay on the AP's channel. Channel 0 gets no reply (Inferred: it ends the radio's scan).
+- If `iw` cannot scan (for example "Device or resource busy" while Non-Stick's neighbour scan runs), the agent tries once more after 2 s. If that fails too it sends no result: an empty BSS list would tell the controller the channel is free.
 - The result goes back as a NOTIFY with `sub` 2 (SET_NOTIFY) and content `{"cmdId", "channelDeploy": {"scanResult": [{"radioId", "chWidth", "channels": [{"ch", "cu", "nf", "bss": [{"m", "r", "b"}]}]}]}}`:
   - `cu`: busy share of the channel in percent from `iw survey dump`, measured across the scan.
   - `nf`: noise floor in dBm. `r`: signal in dBm.

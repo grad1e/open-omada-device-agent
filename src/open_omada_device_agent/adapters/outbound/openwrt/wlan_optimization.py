@@ -32,6 +32,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -52,6 +53,7 @@ Notify = Callable[[int, dict[str, Any]], None]
 BAND_BY_RADIO_ID = {radio_id: band for band, radio_id in RADIO_ID_BY_BAND.items()}
 # Omada channel width code by MHz (see uci_radio.OMADA_CHANNEL_WIDTH_MHZ).
 WIDTH_CODE_BY_MHZ = {20: 2, 40: 3, 80: 5, 160: 7}
+SCAN_RETRY_SECONDS = 2.0
 
 
 def frequency_for_channel(band: RadioBand, channel: int) -> int | None:
@@ -183,8 +185,10 @@ class OpenWrtWlanOptimization:
         runner: CommandRunner | None = None,
         *,
         start_thread: Callable[[Callable[[], None]], None] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._notify = notify
+        self._sleep = sleep
         self._runner = runner or SubprocessRunner()
         self._start_thread = start_thread or _daemon_thread
         # One scan at a time: the controller sends them one by one, and two
@@ -260,13 +264,29 @@ class OpenWrtWlanOptimization:
             return None
         own = {item.mac for item in interfaces if item.mac}
         survey_before = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
-        scan = self._run(
-            ["iw", "dev", interface.ifname, "scan", "freq", str(freq), "ap-force"]
-        )
+        scan_args = ["iw", "dev", interface.ifname, "scan", "freq", str(freq), "ap-force"]
+        scan = self._run(scan_args)
+        if scan is None:
+            # Usually "Device or resource busy": another scan (Non-Stick's
+            # neighbour scan) holds the radio. Try once more; the controller
+            # waits 40 s for the result.
+            self._sleep(SCAN_RETRY_SECONDS)
+            survey_before = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
+            scan = self._run(scan_args)
+        if scan is None:
+            # No result is better than an empty one: an empty BSS list would
+            # tell the controller the channel is free.
+            log.warning(
+                "WLAN Optimization: scan of radio %d channel %d failed; no result sent (cmdId=%s)",
+                request.radio_id,
+                request.channel,
+                request.cmd_id,
+            )
+            return None
         survey_after = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
         channel: dict[str, Any] = {
             "ch": request.channel,
-            "bss": scan_result_bss(scan or "", band, request.channel, own),
+            "bss": scan_result_bss(scan, band, request.channel, own),
         }
         utilization = channel_utilization(survey_before.get(freq), survey_after.get(freq))
         if utilization is not None:
