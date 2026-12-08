@@ -107,6 +107,12 @@ class RoamRequest:
             body["disassociation_timer"] = DISASSOC_TIMER
         if self.candidates:
             body["neighbors"] = list(self.candidates)
+            # Abridged: APs not in the list count as not preferred. Without
+            # it a client that accepted went to the strongest BSS it saw,
+            # often this AP's other band, and Band Steering sent it back
+            # (Observed: lab Jio, 2026-12-08, accepted requests with the
+            # EAP as the only candidates ended on the Jio's own 2.4 GHz).
+            body["abridged"] = True
         return body
 
 

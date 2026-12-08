@@ -181,7 +181,9 @@ def test_payload_carries_neighbors_only_when_there_are_some():
     with_candidates = RoamRequest("phy1-ap0", MAC, -80, False, ("aa", "bb"))
 
     assert "neighbors" not in plain.payload()
+    assert "abridged" not in plain.payload()
     assert with_candidates.payload()["neighbors"] == ["aa", "bb"]
+    assert with_candidates.payload()["abridged"] is True
 
 
 class _Hostapd:
