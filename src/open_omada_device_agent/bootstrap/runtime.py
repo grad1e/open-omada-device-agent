@@ -15,6 +15,7 @@ from ..adapters.outbound.openwrt.bootstrap import (
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
+from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
@@ -257,6 +258,11 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             connection_records=association_times.connection_records,
             radio_access=association_times.radio_access,
             lan_traffic=lan_traffic.inform_item,
+            lan_multicast=(
+                LanMulticastStats(lan_traffic.uplink_port).inform_item
+                if capabilities.platform == "openwrt" and capabilities.has_nft
+                else None
+            ),
         ),
         state_repository=state_repository,
         settings=settings,
