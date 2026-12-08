@@ -295,3 +295,39 @@ def test_small_inform_after_a_set_has_only_device_info():
 
     assert sorted(body) == ["deviceInfo", "needReply"]
     assert calls == []
+
+
+def test_inform_adds_roam_records_when_there_are_some() -> None:
+    record = {"mac": "02-AA-BB-CC-DD-01", "succCnt": 0, "failCnt": 1, "items": []}
+    roams = [[record], None]
+
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {},
+        roam_records=lambda: roams.pop(0),
+    )
+
+    assert assembler.build(need_reply=False, uptime=1)["roamRec"] == [record]
+    assert "roamRec" not in assembler.build(need_reply=False, uptime=1)
+
+
+def test_roam_records_wait_for_their_slot() -> None:
+    record = {"mac": "02-AA-BB-CC-DD-01", "succCnt": 1, "failCnt": 0, "items": []}
+    calls = []
+
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {},
+        roam_records=lambda: calls.append(1) or [record],
+    )
+
+    body = assembler.build(need_reply=False, uptime=1, take=lambda key: key != "roamRec")
+    assert "roamRec" not in body
+    assert calls == []  # not read, so the records keep waiting
+    assert assembler.build(need_reply=False, uptime=1)["roamRec"] == [record]

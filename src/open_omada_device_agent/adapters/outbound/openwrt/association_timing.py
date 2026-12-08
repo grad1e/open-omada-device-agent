@@ -67,6 +67,7 @@ from typing import Any
 
 from ....util.mac_format import to_omada
 from .bss_transition_watch import RESTART_SECONDS, _subscribe_lines
+from .roam_records import RoamRecords
 
 log = logging.getLogger("open_omada.openwrt.association")
 
@@ -76,7 +77,15 @@ _DONE_EVENT = "sta-authorized"
 _MISMATCH_EVENT = "key-mismatch"
 _LEAVE_EVENTS = ("deauth", "disassoc", "local-deauth")
 _PROBE_EVENT = "probe"
-_EVENTS = (*_START_EVENTS, _DONE_EVENT, _MISMATCH_EVENT, *_LEAVE_EVENTS, _PROBE_EVENT)
+_ROAM_ANSWER_EVENT = "bss-transition-response"
+_EVENTS = (
+    *_START_EVENTS,
+    _DONE_EVENT,
+    _MISMATCH_EVENT,
+    *_LEAVE_EVENTS,
+    _PROBE_EVENT,
+    _ROAM_ANSWER_EVENT,
+)
 # A probe line is long (capabilities); only its sender is read, without JSON.
 _PROBE_ADDRESS = re.compile(r'"address"\s*:\s*"([0-9A-Fa-f:]{17})"')
 # Probe senders kept per radio between INFORMs, so a busy place cannot grow
@@ -195,6 +204,10 @@ class _Pending:
 class HostapdEvent:
     name: str
     mac: str
+    # Only for ``bss-transition-response``: whether the client accepted the
+    # roam request, and the BSSID it named.
+    accepted: bool | None = None
+    target: str | None = None
 
 
 def hostapd_event(message: Any) -> HostapdEvent | None:
@@ -207,6 +220,18 @@ def hostapd_event(message: Any) -> HostapdEvent | None:
     mac = body.get("address")
     if not isinstance(mac, str) or not _MAC.match(mac.lower()):
         return None
+    if name == _ROAM_ANSWER_EVENT:
+        # wpad 25.12 sends ``status-code`` as a boolean (false = accepted);
+        # a number 0 means accepted too.
+        status = body.get("status-code")
+        if not isinstance(status, (bool, int)):
+            return None
+        target = body.get("target-bssid")
+        if not isinstance(target, str) or not _MAC.match(target.lower()):
+            target = None
+        return HostapdEvent(
+            name, mac.lower(), accepted=status == 0, target=None if target is None else target.lower()
+        )
     return HostapdEvent(name, mac.lower())
 
 
@@ -217,7 +242,7 @@ def event_messages(lines: Iterable[str]) -> Iterator[Any]:
     parsed.
     """
     for line in lines:
-        head = line.lstrip()[:20]
+        head = line.lstrip()[:40]
         if f'"{_PROBE_EVENT}"' in head:
             match = _PROBE_ADDRESS.search(line)
             if match is not None:
@@ -258,6 +283,7 @@ class AssociationTimes:
         self._auths: dict[int, int] = {}
         self._probe_senders: dict[int, set[str]] = {}
         self._connected: frozenset[str] = frozenset()
+        self._roams = RoamRecords()
 
     def watch(
         self, ifaces: Iterable[str], labels: Mapping[str, InterfaceLabel] | None = None
@@ -300,6 +326,11 @@ class AssociationTimes:
         """The INFORM ``connRec`` for joins since the last call, or None."""
         return connection_record_payload(self.take_joins())
 
+    def roam_records(self) -> list[dict[str, Any]] | None:
+        """The INFORM ``roamRec`` since the last call, or None when there is none."""
+        with self._lock:
+            return self._roams.take()
+
     def radio_access(self) -> list[dict[str, int]] | None:
         """The INFORM ``radioAccess`` since the last call, or None before any watch.
 
@@ -336,6 +367,17 @@ class AssociationTimes:
         with self._lock:
             if event.name == _PROBE_EVENT:
                 self._count_probe(iface, event.mac)
+                return
+            if event.name == _ROAM_ANSWER_EVENT:
+                label = self._labels.get(iface)
+                if label is not None and event.accepted is not None:
+                    self._roams.add(
+                        event.mac,
+                        accepted=event.accepted,
+                        radio_id=label.radio_id,
+                        target=event.target,
+                        wall_ms=round(self._wall_clock() * 1000),
+                    )
                 return
             if event.name == "auth":
                 label = self._labels.get(iface)
