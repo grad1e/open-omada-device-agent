@@ -239,6 +239,39 @@ def test_failed_batch_reverts_without_watchdog_or_reload(tmp_path):
     assert spawned == []
 
 
+class _SavedThenFailedRunner(_Runner):
+    """The batch writes the network file, then a commit in it fails (uci exits 0)."""
+
+    def __init__(self, network: Path):
+        super().__init__()
+        self.network = network
+
+    def run(self, args, *, input_text=None):
+        if args[:3] == ["uci", "-q", "batch"]:
+            self.calls.append(list(args))
+            self.batch = input_text
+            self.network.write_text("config interface 'lan'\n\toption proto 'static'\n")
+            return CommandResult(0, "", "uci: I/O error")
+        if args[:2] == ["uci", "changes"]:
+            self.calls.append(list(args))
+            return CommandResult(0, "network.lan.proto='static'\n")
+        return super().run(args, input_text=input_text)
+
+
+def test_a_failed_batch_puts_back_a_config_it_already_saved(tmp_path):
+    scheduled = []
+    runner = _SavedThenFailedRunner(tmp_path / "network")
+    adapter, spawned = _adapter(tmp_path, runner, reachable=True, scheduled=scheduled)
+
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+
+    assert (tmp_path / "network").read_text() == "config interface 'lan'\n"
+    assert ["/etc/init.d/network", "reload"] not in runner.calls
+    assert spawned == []
+    assert not list((tmp_path / "state").glob("pending.*"))
+
+
 def test_off_unchanged_and_invalid_cases(tmp_path):
     scheduled = []
     runner = _Runner()
