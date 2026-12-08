@@ -74,7 +74,13 @@ class InformAssembler:
             ]
             if portal_clients:
                 body["portalAuthClients"] = portal_clients
-        body.update(self._wireless_projection())
+        wireless = dict(self._wireless_projection())
+        # The wireless collector reads the noise floor with the channel
+        # survey; the controller expects it in deviceInfo.
+        noise_floor = wireless.pop("nf", None)
+        if noise_floor is not None:
+            info["nf"] = noise_floor
+        body.update(wireless)
         rogue_aps = self._rogue_aps() if self._rogue_aps is not None else []
         if rogue_aps:
             body["rogueApList"] = rogue_aps

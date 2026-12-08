@@ -191,3 +191,19 @@ def test_inform_adds_lan_multicast_counts_when_there_are_some() -> None:
 
     assert assembler.build(need_reply=False, uptime=1)["lanMCastStat"] == item
     assert "lanMCastStat" not in assembler.build(need_reply=False, uptime=1)
+
+
+def test_noise_floor_moves_from_the_wireless_payload_into_device_info():
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=1000.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {"nf": [-92, -95, 0, 0], "wSettings_2G": {"ch": "6"}},
+    )
+
+    body = assembler.build(need_reply=False, uptime=5)
+
+    assert body["deviceInfo"]["nf"] == [-92, -95, 0, 0]
+    assert "nf" not in body
+    assert body["wSettings_2G"] == {"ch": "6"}
