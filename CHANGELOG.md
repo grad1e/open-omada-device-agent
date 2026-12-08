@@ -14,6 +14,8 @@ All notable changes to this project are documented in this file.
 - The AP now reports, per radio, how many probe requests and authentication
   requests it heard and how many devices nearby are not connected, as an EAP
   does (`radioAccess`). The controller uses these in its anomaly analysis.
+- Each client now has a Wi-Fi mode (for example 11ac or 11ax) and an
+  activity rate in the controller, as with an EAP.
 - Clients now get an association time score. The agent times each join from
   the first authentication request to the end of the WPA handshake, using
   hostapd's events, and sends it as `aTime` in ms. Before, the controller

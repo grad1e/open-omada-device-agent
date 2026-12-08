@@ -12,6 +12,7 @@ from ....contexts.wireless.domain import RadioBand
 from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
 from .association_timing import AssociationTimes, InterfaceLabel
+from .station_details import ClientActivity, wifi_mode
 from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
 from .command_runner import CommandRunner, SubprocessRunner
@@ -145,9 +146,11 @@ class OpenWrtHostapdClientTelemetry:
         self,
         runner: CommandRunner | None = None,
         association_times: AssociationTimes | None = None,
+        activity: ClientActivity | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._association_times = association_times
+        self._activity = activity
 
     def collect(self) -> tuple[WirelessClientState, ...]:
         try:
@@ -199,6 +202,8 @@ class OpenWrtHostapdClientTelemetry:
             if complete:
                 self._association_times.retain(client.mac for client in clients)
             clients = list(with_association_times(clients, self._association_times.times()))
+        if self._activity is not None:
+            clients = list(self._activity.apply(clients, complete=complete))
         return tuple(sorted(clients, key=lambda client: client.mac))
 
     def _station_connected_seconds(self, ifname: str) -> dict[str, int]:
@@ -328,11 +333,12 @@ def collect_openwrt_wireless_clients(
     capabilities: PlatformCapabilities | None = None,
     runner: CommandRunner | None = None,
     association_times: AssociationTimes | None = None,
+    activity: ClientActivity | None = None,
 ) -> tuple[WirelessClientState, ...]:
     detected = capabilities or detect_platform_capabilities()
     if detected.platform != "openwrt" or not detected.has_ubus:
         return ()
-    return OpenWrtHostapdClientTelemetry(runner, association_times).collect()
+    return OpenWrtHostapdClientTelemetry(runner, association_times, activity).collect()
 
 
 def openwrt_wireless_inform_from_status(
@@ -487,11 +493,13 @@ def hostapd_client_states(
         bytes_info = _mapping(raw_client.get("bytes"))
         packet_info = _mapping(raw_client.get("packets"))
         rate_info = _mapping(raw_client.get("rate"))
+        radio = ClientRadioBand(interface.band.value) if interface.band is not None else None
         clients.append(
             WirelessClientState(
                 mac=mac,
                 ssid=interface.ssid,
-                radio=(ClientRadioBand(interface.band.value) if interface.band is not None else None),
+                radio=radio,
+                wifi_mode=wifi_mode(raw_client, radio),
                 rssi=_optional_int(raw_client.get("signal"), raw_client.get("rssi")),
                 snr=_optional_int(raw_client.get("snr")),
                 # Domain names are historical: rx_bytes is serialized as Omada

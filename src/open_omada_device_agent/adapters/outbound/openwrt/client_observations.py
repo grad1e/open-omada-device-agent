@@ -118,6 +118,10 @@ def client_stats_payload(clients: tuple[WirelessClientState, ...]) -> list[dict]
             item["aTime"] = client.association_time
         if client.connected_seconds is not None:
             item["time"] = omada_connected_time(client.connected_seconds)
+        if client.wifi_mode is not None:
+            item["pm"] = client.wifi_mode
+        if client.activity is not None:
+            item["txT"] = client.activity
         payload.append(item)
     return payload
 
@@ -194,6 +198,8 @@ def _merge_client(
             if overlay.connected_seconds is not None
             else base.connected_seconds
         ),
+        wifi_mode=overlay.wifi_mode if overlay.wifi_mode is not None else base.wifi_mode,
+        activity=overlay.activity if overlay.activity is not None else base.activity,
     )
 
 
