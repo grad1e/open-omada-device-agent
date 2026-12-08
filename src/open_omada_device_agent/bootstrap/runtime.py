@@ -370,6 +370,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 if capabilities.platform == "openwrt" and capabilities.has_nft
                 else None
             ),
+            roam_records=association_times.roam_records,
         ),
         state_repository=state_repository,
         settings=settings,

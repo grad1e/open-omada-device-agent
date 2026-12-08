@@ -31,6 +31,7 @@ class InformAssembler:
         radio_access: Callable[[], list[dict[str, int]] | None] | None = None,
         lan_traffic: Callable[[], Mapping[str, int] | None] | None = None,
         lan_multicast: Callable[[], Mapping[str, Any] | None] | None = None,
+        roam_records: Callable[[], list[dict[str, Any]] | None] | None = None,
     ) -> None:
         self._device_info = device_info
         self._lan = lan
@@ -47,6 +48,7 @@ class InformAssembler:
         # in between: deviceInfo goes in every INFORM.
         self._wireless_info: dict[str, Any] = {}
         self._sent_lldp: Mapping[str, Any] | None = None
+        self._roam_records = roam_records
 
     def build(
         self,
@@ -145,6 +147,10 @@ class InformAssembler:
         access = self._radio_access() if self._radio_access is not None and take("radioAccess") else None
         if access is not None:
             body["radioAccess"] = access
+        # On the controller's roamRec schedule; records wait until it is due.
+        roams = self._roam_records() if self._roam_records is not None and take("roamRec") else None
+        if roams is not None:
+            body["roamRec"] = roams
         return body
 
 

@@ -135,6 +135,9 @@ All notable changes to this project are documented in this file.
   connection is sent again after the AP reconnects (`cfgResults`).
 - Each client now has a Wi-Fi mode (for example 11ac or 11ax) and an
   activity rate in the controller, as with an EAP.
+- The AP now reports how clients answered its Non-Stick roam requests
+  (accepted or rejected, and the AP they were sent to), as an EAP does
+  (`roamRec`). The controller keeps these as the client's roaming records.
 - Clients now get an association time score. The agent times each join from
   the first authentication request to the end of the WPA handshake, using
   hostapd's events, and sends it as `aTime` in ms. Before, the controller

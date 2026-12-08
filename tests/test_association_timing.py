@@ -491,3 +491,77 @@ def test_probe_does_not_start_a_join() -> None:
     times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
 
     assert times.times() == {}
+
+
+TARGET = "02:aa:bb:cc:dd:10"
+
+
+def _answer(times: AssociationTimes, iface: str, mac: str, status: object, target: str | None = None) -> None:
+    body: dict[str, object] = {"address": mac, "status-code": status}
+    if target is not None:
+        body["target-bssid"] = target
+    event = hostapd_event({"bss-transition-response": body})
+    assert event is not None
+    times.handle(iface, event)
+
+
+def test_event_messages_reads_roam_answers() -> None:
+    line = (
+        '{ "bss-transition-response": {"address":"02:aa:bb:cc:dd:01","dialog-token":true,'
+        '"status-code":true,"bss-termination-delay":false,"candidate-list":"DD07506F9A16070104"} }'
+    )
+    (message,) = event_messages([line])
+    assert hostapd_event(message) == HostapdEvent(
+        "bss-transition-response", MAC, accepted=False, target=None
+    )
+
+
+def test_roam_answers_become_roam_records() -> None:
+    times, clock = _labelled_times()
+    _answer(times, "phy1-ap0", MAC, False, TARGET.upper())
+    clock.now += 2.0
+    _answer(times, "phy1-ap0", MAC, True)
+    _answer(times, "phy1-ap0", OTHER, 7)
+
+    assert times.roam_records() == [
+        {
+            "mac": "02-AA-BB-CC-DD-01",
+            "succCnt": 1,
+            "failCnt": 1,
+            "items": [{"tBSSID": "02-AA-BB-CC-DD-10", "rid": 1, "t": int(WALL * 1000)}],
+        },
+        {"mac": "02-AA-BB-CC-DD-02", "succCnt": 0, "failCnt": 1, "items": []},
+    ]
+    assert times.roam_records() is None
+
+
+def test_accepted_answer_without_target_counts_without_item() -> None:
+    times, _ = _labelled_times()
+    _answer(times, "phy1-ap0", MAC, 0)
+
+    assert times.roam_records() == [
+        {"mac": "02-AA-BB-CC-DD-01", "succCnt": 1, "failCnt": 0, "items": []}
+    ]
+
+
+def test_roam_answers_on_unlabelled_interfaces_or_without_status_are_ignored() -> None:
+    times, _ = _labelled_times()
+    _answer(times, "phy9-ap0", MAC, False)
+
+    assert hostapd_event({"bss-transition-response": {"address": MAC}}) is None
+    assert times.roam_records() is None
+
+
+def test_roam_records_are_capped() -> None:
+    from open_omada_device_agent.adapters.outbound.openwrt import roam_records
+
+    times, _ = _labelled_times()
+    for n in range(roam_records.MAX_CLIENTS + 5):
+        _answer(times, "phy1-ap0", f"02:aa:bb:cc:{n // 256:02x}:{n % 256:02x}", False, TARGET)
+    for _ in range(roam_records.MAX_ITEMS + 5):
+        _answer(times, "phy1-ap0", "02:aa:bb:cc:00:00", False, TARGET)
+
+    records = times.roam_records()
+    assert len(records) == roam_records.MAX_CLIENTS
+    assert len(records[0]["items"]) == roam_records.MAX_ITEMS
+    assert records[0]["succCnt"] == roam_records.MAX_ITEMS + 6
