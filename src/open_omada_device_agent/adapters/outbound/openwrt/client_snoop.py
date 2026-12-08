@@ -9,7 +9,13 @@ multicast traffic that crosses the bridge still says who is who:
 - ARP requests carry the sender's IPv4 address.
 - IPv6 neighbour discovery carries the sender's IPv6 addresses.
 - mDNS is link-local multicast, so every mDNS packet's source address is the
-  sender's own; responses and probes also announce ``<name>.local``.
+  sender's own.
+
+Names come from DHCP only, as on OpenWrt itself. The ``<name>.local`` that
+mDNS announces is often random: Android picks a new ``Android_XXXXXXXX`` on
+each join and every few minutes (Observed), and apps announce names such as
+``JMDNS-<address>``. Such a name replaced the client's real name in the
+controller.
 
 The listener only receives. A kernel BPF filter passes just those packets, so
 user traffic never reaches Python.
@@ -21,7 +27,6 @@ import ipaddress
 import logging
 import os
 from pathlib import Path
-import re
 import select
 import socket
 import struct
@@ -111,7 +116,7 @@ def _parse_ipv4(src_mac: bytes, payload: bytes) -> tuple[Observation, ...]:
         mac = _mac(src_mac)
         if source is None or mac is None:
             return ()
-        return _mdns_observation(mac, body, source, ipv6=False)
+        return _mdns_observation(mac, source, ipv6=False)
     return ()
 
 
@@ -127,14 +132,11 @@ def _parse_ipv6(src_mac: bytes, payload: bytes) -> tuple[Observation, ...]:
     if next_header == 58 and body and 133 <= body[0] <= 136:
         return (Observation(mac=mac, ipv6=(source,)),)
     if next_header == 17 and len(body) >= 8 and struct.unpack_from("!HH", body, 0) == (5353, 5353):
-        return _mdns_observation(mac, body[8:], source, ipv6=True)
+        return _mdns_observation(mac, source, ipv6=True)
     return ()
 
 
-def _mdns_observation(mac: str, message: bytes, source: str, *, ipv6: bool) -> tuple[Observation, ...]:
-    named = _parse_mdns(mac, message, own_address=source)
-    if named:
-        return named
+def _mdns_observation(mac: str, source: str, *, ipv6: bool) -> tuple[Observation, ...]:
     if ipv6:
         return (Observation(mac=mac, ipv6=(source,)),)
     return (Observation(mac=mac, ipv4=source, ipv4_rank=RANK_MDNS),)
@@ -191,94 +193,10 @@ def _dhcp_options(data: bytes) -> dict[int, bytes]:
     return options
 
 
-def _parse_mdns(mac: str, message: bytes, *, own_address: str) -> tuple[Observation, ...]:
-    """Take ``<name>.local`` from mDNS records for the sender's own address.
-
-    Responses carry them as answers, probes in the authority section. Known
-    answers in queries name other hosts, which the address check skips.
-    """
-    if len(message) < 12:
-        return ()
-    qdcount, ancount, nscount, arcount = struct.unpack_from("!HHHH", message, 4)
-    offset = 12
-    try:
-        for _ in range(qdcount):
-            _, offset = _dns_name(message, offset)
-            offset += 4
-        for _ in range(ancount + nscount + arcount):
-            name, offset = _dns_name(message, offset)
-            rtype, _, _, rdlength = struct.unpack_from("!HHIH", message, offset)
-            offset += 10
-            rdata = message[offset : offset + rdlength]
-            offset += rdlength
-            address = None
-            if rtype == 1 and rdlength == 4:
-                address = str(ipaddress.IPv4Address(rdata))
-            elif rtype == 28 and rdlength == 16:
-                address = str(ipaddress.IPv6Address(rdata))
-            if address != own_address or not name.lower().endswith(".local"):
-                continue
-            hostname = _clean_name(name[: -len(".local")].encode())
-            if hostname is None or _generated_name(hostname, address):
-                continue
-            ipv4 = address if rtype == 1 else None
-            return (
-                Observation(
-                    mac=mac,
-                    ipv4=ipv4,
-                    ipv4_rank=RANK_MDNS if ipv4 else 0,
-                    ipv6=(address,) if rtype == 28 else (),
-                    hostname=hostname,
-                    hostname_rank=RANK_MDNS,
-                ),
-            )
-    except (struct.error, ValueError, IndexError):
-        return ()
-    return ()
-
-
-def _dns_name(message: bytes, offset: int) -> tuple[str, int]:
-    labels: list[str] = []
-    end = None
-    jumps = 0
-    while True:
-        length = message[offset]
-        if length & 0xC0 == 0xC0:
-            if end is None:
-                end = offset + 2
-            offset = ((length & 0x3F) << 8) | message[offset + 1]
-            jumps += 1
-            if jumps > 16:
-                raise ValueError("DNS name compression loop")
-            continue
-        offset += 1
-        if length == 0:
-            break
-        labels.append(message[offset : offset + length].decode("utf-8", "replace"))
-        offset += length
-    return ".".join(labels), end if end is not None else offset
-
-
 def _clean_name(raw: bytes) -> str | None:
     text = raw.split(b"\x00", 1)[0].decode("utf-8", "replace").strip()
     text = "".join(ch for ch in text if ch.isprintable())[:MAX_NAME]
     return text or None
-
-
-_MAC_LIKE = re.compile(r"^[0-9a-f]{2}([-:.]?[0-9a-f]{2}){5}$", re.IGNORECASE)
-
-
-def _generated_name(name: str, address: str) -> bool:
-    """An mDNS name made from the sender's address, not a name someone chose.
-
-    Android apps that use the JmDNS library announce ``JMDNS-<ip with
-    dashes>`` (Observed: a vivo phone sent ``JMDNS-192-0-2-122``). Such a
-    name would replace the device's real name in the controller.
-    """
-    lowered = name.lower()
-    if address in lowered or address.replace(".", "-") in lowered or address.replace(":", "-") in lowered:
-        return True
-    return bool(_MAC_LIKE.match(name))
 
 
 def _mac(raw: bytes) -> str | None:
@@ -406,10 +324,10 @@ def _should_replace_name(
 ) -> bool:
     """A worse name wins only once the better one has aged out.
 
-    A phone sends its DHCP name only when it renews its lease, often hours
-    apart, but announces mDNS names all the time. With the address rule (five
-    minutes) the mDNS name replaced the DHCP name soon after every renewal,
-    and the controller showed the client under a new name.
+    Only DHCP gives names now, so a new name always wins. The rank stays so
+    that a weaker name source, if one is added, cannot replace a DHCP name
+    within the name TTL. A phone sends its DHCP name only when it renews its
+    lease, often hours apart.
     """
     return new_rank >= current_rank or now - current_seen > name_ttl
 
