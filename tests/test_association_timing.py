@@ -322,3 +322,80 @@ def test_collector_labels_interfaces_for_records() -> None:
     assert payload["ssidTbl"] == [{"index": 0, "ssid": "ExampleNet"}]
     assert payload["record"][0]["items"][0]["rid"] == 1
     times.watch([])
+
+
+def _wrong_key_try(times: AssociationTimes, clock: _Clock, mismatches: int = 4) -> None:
+    times.handle("phy1-ap0", HostapdEvent("auth", MAC))
+    clock.now += 0.010
+    times.handle("phy1-ap0", HostapdEvent("assoc", MAC))
+    for _ in range(mismatches):
+        clock.now += 1.0
+        times.handle("phy1-ap0", HostapdEvent("key-mismatch", MAC))
+
+
+def test_hostapd_event_reads_failure_and_leave_events() -> None:
+    for name in ("key-mismatch", "deauth", "disassoc", "local-deauth"):
+        assert hostapd_event({name: {"address": MAC}}) == HostapdEvent(name, MAC)
+    lines = ['{ "key-mismatch": { "address": "02:aa:bb:cc:dd:01" } }']
+    assert [next(iter(m)) for m in event_messages(lines)] == ["key-mismatch"]
+
+
+def test_wrong_key_is_reported_when_the_client_tries_again() -> None:
+    times, clock = _labelled_times()
+    _wrong_key_try(times, clock)
+    clock.now += 3.0
+    _join(times, clock)
+
+    failed, joined = times.take_joins()
+    assert failed.wrong_key and not joined.wrong_key
+    assert [item["errCode"] for item in failed.err_items()] == [
+        0x10000001,
+        0x20000001,
+        0x50000072,
+    ]
+    # From assoc to the last key-mismatch.
+    assert (failed.association_ms, failed.handshake_ms) == (10, 4000)
+    assert failed.started_ms == int(WALL * 1000)
+    # aTime is the successful try only.
+    assert times.times() == {MAC: 33}
+
+
+def test_wrong_key_is_reported_when_hostapd_drops_the_client() -> None:
+    times, clock = _labelled_times()
+    _wrong_key_try(times, clock, mismatches=1)
+    clock.now += 9.0
+    times.handle("phy1-ap0", HostapdEvent("local-deauth", MAC))
+
+    (failed,) = times.take_joins()
+    assert failed.wrong_key
+    assert failed.handshake_ms == 1000
+    assert times.times() == {}
+
+
+def test_wrong_key_is_reported_after_the_attempt_expires() -> None:
+    times, clock = _labelled_times()
+    _wrong_key_try(times, clock)
+    assert times.take_joins() == []
+    clock.now += PENDING_SECONDS
+    (failed,) = times.take_joins()
+    assert failed.wrong_key
+    assert times._pending == {}
+
+
+def test_leaving_before_the_end_is_not_reported() -> None:
+    times, clock = _labelled_times()
+    times.handle("phy1-ap0", HostapdEvent("auth", MAC))
+    times.handle("phy1-ap0", HostapdEvent("assoc", MAC))
+    times.handle("phy1-ap0", HostapdEvent("deauth", MAC))
+    clock.now += 0.010
+    times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
+
+    assert times.take_joins() == []
+    assert times._pending == {}
+
+
+def test_mismatch_without_an_attempt_is_ignored() -> None:
+    times, clock = _labelled_times()
+    times.handle("phy1-ap0", HostapdEvent("key-mismatch", MAC))
+    clock.now += PENDING_SECONDS + 1
+    assert times.take_joins() == []
