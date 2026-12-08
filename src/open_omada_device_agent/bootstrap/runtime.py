@@ -25,6 +25,7 @@ from ..adapters.outbound.openwrt.wlan_optimization import OpenWrtWlanOptimizatio
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
 from ..adapters.outbound.openwrt.association_timing import AssociationTimes
+from ..adapters.outbound.openwrt.station_details import ClientActivity
 from ..adapters.outbound.openwrt.bss_transition_watch import BssTransitionWatch
 from ..adapters.outbound.openwrt.soft_roaming import OpenWrtSoftRoaming
 from ..adapters.outbound.openwrt.non_stick_candidates import NonStickCandidates
@@ -173,6 +174,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         soft_roaming.start()
     # Long-lived: it times each join from hostapd events between INFORMs.
     association_times = AssociationTimes()
+    # Long-lived too: activity is the byte rate between two INFORMs.
+    client_activity = ClientActivity()
     settings = resolve_model(settings, capabilities)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
@@ -234,7 +237,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             lan=LanObservation(settings.lan_rate, settings.lan_duplex, settings.lan_port),
             clients=lambda: merge_associated_wireless_client_states(
                 collect_openwrt_wireless_clients(
-                    capabilities=capabilities, association_times=association_times
+                    capabilities=capabilities,
+                    association_times=association_times,
+                    activity=client_activity,
                 ),
                 client_snooper.clients(),
                 clients_from_dhcp_leases(load_dnsmasq_leases(settings.dhcp_lease_file)),
