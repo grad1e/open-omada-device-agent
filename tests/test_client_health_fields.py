@@ -100,3 +100,11 @@ def test_survey_failure_leaves_snr_out():
     clients = OpenWrtHostapdClientTelemetry(_Runner(survey_rc=1)).collect()
 
     assert "snr" not in client_stats_payload(clients)[0]
+
+
+def test_payload_sends_client_vlan_as_vlan() -> None:
+    # Controller 6.3.0.112 maps the JSON key ``vlan`` to the client VLAN.
+    (item,) = client_stats_payload((WirelessClientState(mac="02:aa:bb:cc:dd:01", vlan_id=30),))
+
+    assert item["vlan"] == 30
+    assert "vid" not in item

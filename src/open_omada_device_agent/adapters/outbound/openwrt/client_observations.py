@@ -100,7 +100,8 @@ def client_stats_payload(clients: tuple[WirelessClientState, ...]) -> list[dict]
         if client.snr is not None:
             item["snr"] = client.snr
         if client.vlan_id is not None:
-            item["vid"] = client.vlan_id
+            # The controller reads the client VLAN from ``vlan``, not ``vid``.
+            item["vlan"] = client.vlan_id
         if client.portal_state is not ClientPortalState.UNKNOWN:
             item["portalStatus"] = client.portal_state.value
         item["down"] = client.rx_bytes
