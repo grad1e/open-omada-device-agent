@@ -84,8 +84,8 @@ class WirelessClientState:
     # Link rates in kbit/s (Omada rxR and txR).
     rx_rate: int | None = None
     tx_rate: int | None = None
-    # How long the association took, in ms (Omada aTime). Not measured on
-    # OpenWrt yet.
+    # How long the association took, in ms (Omada aTime): first auth or
+    # assoc request to the end of the WPA handshake.
     association_time: int | None = None
     # Seconds since the client associated (Omada ``time``).
     connected_seconds: int | None = None

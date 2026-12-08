@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -11,6 +11,7 @@ from ....contexts.clients.domain import ClientRadioBand, WirelessClientState
 from ....contexts.wireless.domain import RadioBand
 from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
+from .association_timing import AssociationTimes
 from .uci_radio import assign_radio_bands
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
@@ -139,8 +140,13 @@ class OpenWrtWirelessTelemetry:
 
 
 class OpenWrtHostapdClientTelemetry:
-    def __init__(self, runner: CommandRunner | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        association_times: AssociationTimes | None = None,
+    ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._association_times = association_times
 
     def collect(self) -> tuple[WirelessClientState, ...]:
         try:
@@ -157,7 +163,10 @@ class OpenWrtHostapdClientTelemetry:
             return ()
 
         clients: list[WirelessClientState] = []
-        for interface in hostapd_interfaces(status, self._runner):
+        interfaces = hostapd_interfaces(status, self._runner)
+        if self._association_times is not None:
+            self._association_times.watch(interface.ifname for interface in interfaces)
+        for interface in interfaces:
             hostapd = self._runner.run(
                 ["ubus", "call", f"hostapd.{interface.ifname}", "get_clients"]
             )
@@ -175,6 +184,9 @@ class OpenWrtHostapdClientTelemetry:
                     )
                     states = with_snr(states, self._channel_noise(interface.ifname))
                 clients.extend(states)
+        if self._association_times is not None:
+            self._association_times.retain(client.mac for client in clients)
+            clients = list(with_association_times(clients, self._association_times.times()))
         return tuple(sorted(clients, key=lambda client: client.mac))
 
     def _station_connected_seconds(self, ifname: str) -> dict[str, int]:
@@ -264,6 +276,15 @@ def with_connected_seconds(
     )
 
 
+def with_association_times(
+    clients: Iterable[WirelessClientState], times: Mapping[str, int]
+) -> tuple[WirelessClientState, ...]:
+    return tuple(
+        replace(client, association_time=times[client.mac]) if client.mac in times else client
+        for client in clients
+    )
+
+
 def collect_openwrt_wireless_inform(
     *,
     capabilities: PlatformCapabilities | None = None,
@@ -285,11 +306,12 @@ def collect_openwrt_wireless_clients(
     *,
     capabilities: PlatformCapabilities | None = None,
     runner: CommandRunner | None = None,
+    association_times: AssociationTimes | None = None,
 ) -> tuple[WirelessClientState, ...]:
     detected = capabilities or detect_platform_capabilities()
     if detected.platform != "openwrt" or not detected.has_ubus:
         return ()
-    return OpenWrtHostapdClientTelemetry(runner).collect()
+    return OpenWrtHostapdClientTelemetry(runner, association_times).collect()
 
 
 def openwrt_wireless_inform_from_status(
@@ -462,8 +484,8 @@ def hostapd_client_states(
                 # 1200.9 Mbit/s).
                 rx_rate=_kbps(_optional_int(rate_info.get("rx"), raw_client.get("rx_rate"))),
                 tx_rate=_kbps(_optional_int(rate_info.get("tx"), raw_client.get("tx_rate"))),
-                # aTime is not sent: the controller wants how long the
-                # association took, in ms, and hostapd does not report it.
+                # aTime (how long the association took, in ms) comes from
+                # AssociationTimes; get_clients does not report it.
             )
         )
     return tuple(clients)
