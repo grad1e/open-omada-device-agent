@@ -164,3 +164,31 @@ def test_collector_sends_measured_time_as_atime() -> None:
 def test_collector_without_times_sends_no_atime() -> None:
     clients = OpenWrtHostapdClientTelemetry(_Runner()).collect()
     assert "aTime" not in client_stats_payload(clients)[0]
+
+
+def test_unfinished_attempts_from_other_clients_are_cleared() -> None:
+    times, clock = _times()
+    times.handle("phy1-ap0", HostapdEvent("auth", OTHER))  # never finishes
+    clock.now += PENDING_SECONDS + 1
+    times.handle("phy1-ap0", HostapdEvent("auth", MAC))
+    assert list(times._pending) == [("phy1-ap0", MAC)]
+
+
+class _FailingRunner(_Runner):
+    def run(self, args, **kwargs):
+        result = super().run(args, **kwargs)
+        if args[:2] == ["ubus", "call"] and args[3] == "get_clients":
+            result.returncode = 1
+            result.stdout = ""
+        return result
+
+
+def test_failed_read_keeps_join_times() -> None:
+    times, clock = _times()
+    times.handle("phy1-ap0", HostapdEvent("auth", MAC))
+    clock.now += 0.030
+    times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
+
+    assert OpenWrtHostapdClientTelemetry(_FailingRunner(), times).collect() == ()
+    assert times.times() == {MAC: 30}
+    times.watch([])
