@@ -33,6 +33,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.steering import BandSteeringMode
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.usteer")
 
@@ -177,9 +178,7 @@ class OpenWrtUsteerAdapter:
         if not lines and running_now == run:
             return ReconciliationResult(applied=True, changed=False)
         if lines:
-            result = self._runner.run(
-                ["uci", "-q", "batch"], input_text="\n".join([*lines, "commit usteer"]) + "\n"
-            )
+            result = run_uci_batch(self._runner, [*lines, "commit usteer"])
             if result.returncode != 0:
                 self._runner.run(["uci", "revert", "usteer"])
                 return ReconciliationResult(

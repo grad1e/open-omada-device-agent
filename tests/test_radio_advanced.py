@@ -166,6 +166,7 @@ def test_adapter_reads_state_then_applies_and_reloads():
     assert [call[0] for call in runner.calls] == [
         ("uci", "-q", "show", "wireless"),
         ("uci", "-q", "batch"),
+        ("uci", "changes", "wireless"),
         ("wifi", "reload"),
     ]
     assert "set wireless.radio1.openomada_uapsd='1'" in runner.calls[1][1]

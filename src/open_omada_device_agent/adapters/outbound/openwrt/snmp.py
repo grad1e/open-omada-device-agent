@@ -26,6 +26,7 @@ from ....contexts.device.domain import (
 )
 from .uci_syntax import uci_quote
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.snmp")
 
@@ -215,9 +216,7 @@ class OpenWrtSnmpAdapter:
         shown = self._runner.run(["uci", "-q", "show", "snmpd"])
         batch = build_snmp_batch(config, parse_snmpd_show(shown.stdout))
         if batch:
-            result = self._runner.run(
-                ["uci", "-q", "batch"], input_text="\n".join([*batch, "commit snmpd"]) + "\n"
-            )
+            result = run_uci_batch(self._runner, [*batch, "commit snmpd"])
             if result.returncode != 0:
                 self._runner.run(["uci", "revert", "snmpd"])
                 return ReconciliationResult(

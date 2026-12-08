@@ -13,6 +13,7 @@ from .opennds import protected_devices, uplink_capture_message, uplink_device
 from .uci_radio import assign_radio_bands, usable_channels
 from .uci_syntax import uci_quote
 from .command_runner import CommandRunner, SubprocessRunner
+from .uci_batch import run_uci_batch
 
 
 log = logging.getLogger("open_omada.openwrt.bootstrap")
@@ -825,7 +826,7 @@ class OpenWrtStartupBootstrap:
 
     def _run_batch(self, config: str, lines: list[str]) -> OpenWrtBootstrapResult:
         payload = "\n".join((*lines, f"commit {config}")) + "\n"
-        result = self._runner.run(("uci", "-q", "batch"), input_text=payload)
+        result = run_uci_batch(self._runner, payload.splitlines())
         if result.returncode != 0:
             return OpenWrtBootstrapResult(
                 applied=True,

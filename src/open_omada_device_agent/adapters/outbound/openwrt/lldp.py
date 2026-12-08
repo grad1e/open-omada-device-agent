@@ -35,6 +35,7 @@ from typing import Any
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.lldp")
 
@@ -208,9 +209,7 @@ class OpenWrtLldpAdapter:
         shown = self._runner.run(["uci", "-q", "show", "lldpd"])
         batch = build_lldp_batch(parse_lldpd_show(shown.stdout), interfaces)
         if batch:
-            result = self._runner.run(
-                ["uci", "-q", "batch"], input_text="\n".join([*batch, "commit lldpd"]) + "\n"
-            )
+            result = run_uci_batch(self._runner, [*batch, "commit lldpd"])
             if result.returncode != 0:
                 self._runner.run(["uci", "revert", "lldpd"])
                 return ReconciliationResult(

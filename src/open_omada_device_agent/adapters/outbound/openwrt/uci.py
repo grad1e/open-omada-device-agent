@@ -19,6 +19,7 @@ from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch
 from .management_vlan import management_vlan_id, untagged_network
 from .vlan_bridge import ssid_vlans_in_use, stale_vlan_bridge_lines, vlan_bridge_lines
 from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
@@ -193,7 +194,7 @@ class OpenWrtUciAdapter:
             self._commit_state(mac_filter, schedule)
             return ReconciliationResult(applied=True, changed=False, error=limit_error)
 
-        result = self._runner.run(["uci", "-q", "batch"], input_text="\n".join(batch) + "\n")
+        result = run_uci_batch(self._runner, batch)
         if result.returncode != 0:
             return ReconciliationResult(
                 applied=False,
@@ -263,7 +264,7 @@ class OpenWrtUciAdapter:
             return ReconciliationResult(applied=False, changed=False, error=error)
         lines = [f"delete wireless.{section}" for section in stale]
         lines.append("commit wireless")
-        batch = self._runner.run(["uci", "-q", "batch"], input_text="\n".join(lines) + "\n")
+        batch = run_uci_batch(self._runner, lines)
         if batch.returncode != 0:
             detail = (batch.stderr or batch.stdout or "uci batch failed").strip()
             log.warning("Could not remove open SSID sections %s: %s", ", ".join(stale), detail)
@@ -304,7 +305,7 @@ class OpenWrtUciAdapter:
         if not lines:
             return None
         lines.append("commit wireless")
-        batch = self._runner.run(["uci", "-q", "batch"], input_text="\n".join(lines) + "\n")
+        batch = run_uci_batch(self._runner, lines)
         if batch.returncode != 0:
             error = (batch.stderr or batch.stdout or "uci batch failed").strip()
             log.warning("WLAN schedule not applied: %s", error)

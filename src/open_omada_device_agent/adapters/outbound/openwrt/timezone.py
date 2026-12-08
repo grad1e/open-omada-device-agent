@@ -27,6 +27,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.device.domain import DaylightSaving
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.time")
 
@@ -134,9 +135,7 @@ class OpenWrtTimeZoneAdapter:
         lines = [f"set {SECTION}.timezone='{wanted}'"]
         if zonename is not None:
             lines.append(f"delete {SECTION}.zonename")
-        result = self._runner.run(
-            ["uci", "-q", "batch"], input_text="\n".join([*lines, "commit system"]) + "\n"
-        )
+        result = run_uci_batch(self._runner, [*lines, "commit system"])
         if result.returncode != 0:
             self._runner.run(["uci", "revert", "system"])
             return ReconciliationResult(applied=False, changed=False, error="uci batch for system failed")

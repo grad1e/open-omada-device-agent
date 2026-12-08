@@ -47,6 +47,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpSetting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch
 from .management_vlan import build_management_vlan_batch, moves_lan
 from .uci_syntax import parse_uci_show, uci_quote
 from .vlan_bridge import LAN_BRIDGE
@@ -492,9 +493,7 @@ class OpenWrtIpSettings:
         })
         commits = ["commit network", *(["commit wireless"] if wireless else [])]
 
-        result = self._runner.run(
-            ["uci", "-q", "batch"], input_text="\n".join([*batch, *commits]) + "\n"
-        )
+        result = run_uci_batch(self._runner, [*batch, *commits])
         if result.returncode != 0:
             self._runner.run(["uci", "revert", "network"])
             if wireless:
