@@ -36,6 +36,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Client names now come from DHCP only, as on OpenWrt. An Android phone
+  announces a new random mDNS name (`Android_` and 8 characters) on each join
+  and every few minutes. After an agent restart or a roam the controller
+  showed these random names until the phone renewed its DHCP lease. Now the
+  agent sends no name until it sees the DHCP name, and the controller keeps
+  the name it has.
 - A phone that roams to the AP no longer gets a generated name such as
   `JMDNS-<ip>` in the controller. The agent skips mDNS names built from the
   phone's IP address or MAC, and a DHCP name is no longer replaced by an

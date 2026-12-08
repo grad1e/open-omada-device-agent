@@ -44,7 +44,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
 | Management VLAN configuration | 🟡 On by default, with the IP Settings rollback | [Management VLAN config](#management-vlan-config) |
-| Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs and names come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges | [Client telemetry](#client-telemetry) |
+| Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges; names from DHCP only | [Client telemetry](#client-telemetry) |
 | OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
 | Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
 | LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
@@ -547,16 +547,17 @@ Status: 🟡
 
 #### Client names
 
-- The agent learns names from DHCP (option 12, best), then mDNS (`<name>.local` for the sender's own address). An ARP packet gives only an address.
+- The agent learns names from DHCP only (option 12), as OpenWrt does. mDNS and ARP packets give only addresses.
 - The controller takes `name` from each AP's INFORM and keeps one host name per client. A non-blank `name` from any AP replaces it. A missing or blank `name` leaves it as it was. A user alias set in the controller is never replaced by an INFORM (Observed: controller 6.3.0.112 client code; `name` is `ClientStats.deviceName`). So when the agent has no good name it leaves `name` out.
 - Before this fix the name changed as a phone roamed between the AP and an EAP. A vivo phone showed as "V2514", "Android_<random>" and "JMDNS-192-0-2-122" (Observed: lab walk tests, 2026-12-06). Two causes (Validated in the agent's code):
   - An mDNS name replaced a DHCP name five minutes after the DHCP packet, the same rule used for addresses. A phone renews its lease only hours apart, so the mDNS name won after each renewal.
   - An Android app using the JmDNS library announces `JMDNS-<ip with dashes>`. After a roam the phone keeps its address and sends no DHCP to the new AP, so that name was often the only one the AP heard.
-- Now:
-  - An mDNS name that contains the sender's own address (dotted or dashed) or looks like a MAC is not used as a name. The packet still gives the address.
-  - A worse name replaces a better one only after the better one has aged out (24 hours), not after five minutes.
-- Tested: unit tests only. Not tested on a device: a walk test that roams a phone AP → EAP → AP and watches the name in the controller.
-- Known limit: when the AP never heard the phone's DHCP and the phone announces a real mDNS name that differs from its DHCP name, the controller still switches to that mDNS name while the phone is on the AP (Inferred from the controller code above). Setting an alias for the client in the controller pins the name.
+- First fix (PR 117): skip mDNS names that contain the sender's address or look like a MAC, and let a worse name replace a better one only after 24 hours.
+- That was not enough. An Android phone announces a new random mDNS name, `Android_` and 8 characters, on each join and every few minutes: 4 names in 3 minutes (Observed: lab, vivo phone, 2026-12-08 tcpdump). After an agent restart, the controller host name for that phone went from its DHCP name to `Android_<random>` and then to another `Android_<random>` within 2 minutes (Observed: lab controller 6.3.0.112 Mongo `client.hostname`).
+- Now: names come from DHCP only. mDNS gives only addresses. When the agent has not seen the DHCP name (after a restart or a roam), it sends no name and the controller keeps the last one. This matches OpenWrt, which shows names only from its own DHCP leases. Whether a real EAP uses mDNS names is Unknown.
+- Validated (lab Jio, controller 6.3.0.112, 2026-12-08): the restart test repeated with this change. For 3 minutes no `Android_<random>` name reached the controller. The client's shown `name` stayed (`OnePlus-Nord`, a client with no alias), while the stored `hostname` field was removed from its Mongo `client` record once the agent sent no name. So the controller keeps the shown name but not the host name field (Observed).
+- Not tested: the home walk test, AP → EAP → AP, watching the name in the controller.
+- Known limit: a device that never sends a DHCP name (some Macs and IoT devices) shows no name from the agent. A device that sends a DHCP name only at join shows its name after its next join or lease renewal. An alias in the controller pins a name.
 
 ### Captive portal
 

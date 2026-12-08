@@ -109,13 +109,12 @@ def test_neighbour_discovery_gives_ipv6_but_dad_probes_do_not():
     assert parse_frame(_eth(CLIENT, 0x86DD, _ipv6("::", 58, ns))) == ()
 
 
-def test_mdns_name_only_for_the_senders_own_address():
+def test_mdns_gives_the_senders_address_but_never_a_name():
     own = _mdns_response("Example-Laptop.local", "192.0.2.50")
     frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.50", "224.0.0.251", 5353, 5353, own))
     (obs,) = parse_frame(frame)
-    assert (obs.ipv4, obs.hostname) == ("192.0.2.50", "Example-Laptop")
+    assert (obs.ipv4, obs.hostname) == ("192.0.2.50", None)
 
-    # A record for someone else's address gives no name, only the sender's own address.
     other = _mdns_response("Printer.local", "192.0.2.77")
     frame = _eth(CLIENT, 0x0800, _ipv4_udp("192.0.2.50", "224.0.0.251", 5353, 5353, other))
     (obs,) = parse_frame(frame)
@@ -138,7 +137,7 @@ def test_mdns_over_ipv6():
     udp = struct.pack("!HHHH", 5353, 5353, 8 + len(body), 0) + body
     (obs,) = parse_frame(_eth(CLIENT, 0x86DD, _ipv6("fe80::5", 17, udp, dst_ip="ff02::fb")))
 
-    assert (obs.ipv6, obs.hostname, obs.ipv4) == (("fe80::5",), "tv", None)
+    assert (obs.ipv6, obs.hostname, obs.ipv4) == (("fe80::5",), None, None)
 
 
 @pytest.mark.parametrize(
@@ -163,24 +162,16 @@ def _mdns_frame(name, address="192.0.2.50"):
 @pytest.mark.parametrize(
     "name",
     [
+        "Android_AB12CD34.local",  # Observed: Android picks a new one on each join
         "JMDNS-192-0-2-50.local",  # Observed: an Android app's JmDNS name
-        "192-0-2-50.local",
-        "host-192.0.2.50.local",
-        "02aabbccdd01.local",
-        "02-aa-bb-cc-dd-01.local",
+        "Example-Phone.local",
     ],
 )
-def test_mdns_names_made_from_the_address_are_not_names(name):
+def test_mdns_announcements_are_not_names(name):
     (obs,) = parse_frame(_mdns_frame(name))
 
     # The packet still gives the sender's address.
     assert (obs.ipv4, obs.hostname) == ("192.0.2.50", None)
-
-
-def test_a_chosen_mdns_name_is_kept():
-    (obs,) = parse_frame(_mdns_frame("Example-Phone.local"))
-
-    assert obs.hostname == "Example-Phone"
 
 
 # --- table ---------------------------------------------------------------------
@@ -348,7 +339,7 @@ def test_dhcp_name_is_not_replaced_by_a_later_mdns_name():
     assert table.clients()[0].hostname == "Example-Tablet"
 
 
-def test_mdns_name_is_used_once_the_dhcp_name_has_aged_out():
+def test_dhcp_name_ages_out_and_mdns_does_not_take_its_place():
     clock = _Clock()
     table = ClientAddressTable(clock=clock, name_ttl=600)
     table.observe(parse_frame(_dhcp_request(hostname=b"Example-Tablet", requested="192.0.2.50")))
@@ -356,14 +347,16 @@ def test_mdns_name_is_used_once_the_dhcp_name_has_aged_out():
     clock.now += 601
     table.observe(parse_frame(_mdns_frame("Example-Tablet-mDNS.local")))
 
-    assert table.clients()[0].hostname == "Example-Tablet-mDNS"
+    assert table.clients()[0].hostname is None
 
 
-def test_roamed_client_with_only_a_jmdns_name_gets_no_name():
-    # After a roam the phone keeps its address and sends no DHCP, so the AP
-    # only hears its mDNS. A JmDNS name must not become the client's name.
+def test_roamed_client_with_only_random_mdns_names_gets_no_name():
+    # After a roam or an agent restart the phone sends no DHCP, so the AP only
+    # hears its mDNS. Android announces a new random name every few minutes
+    # (Observed). The agent sends no name and the controller keeps the last one.
     table = ClientAddressTable(clock=_Clock())
-    table.observe(parse_frame(_mdns_frame("JMDNS-192-0-2-50.local")))
+    table.observe(parse_frame(_mdns_frame("Android_AB12CD34.local")))
+    table.observe(parse_frame(_mdns_frame("Android_EF56GH78.local")))
 
     (client,) = table.clients()
     assert (client.ipv4, client.hostname) == ("192.0.2.50", None)

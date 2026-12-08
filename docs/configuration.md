@@ -427,7 +427,8 @@ seconds, and query values use form encoding (`+` for spaces).
 A bridge-only AP has no leases of its own, so the agent also listens (receive
 only) on its bridges. A kernel filter passes just DHCP, ARP, IPv6 neighbour
 discovery and mDNS packets; from those it learns each client's IPv4 and IPv6
-addresses and its DHCP host name (or mDNS `.local` name). Addresses age out
+addresses and its DHCP host name. Names come from DHCP only: mDNS `.local`
+names are often random, so the agent does not use them. Addresses age out
 after an hour without traffic, names after a day. A client that was already
 connected shows its name after its next DHCP renewal or reconnect.
 
