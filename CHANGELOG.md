@@ -11,6 +11,9 @@ All notable changes to this project are documented in this file.
   controller uses it for a client's association and authentication times.
 - A join that fails with a wrong Wi-Fi password is now reported to the
   controller too, with the same code an EAP sends.
+- The AP now reports, per radio, how many probe requests and authentication
+  requests it heard and how many devices nearby are not connected, as an EAP
+  does (`radioAccess`). The controller uses these in its anomaly analysis.
 - Clients now get an association time score. The agent times each join from
   the first authentication request to the end of the WPA handshake, using
   hostapd's events, and sends it as `aTime` in ms. Before, the controller

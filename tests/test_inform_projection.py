@@ -140,3 +140,20 @@ def test_inform_adds_connection_records_when_there_are_some() -> None:
         {"mac": "02-AA-BB-CC-DD-01"}
     ]
     assert "connRec" not in assembler.build(need_reply=False, uptime=1)
+
+
+def test_inform_adds_radio_access_when_the_watcher_runs() -> None:
+    item = {"rid": 1, "devNum": 2, "probeReqNum": 9, "authNum": 1}
+    access = [[item], None]
+
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {},
+        radio_access=lambda: access.pop(0),
+    )
+
+    assert assembler.build(need_reply=False, uptime=1)["radioAccess"] == [item]
+    assert "radioAccess" not in assembler.build(need_reply=False, uptime=1)
