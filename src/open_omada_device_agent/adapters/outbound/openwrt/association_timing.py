@@ -41,6 +41,17 @@ client, a ``deauth``, ``disassoc`` or ``local-deauth``, or after
 timeout, so the agent's is about 1 s shorter (Inferred). Other failures,
 DHCP and a client leaving have their own records on an EAP; the agent does
 not send those yet.
+
+The same events fill the INFORM key ``radioAccess``: one entry per radio
+with ``rid``, ``probeReqNum``, ``authNum`` and ``devNum``, counted since the
+last INFORM (Observed: EAP225-Outdoor, counts start again each INFORM;
+``devNum`` stayed 0 on a radio whose probes came only from its own client).
+``probeReqNum`` counts hostapd ``probe`` events and ``authNum`` its ``auth``
+events. ``devNum`` counts the MACs that sent a probe and are not connected to
+the AP (Inferred: the controller reads it as the number of devices around
+the AP). A broadcast probe reaches every SSID on a radio, so probes are
+counted on one interface per radio only. The controller uses ``devNum`` and
+``authNum`` in its anomaly analysis (Observed: controller 6.3.0.112 code).
 """
 from __future__ import annotations
 
@@ -64,7 +75,13 @@ _START_EVENTS = ("auth", "assoc")
 _DONE_EVENT = "sta-authorized"
 _MISMATCH_EVENT = "key-mismatch"
 _LEAVE_EVENTS = ("deauth", "disassoc", "local-deauth")
-_EVENTS = (*_START_EVENTS, _DONE_EVENT, _MISMATCH_EVENT, *_LEAVE_EVENTS)
+_PROBE_EVENT = "probe"
+_EVENTS = (*_START_EVENTS, _DONE_EVENT, _MISMATCH_EVENT, *_LEAVE_EVENTS, _PROBE_EVENT)
+# A probe line is long (capabilities); only its sender is read, without JSON.
+_PROBE_ADDRESS = re.compile(r'"address"\s*:\s*"([0-9A-Fa-f:]{17})"')
+# Probe senders kept per radio between INFORMs, so a busy place cannot grow
+# the set without end.
+MAX_PROBE_SENDERS = 1024
 # A join attempt older than this is dropped: the client gave up, and its next
 # attempt starts a new timer.
 PENDING_SECONDS = 30.0
@@ -194,9 +211,18 @@ def hostapd_event(message: Any) -> HostapdEvent | None:
 
 
 def event_messages(lines: Iterable[str]) -> Iterator[Any]:
-    """Join events from ``ubus subscribe`` output; probe requests are skipped unparsed."""
+    """Join and probe events from ``ubus subscribe`` output.
+
+    A probe is returned with its sender only; the rest of its line is not
+    parsed.
+    """
     for line in lines:
         head = line.lstrip()[:20]
+        if f'"{_PROBE_EVENT}"' in head:
+            match = _PROBE_ADDRESS.search(line)
+            if match is not None:
+                yield {_PROBE_EVENT: {"address": match.group(1)}}
+            continue
         if not any(f'"{name}"' in head for name in _EVENTS):
             continue
         try:
@@ -226,6 +252,12 @@ class AssociationTimes:
         self._joins: deque[JoinRecord] = deque(maxlen=MAX_JOINS)
         self._labels: dict[str, InterfaceLabel] = {}
         self._watchers: dict[str, threading.Event] = {}
+        # radioAccess counts per radio id since the last INFORM.
+        self._probe_ifaces: frozenset[str] = frozenset()
+        self._probes: dict[int, int] = {}
+        self._auths: dict[int, int] = {}
+        self._probe_senders: dict[int, set[str]] = {}
+        self._connected: frozenset[str] = frozenset()
 
     def watch(
         self, ifaces: Iterable[str], labels: Mapping[str, InterfaceLabel] | None = None
@@ -237,8 +269,12 @@ class AssociationTimes:
         """
         wanted = set(ifaces)
         if labels is not None:
+            first: dict[int, str] = {}
+            for iface, label in sorted(labels.items()):
+                first.setdefault(label.radio_id, iface)
             with self._lock:
                 self._labels = dict(labels)
+                self._probe_ifaces = frozenset(first.values())
         for iface in set(self._watchers) - wanted:
             self._watchers.pop(iface).set()
         for iface in wanted - set(self._watchers):
@@ -264,10 +300,32 @@ class AssociationTimes:
         """The INFORM ``connRec`` for joins since the last call, or None."""
         return connection_record_payload(self.take_joins())
 
+    def radio_access(self) -> list[dict[str, int]] | None:
+        """The INFORM ``radioAccess`` since the last call, or None before any watch.
+
+        Every labelled radio gets an entry, with zeros when nothing was heard.
+        """
+        with self._lock:
+            radios = sorted({label.radio_id for label in self._labels.values()})
+            items = [
+                {
+                    "rid": rid,
+                    "devNum": len(self._probe_senders.get(rid, set()) - self._connected),
+                    "probeReqNum": self._probes.get(rid, 0),
+                    "authNum": self._auths.get(rid, 0),
+                }
+                for rid in radios
+            ]
+            self._probes.clear()
+            self._auths.clear()
+            self._probe_senders.clear()
+        return items or None
+
     def retain(self, macs: Iterable[str]) -> None:
         """Forget clients that are no longer connected."""
         keep = set(macs)
         with self._lock:
+            self._connected = frozenset(keep)
             for mac in set(self._times) - keep:
                 del self._times[mac]
 
@@ -276,6 +334,13 @@ class AssociationTimes:
         key = (iface, event.mac)
         ms: int | None = None
         with self._lock:
+            if event.name == _PROBE_EVENT:
+                self._count_probe(iface, event.mac)
+                return
+            if event.name == "auth":
+                label = self._labels.get(iface)
+                if label is not None:
+                    self._auths[label.radio_id] = self._auths.get(label.radio_id, 0) + 1
             self._expire(now)
             pending = self._pending.get(key)
             if event.name in _START_EVENTS:
@@ -310,6 +375,16 @@ class AssociationTimes:
             self._times[event.mac] = ms
             self._record(key, pending, now, wrong_key=False)
         log.debug("Client %s joined %s in %d ms", event.mac, iface, ms)
+
+    def _count_probe(self, iface: str, mac: str) -> None:
+        label = self._labels.get(iface)
+        if label is None or iface not in self._probe_ifaces:
+            return
+        rid = label.radio_id
+        self._probes[rid] = self._probes.get(rid, 0) + 1
+        senders = self._probe_senders.setdefault(rid, set())
+        if len(senders) < MAX_PROBE_SENDERS:
+            senders.add(mac)
 
     def _expire(self, now: float) -> None:
         # Close every attempt that never finished (wrong password, a phone

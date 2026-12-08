@@ -22,6 +22,7 @@ class InformAssembler:
         rogue_aps: Callable[[], list[dict[str, Any]]] | None = None,
         lldp: Callable[[], Mapping[str, Any] | None] | None = None,
         connection_records: Callable[[], Mapping[str, Any] | None] | None = None,
+        radio_access: Callable[[], list[dict[str, int]] | None] | None = None,
     ) -> None:
         self._device_info = device_info
         self._lan = lan
@@ -31,6 +32,7 @@ class InformAssembler:
         self._rogue_aps = rogue_aps
         self._lldp = lldp
         self._connection_records = connection_records
+        self._radio_access = radio_access
 
     def build(self, *, need_reply: bool, uptime: int) -> dict[str, Any]:
         info = dict(self._device_info())
@@ -74,6 +76,9 @@ class InformAssembler:
         records = self._connection_records() if self._connection_records is not None else None
         if records is not None:
             body["connRec"] = records
+        access = self._radio_access() if self._radio_access is not None else None
+        if access is not None:
+            body["radioAccess"] = access
         return body
 
 

@@ -248,6 +248,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             rogue_aps=rogue_ap_scanner.inform_items,
             lldp=lldp.inform_item if capabilities.supports_lldp else None,
             connection_records=association_times.connection_records,
+            radio_access=association_times.radio_access,
         ),
         state_repository=state_repository,
         settings=settings,

@@ -67,19 +67,23 @@ def test_hostapd_event_reads_join_events() -> None:
     assert hostapd_event({"sta-authorized": {"address": MAC, "auth-alg": "open"}}) == HostapdEvent(
         "sta-authorized", MAC
     )
-    assert hostapd_event({"probe": {"address": MAC}}) is None
+    assert hostapd_event({"beacon-report": {"address": MAC}}) is None
     assert hostapd_event({"auth": {"address": "not-a-mac"}}) is None
     assert hostapd_event(["auth"]) is None
 
 
-def test_event_messages_skips_probes_and_bad_json() -> None:
+def test_event_messages_reads_probe_sender_only_and_skips_bad_json() -> None:
     lines = [
-        '{ "probe": { "address": "02:aa:bb:cc:dd:01" } }',
+        '{ "probe": {"address":"02:AA:BB:CC:DD:02","ifname":"phy0-ap0","ht_capabilities":{',
+        '{ "probe": {"ifname":"phy0-ap0"} }',
         '{ "auth": { "address": "02:aa:bb:cc:dd:01" } }',
         '{ "assoc": { broken',
         '{ "sta-authorized": { "address": "02:aa:bb:cc:dd:01" } }',
+        '{ "link-measurement-report": { "address": "02:aa:bb:cc:dd:01" } }',
     ]
-    assert [next(iter(m)) for m in event_messages(lines)] == ["auth", "sta-authorized"]
+    messages = list(event_messages(lines))
+    assert [next(iter(m)) for m in messages] == ["probe", "auth", "sta-authorized"]
+    assert hostapd_event(messages[0]) == HostapdEvent("probe", "02:aa:bb:cc:dd:02")
 
 
 def test_time_runs_from_first_auth_to_authorized() -> None:
@@ -399,3 +403,83 @@ def test_mismatch_without_an_attempt_is_ignored() -> None:
     times.handle("phy1-ap0", HostapdEvent("key-mismatch", MAC))
     clock.now += PENDING_SECONDS + 1
     assert times.take_joins() == []
+
+
+TWO_RADIOS = {
+    "phy0-ap0": InterfaceLabel("ExampleNet", 0),
+    "phy0-ap1": InterfaceLabel("ExampleGuest", 0),
+    "phy1-ap0": InterfaceLabel("ExampleNet", 1),
+}
+OTHER = "02:aa:bb:cc:dd:02"
+
+
+def _access_times() -> AssociationTimes:
+    times, _ = _times()
+    times.watch([], TWO_RADIOS)
+    return times
+
+
+def test_radio_access_counts_probes_auths_and_devices_per_radio() -> None:
+    times = _access_times()
+    for _ in range(3):
+        times.handle("phy0-ap0", HostapdEvent("probe", OTHER))
+    times.handle("phy0-ap0", HostapdEvent("probe", MAC))
+    times.handle("phy1-ap0", HostapdEvent("probe", MAC))
+    times.handle("phy1-ap0", HostapdEvent("auth", MAC))
+    times.handle("phy0-ap1", HostapdEvent("auth", OTHER))
+
+    assert times.radio_access() == [
+        {"rid": 0, "devNum": 2, "probeReqNum": 4, "authNum": 1},
+        {"rid": 1, "devNum": 1, "probeReqNum": 1, "authNum": 1},
+    ]
+
+
+def test_radio_access_starts_again_after_each_read() -> None:
+    times = _access_times()
+    times.handle("phy0-ap0", HostapdEvent("probe", OTHER))
+    times.radio_access()
+
+    assert times.radio_access() == [
+        {"rid": 0, "devNum": 0, "probeReqNum": 0, "authNum": 0},
+        {"rid": 1, "devNum": 0, "probeReqNum": 0, "authNum": 0},
+    ]
+
+
+def test_radio_access_counts_a_probe_once_per_radio() -> None:
+    times = _access_times()
+    # hostapd sends a broadcast probe to every SSID of the radio.
+    times.handle("phy0-ap0", HostapdEvent("probe", OTHER))
+    times.handle("phy0-ap1", HostapdEvent("probe", OTHER))
+
+    assert times.radio_access()[0]["probeReqNum"] == 1
+
+
+def test_radio_access_devices_leave_out_connected_clients() -> None:
+    times = _access_times()
+    times.retain([MAC])
+    times.handle("phy0-ap0", HostapdEvent("probe", MAC))
+    times.handle("phy0-ap0", HostapdEvent("probe", OTHER))
+
+    assert times.radio_access()[0] == {"rid": 0, "devNum": 1, "probeReqNum": 2, "authNum": 0}
+
+
+def test_radio_access_ignores_unlabelled_interfaces() -> None:
+    times = _access_times()
+    times.handle("phy2-ap0", HostapdEvent("probe", OTHER))
+    times.handle("phy2-ap0", HostapdEvent("auth", OTHER))
+
+    assert all(item["probeReqNum"] == item["authNum"] == 0 for item in times.radio_access())
+
+
+def test_radio_access_is_none_before_the_first_watch() -> None:
+    times, _ = _times()
+    assert times.radio_access() is None
+
+
+def test_probe_does_not_start_a_join() -> None:
+    times, clock = _labelled_times()
+    times.handle("phy1-ap0", HostapdEvent("probe", MAC))
+    clock.now += 0.010
+    times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
+
+    assert times.times() == {}
