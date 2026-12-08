@@ -21,6 +21,7 @@ class InformAssembler:
         wireless_projection: Callable[[], Mapping[str, Any]],
         rogue_aps: Callable[[], list[dict[str, Any]]] | None = None,
         lldp: Callable[[], Mapping[str, Any] | None] | None = None,
+        connection_records: Callable[[], Mapping[str, Any] | None] | None = None,
     ) -> None:
         self._device_info = device_info
         self._lan = lan
@@ -29,6 +30,7 @@ class InformAssembler:
         self._wireless_projection = wireless_projection
         self._rogue_aps = rogue_aps
         self._lldp = lldp
+        self._connection_records = connection_records
 
     def build(self, *, need_reply: bool, uptime: int) -> dict[str, Any]:
         info = dict(self._device_info())
@@ -67,6 +69,11 @@ class InformAssembler:
         lldp = self._lldp() if self._lldp is not None else None
         if lldp is not None:
             body["lldp"] = lldp
+        # After the clients: their read starts the join watchers. Each join is
+        # sent once; a lost INFORM loses its records.
+        records = self._connection_records() if self._connection_records is not None else None
+        if records is not None:
+            body["connRec"] = records
         return body
 
 

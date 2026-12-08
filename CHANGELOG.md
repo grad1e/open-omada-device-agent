@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The AP now reports each client join to the controller, step by step
+  (authentication, association, 4-way handshake), as an EAP does. The
+  controller uses it for a client's association and authentication times.
+  Only joins that finished are reported.
 - Clients now get an association time score. The agent times each join from
   the first authentication request to the end of the WPA handshake, using
   hostapd's events, and sends it as `aTime` in ms. Before, the controller
