@@ -28,6 +28,7 @@ In DHCP mode the controller's fallback address is stored in the interface
 """
 from __future__ import annotations
 
+import filecmp
 import hashlib
 import ipaddress
 import logging
@@ -498,7 +499,21 @@ class OpenWrtIpSettings:
             self._runner.run(["uci", "revert", "network"])
             if wireless:
                 self._runner.run(["uci", "revert", "wireless"])
-            log.warning("IP Settings: uci batch failed; nothing changed")
+            # One commit may have saved before another failed (network
+            # written, wireless not). Nothing would guard that change, so the
+            # copies taken above go back.
+            restored = [
+                config.name
+                for copy, config in (
+                    (rollback, self._network_config),
+                    *([(wireless_rollback, self._wireless_config)] if wireless else []),
+                )
+                if _restore_if_changed(copy, config)
+            ]
+            if restored:
+                log.warning("IP Settings: uci batch failed; put back the saved %s config", " and ".join(restored))
+            else:
+                log.warning("IP Settings: uci batch failed; nothing changed")
             self._forget(token)
             return
         self._guard(token, wireless=wireless, fingerprint=fingerprint, moved=moved, reload=True)
@@ -582,6 +597,18 @@ def _write_note(note: Path, fields: dict[str, str]) -> None:
         os.fsync(handle.fileno())
     os.replace(temporary, note)
     _sync_dir(note.parent)
+
+
+def _restore_if_changed(copy: Path, config: Path) -> bool:
+    """Put ``copy`` back over ``config`` when they differ; True if it did."""
+    try:
+        if filecmp.cmp(copy, config, shallow=False):
+            return False
+        _durable_copy(copy, config)
+    except OSError as exc:
+        log.error("IP Settings: could not put back %s from %s: %s", config, copy, exc)
+        return False
+    return True
 
 
 def _durable_copy(source: Path, target: Path) -> None:
