@@ -1278,6 +1278,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - On an uplink that carries the VLAN, set a management VLAN on the AP and confirm it stays reachable from the controller. The rollback of a bad VLAN is Validated (est. 10 min).
 - With the VLAN working, force a full sync (or restart the agent) and confirm nothing changes on the AP. Unit tests cover this, but no test runs it through the whole agent.
+- With the VLAN working, confirm the agent log still says `uplink lan1` and the controller gets `lanTraffic` with that port's counters. Unit tests cover the default route on `br-ovlan<id>`, but it has not run on an AP (est. 5 min, on top of the test above).
 
 ### SSID VLAN with a client
 
