@@ -116,10 +116,11 @@ class AssociationTimes:
         now = self._clock()
         key = (iface, event.mac)
         with self._lock:
+            # Drop every attempt that never finished (wrong password, a phone
+            # that gave up), so random MACs that never come back do not pile up.
+            for stale in [k for k, t in self._pending.items() if now - t > PENDING_SECONDS]:
+                del self._pending[stale]
             started = self._pending.get(key)
-            if started is not None and now - started > PENDING_SECONDS:
-                started = None
-                del self._pending[key]
             if event.name in _START_EVENTS:
                 if started is None:
                     self._pending[key] = now

@@ -166,17 +166,24 @@ class OpenWrtHostapdClientTelemetry:
         interfaces = hostapd_interfaces(status, self._runner)
         if self._association_times is not None:
             self._association_times.watch(interface.ifname for interface in interfaces)
+        # Forget a client's join time only when every interface answered;
+        # one failed read must not drop the times of clients still connected.
+        complete = True
         for interface in interfaces:
             hostapd = self._runner.run(
                 ["ubus", "call", f"hostapd.{interface.ifname}", "get_clients"]
             )
             if hostapd.returncode != 0 or not hostapd.stdout.strip():
+                complete = False
                 continue
             try:
                 hostapd_status = json.loads(hostapd.stdout)
             except json.JSONDecodeError:
+                complete = False
                 continue
-            if isinstance(hostapd_status, Mapping):
+            if not isinstance(hostapd_status, Mapping):
+                complete = False
+            else:
                 states = hostapd_client_states(interface, hostapd_status)
                 if states:
                     states = with_connected_seconds(
@@ -185,7 +192,8 @@ class OpenWrtHostapdClientTelemetry:
                     states = with_snr(states, self._channel_noise(interface.ifname))
                 clients.extend(states)
         if self._association_times is not None:
-            self._association_times.retain(client.mac for client in clients)
+            if complete:
+                self._association_times.retain(client.mac for client in clients)
             clients = list(with_association_times(clients, self._association_times.times()))
         return tuple(sorted(clients, key=lambda client: client.mac))
 
