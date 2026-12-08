@@ -296,3 +296,33 @@ def test_bad_fcs_is_the_count_since_the_last_inform(tmp_path: Path) -> None:
     assert bad_fcs(1250) == 0
     assert bad_fcs(10) is None  # the driver reset its counter
     assert bad_fcs(40) == 30
+
+
+class _SurveyRunner(_TelemetryRunner):
+    def run(self, args, *, input_text=None):
+        if tuple(args) == ("iw", "dev", "phy0-ap0", "survey", "dump"):
+            self.calls.append(tuple(args))
+            return CommandResult(
+                0,
+                "Survey data from phy0-ap0\n"
+                "\tfrequency:\t\t\t5180 MHz\n\tnoise:\t\t\t\t-80 dBm\n"
+                "\tfrequency:\t\t\t5200 MHz [in use]\n\tnoise:\t\t\t\t-95 dBm\n"
+                "\tchannel active time:\t\t1000 ms\n\tchannel busy time:\t\t100 ms\n",
+                "",
+            )
+        return super().run(args, input_text=input_text)
+
+
+def test_noise_floor_goes_in_band_order_with_zero_for_missing_radios():
+    payload = {"wSettings_5G": {}, "wSettings_2G": {}}
+    OpenWrtWirelessTelemetry(_SurveyRunner())._merge_live_radio_state(payload, SWAPPED_STATUS)
+
+    # phy0-ap0 is the 5 GHz radio here; the 2.4 GHz radio has no survey.
+    assert payload["nf"] == [0, -95, 0, 0]
+
+
+def test_no_noise_floor_key_without_a_survey():
+    payload = {"wSettings_5G": {}, "wSettings_2G": {}}
+    OpenWrtWirelessTelemetry(_TelemetryRunner())._merge_live_radio_state(payload, SWAPPED_STATUS)
+
+    assert "nf" not in payload

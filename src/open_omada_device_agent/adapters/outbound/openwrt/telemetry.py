@@ -45,6 +45,13 @@ SSID_ID_OPTION = "openomada_ssid_id"
 # in its AP health checks; missing values throw NullPointerException.
 UTILIZATION_KEYS = ("busyUti", "txUti", "rxUti", "interUti")
 
+# deviceInfo.nf: noise floor in dBm per radio, 0 for a radio the AP lacks.
+# An EAP225 sends [-109, -101, 0, 0]; Controller 6.3 stores the entries as
+# the 2.4 GHz, 5 GHz, second 5 GHz and 6 GHz noise floor, in that order.
+# The assembler moves this key from the wireless payload into deviceInfo.
+NOISE_FLOOR_KEY = "nf"
+NOISE_FLOOR_BANDS = (RadioBand.TWO_G, RadioBand.FIVE_G, RadioBand.FIVE_G2, RadioBand.SIX_G)
+
 
 @dataclass(frozen=True)
 class ChannelSurvey:
@@ -141,6 +148,7 @@ class OpenWrtWirelessTelemetry:
         Auto 20/40 radio fell back because of overlapping networks.
         """
         bands = _radio_bands(status)
+        noise: dict[RadioBand, int] = {}
         for radio_name, raw_radio in status.items():
             band = bands.get(str(radio_name))
             info = payload.get(f"wSettings_{INFORM_SUFFIX_BY_BAND[band]}") if band else None
@@ -167,11 +175,16 @@ class OpenWrtWirelessTelemetry:
                 continue
             if result.returncode != 0:
                 continue
+            floor = parse_in_use_noise(result.stdout)
+            if band is not None and floor is not None:
+                noise[band] = floor
             survey = parse_in_use_survey(result.stdout)
             if survey is None:
                 continue
             info.update(channel_utilization(self._surveys.get(ifname), survey))
             self._surveys[ifname] = survey
+        if noise:
+            payload[NOISE_FLOOR_KEY] = [noise.get(band, 0) for band in NOISE_FLOOR_BANDS]
 
 
 class OpenWrtHostapdClientTelemetry:
