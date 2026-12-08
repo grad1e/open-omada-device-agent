@@ -102,9 +102,10 @@ class LanTraffic:
         return None
 
     def _gateway_mac(self) -> str | None:
-        gateway = self._gateway_ip()
+        gateway = self._gateway()
         if gateway is None:
             return None
+        address, interface = gateway
         try:
             lines = (self._proc_net / "arp").read_text().splitlines()[1:]
         except OSError:
@@ -112,24 +113,32 @@ class LanTraffic:
         for line in lines:
             fields = line.split()
             # IP, HW type, flags, MAC, mask, device; flags 0x0 is incomplete.
-            if len(fields) >= 6 and fields[0] == gateway and fields[2] != "0x0" and fields[5] == self._bridge:
+            if len(fields) >= 6 and fields[0] == address and fields[2] != "0x0" and fields[5] == interface:
                 return fields[3].lower()
         return None
 
-    def _gateway_ip(self) -> str | None:
+    def _gateway(self) -> tuple[str, str] | None:
+        """The default gateway's address and the interface it is reached on.
+
+        Any interface, not only the bridge: with Management VLAN on, the AP's
+        address and its default route move to ``br-ovlan<id>``, whose port is
+        ``br-lan.<id>``. The gateway's frames still cross the bridge, so its
+        MAC is in the bridge's forwarding table either way.
+        """
         try:
             lines = (self._proc_net / "route").read_text().splitlines()[1:]
         except OSError:
             return None
         for line in lines:
             fields = line.split()
-            if len(fields) >= 3 and fields[0] == self._bridge and fields[1] == "00000000":
+            if len(fields) >= 3 and fields[1] == "00000000":
                 try:
                     raw = int(fields[2], 16)
                 except ValueError:
                     continue
                 if raw:
-                    return ".".join(str(raw >> shift & 0xFF) for shift in (0, 8, 16, 24))
+                    address = ".".join(str(raw >> shift & 0xFF) for shift in (0, 8, 16, 24))
+                    return address, fields[0]
         return None
 
     def _port_name(self, number: int) -> str | None:

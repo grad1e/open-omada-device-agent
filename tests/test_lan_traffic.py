@@ -23,18 +23,20 @@ def _traffic(sys_net: Path, ports: tuple[str, ...], proc_net: Path | None = None
     )
 
 
-def _gateway(sys_net: Path, proc_net: Path, *, port_numbers: dict[str, int], gateway_port: int) -> None:
+def _gateway(
+    sys_net: Path, proc_net: Path, *, port_numbers: dict[str, int], gateway_port: int, iface: str = "br-lan"
+) -> None:
     """192.0.2.1 is the default gateway, 02:aa:bb:cc:dd:01, learned on ``gateway_port``."""
     proc_net.mkdir()
     (proc_net / "route").write_text(
         "Iface\tDestination\tGateway \tFlags\n"
-        "br-lan\t00000000\t010200C0\t0003\n"
+        f"{iface}\t00000000\t010200C0\t0003\n"
         "br-lan\t000200C0\t00000000\t0001\n"
     )
     (proc_net / "arp").write_text(
         "IP address       HW type     Flags       HW address            Mask     Device\n"
         "192.0.2.9        0x1         0x2         02:aa:bb:cc:dd:09     *        br-lan\n"
-        "192.0.2.1        0x1         0x2         02:aa:bb:cc:dd:01     *        br-lan\n"
+        f"192.0.2.1        0x1         0x2         02:aa:bb:cc:dd:01     *        {iface}\n"
     )
     for name, number in port_numbers.items():
         brif = sys_net / "br-lan" / "brif" / name
@@ -117,3 +119,14 @@ def test_a_gateway_on_a_wifi_port_falls_back_to_the_busiest_wired_port(tmp_path:
     _gateway(sys_net, tmp_path / "proc", port_numbers={"lan1": 1, "lan2": 2, "phy1-ap0": 3}, gateway_port=3)
 
     assert _traffic(sys_net, ("lan1", "lan2"), tmp_path / "proc").uplink_port() == "lan2"
+
+
+def test_finds_the_gateway_when_management_vlan_moved_the_route(tmp_path: Path) -> None:
+    sys_net = tmp_path / "sys"
+    _port(sys_net, "lan1", rx_bytes=100)
+    _port(sys_net, "lan2", rx_bytes=90000)
+    _gateway(
+        sys_net, tmp_path / "proc", port_numbers={"lan1": 1, "lan2": 2}, gateway_port=1, iface="br-ovlan30"
+    )
+
+    assert _traffic(sys_net, ("lan1", "lan2"), tmp_path / "proc").uplink_port() == "lan1"
