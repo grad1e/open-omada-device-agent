@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
 from ....contexts.clients.domain import ClientRadioBand, WirelessClientState
@@ -57,9 +58,18 @@ class ChannelSurvey:
 
 
 class OpenWrtWirelessTelemetry:
-    def __init__(self, runner: CommandRunner | None = None) -> None:
+    def __init__(
+        self,
+        runner: CommandRunner | None = None,
+        *,
+        sys_net: Path = Path("/sys/class/net"),
+        debugfs: Path = Path("/sys/kernel/debug/ieee80211"),
+    ) -> None:
         self._runner = runner or SubprocessRunner()
         self._surveys: dict[str, ChannelSurvey] = {}
+        self._sys_net = sys_net
+        self._debugfs = debugfs
+        self._fcs_errors: dict[str, int] = {}
 
     def collect(self) -> dict[str, object]:
         try:
@@ -90,6 +100,25 @@ class OpenWrtWirelessTelemetry:
         if result.returncode != 0:
             return {}
         return parse_operating_channel(result.stdout)
+
+    def _bad_fcs_since_last(self, ifname: str) -> int | None:
+        """Frames with a bad checksum the radio received since the last INFORM.
+
+        An EAP225 sends a count that rises and falls between INFORMs, so it
+        is a count per INFORM, not a total (Observed: lab, 2026-12-09).
+        mac80211 keeps a total per radio in debugfs. The first reading, and
+        one lower than the last (a driver reset), only set the start.
+        """
+        try:
+            phy = (self._sys_net / ifname / "phy80211" / "name").read_text().strip()
+            total = int((self._debugfs / phy / "statistics" / "dot11FCSErrorCount").read_text().strip())
+        except (OSError, ValueError):
+            return None
+        last = self._fcs_errors.get(phy)
+        self._fcs_errors[phy] = total
+        if last is None or total < last:
+            return None
+        return total - last
 
     def _ssid_ids(self) -> dict[str, int]:
         try:
@@ -128,6 +157,10 @@ class OpenWrtWirelessTelemetry:
             if ifname is None:
                 continue
             info.update(self._operating_channel(ifname))
+            traffic = payload.get(f"radioTraffic_{INFORM_SUFFIX_BY_BAND[band]}") if band else None
+            bad_fcs = self._bad_fcs_since_last(ifname)
+            if isinstance(traffic, dict) and bad_fcs is not None:
+                traffic["badfcs"] = bad_fcs
             try:
                 result = self._runner.run(["iw", "dev", ifname, "survey", "dump"])
             except OSError:

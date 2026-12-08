@@ -17,6 +17,7 @@ All notable changes to this project are documented in this file.
 - The AP now reports the traffic of its wired uplink (bytes, packets,
   drops and errors), as an EAP does (`lanTraffic`). The uplink is the port
   the default gateway is seen on.
+- Each radio now reports frames received with a bad checksum (`badfcs`).
 - Each client now has a Wi-Fi mode (for example 11ac or 11ax) and an
   activity rate in the controller, as with an EAP.
 - Clients now get an association time score. The agent times each join from
