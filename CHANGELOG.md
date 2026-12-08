@@ -62,6 +62,10 @@ All notable changes to this project are documented in this file.
   config file) was reported as applied. `uci batch` exits 0 when its commit
   fails, so the agent now checks for unsaved changes after every batch,
   reverts them and reports the change as failed.
+- Changing `OMADA_PORTAL_NETWORK`, `OMADA_OPENNDS_INTERFACE` or
+  `OMADA_OPENWRT_GUEST_IPADDR` after the agent built a guest network no
+  longer rewrites that network's sections. The agent now refuses and logs
+  why.
 - Non-Stick Roaming requests now mark other APs as not preferred
   (`abridged`). Clients that accepted a request often moved to the same AP's
   other band instead of the listed AP, and Band Steering moved them back, so

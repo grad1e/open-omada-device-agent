@@ -355,3 +355,15 @@ def test_a_firewall_commit_that_cannot_write_removes_the_new_sections():
     assert "dhcp.guest" not in runner.state
     assert ("uci", "revert", "firewall") in [command for command, _ in runner.calls]
 
+
+def test_a_second_guest_network_does_not_rewrite_the_first_ones_sections():
+    runner = _uci()
+    _bootstrap(runner).apply(_caps())
+    built = dict(runner.state)
+
+    second = _bootstrap(runner, guest_interface="guest2", guest_bridge="br-guest2", guest_ipaddr="10.78.0.1/24")
+    result = second.apply(_caps())
+
+    assert second.guest_ready is False
+    assert any("already serve bridge br-guest" in warning for warning in result.warnings)
+    assert runner.state == built

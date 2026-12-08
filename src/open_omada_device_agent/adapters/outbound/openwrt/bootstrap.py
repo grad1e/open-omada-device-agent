@@ -234,6 +234,14 @@ class OpenWrtStartupBootstrap:
                 "Guest network not created: no firewall zone holds the "
                 f"{cfg.lan_interface!r} network, so guest traffic has nowhere to go."
             )
+        owned = self._owned_guest_conflict(name, bridge, address.network)
+        if owned:
+            return _warning(
+                f"Guest network not created: the agent's guest sections already serve {owned}. "
+                f"Building {name} on {bridge} would rewrite them and break that network. "
+                "Remove the openomada_guest* sections first, or set OMADA_PORTAL_NETWORK, "
+                "OMADA_OPENNDS_INTERFACE and OMADA_OPENWRT_GUEST_IPADDR back."
+            )
         controller_route = self._route_device(controller)
 
         created: list[tuple[str, str]] = []
@@ -462,6 +470,29 @@ class OpenWrtStartupBootstrap:
         self._append_section_if_needed(lines, config, section, section_type)
         if len(lines) > before:
             created.append((config, section))
+
+    def _owned_guest_conflict(
+        self, name: str, bridge: str, network: ipaddress.IPv4Network | ipaddress.IPv6Network
+    ) -> str:
+        """What the agent's fixed guest sections serve, if not this guest network.
+
+        They have fixed names. A guest network built earlier for another
+        name, bridge or subnet still owns them, and building this one would
+        rewrite them in place (Observed: lab Jio, 2026-12-09: the old bridge
+        lost its device section and openNDS could not start).
+        """
+        if self._find_section_by_option("network", "name", bridge) is None:
+            owned_bridge = self._uci_get(f"network.{GUEST_DEVICE_SECTION}.name")
+            if owned_bridge and owned_bridge != bridge:
+                return f"bridge {owned_bridge}"
+        if self._zone_for_network(name) is None:
+            owned_zone = self._uci_get(f"firewall.{GUEST_ZONE_SECTION}.name")
+            if owned_zone and owned_zone != name:
+                return f"firewall zone {owned_zone}"
+        owned_subnet = self._uci_get(f"firewall.{GUEST_NAT_SECTION}.src_ip")
+        if owned_subnet and owned_subnet != str(network):
+            return f"subnet {owned_subnet}"
+        return ""
 
     def _remove_sections(
         self, created: list[tuple[str, str]], committed: set[str]
