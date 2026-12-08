@@ -1022,7 +1022,7 @@ What would unblock it (est. 1 to 2 hours each):
 2. `guest`: parse the guest network flag from the SSID config and send 1 for its clients.
 3. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
-### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `deviceInfo` extras)
+### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `cfgResults`, `deviceInfo` extras)
 
 Why it is parked:
 
@@ -1032,6 +1032,7 @@ Why it is parked:
   - `chanRec`: the EAP sends it empty, and only the controller's anomaly checks read it.
   - In `deviceInfo`: `temp` (three integers, `[0, 0, 72]` on the EAP225) and `cpuDetail` (`{"cpuNum": 1, "cpuUtiArray": [2]}`). The controller only passes them to its usage analytics, not to any view (Observed: controller 6.3.0.112 code), so they add nothing for the user.
   - In `deviceInfo`: `txRate` and `rxRate` (integers, 13137 and 10009 on the EAP225). The controller stores them with the device and uses them for mesh links. The unit is Unknown.
+  - `cfgResults`: `{"setResults": [...]}`, one entry per recent SET in the shape of a SET reply: `sequenceId`, `configVersion`, `errcode` and an `{"errCode": "0"}` object per section (Observed: EAP225 in the lab controller log, 2026-12-09). The controller reads it only from an AP that reports the `uiConfigSync` component (Observed: controller 6.3.0.112 code). It then tracks a sync state per section (Configuring, Success, Fail). The agent does not report that component, so the controller takes the result from the SET reply alone, and sending `cfgResults` would change nothing.
   - In `deviceInfo`: `ipv6List`, the AP's IPv6 addresses as strings. The controller keeps them with the device IP. The lab EAPs have IPv6 off (`ipv6Enable` false), and the controller log hides the values, so the string format is Unknown.
 
 What would unblock it:
@@ -1042,6 +1043,7 @@ What would unblock it:
 4. `txRate`/`rxRate` (est. 1 hour after the unit is known): compare the EAP225's values with its `lanTraffic` changes under a steady download.
 5. `ipv6List` (est. 2 hours): turn IPv6 on for an EAP in the lab controller and read the value in the API or UI, then send the addresses from `ip -6 addr` on the bridge. The SET key that turns IPv6 on may need handling too.
 6. `temp`/`cpuDetail`: only worth adding if a controller view starts to use them.
+7. `cfgResults` (est. 2 to 3 hours): decide first whether the agent should report the `uiConfigSync` component. Then keep the last SET results per section and send them in each INFORM. Check in the lab that a failed section shows as failed and a later good SET clears it. Which INFORMs an EAP sends them in, and when it stops, is Unknown.
 
 ### Non-Stick removal after an accepted roam
 
