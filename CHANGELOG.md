@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Clients now get an association time score. The agent times each join from
+  the first authentication request to the end of the WPA handshake, using
+  hostapd's events, and sends it as `aTime` in ms. Before, the controller
+  left the score unset. Clients that joined before the agent started have no
+  time until they join again.
 - The AP now takes part in WLAN Optimization. Before, the controller listed
   it as "not available for the device with this firmware". Optimize Now asks
   the AP to scan one channel at a time. The agent scans each channel with
