@@ -19,8 +19,9 @@ ubus ``bss_transition_request``:
   support (extended capability bit 19) are asked.
 - The request lists up to 4 other APs with the same SSID as candidates,
   strongest first, from a background neighbour scan
-  (``non_stick_candidates.py``). The client may still pick any AP of the
-  SSID, a real EAP too. Without candidates a phone answered with status 7
+  (``non_stick_candidates.py``). Such a request also sets ``abridged``, so
+  APs not in the list, this AP's other band too, count as not preferred.
+  The client may still pick any AP of the SSID, a real EAP too. Without candidates a phone answered with status 7
   ("no suitable candidate") and stayed (Observed: lab).
 - ``disassociation_timer`` stays 0: with a non-zero timer hostapd itself
   disconnects the client when it runs out (hostapd ``wnm_send_bss_tm_req``).
