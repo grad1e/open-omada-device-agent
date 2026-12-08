@@ -175,3 +175,19 @@ def test_inform_adds_lan_traffic_when_the_uplink_is_known() -> None:
     assert assembler.build(need_reply=False, uptime=1)["lanTraffic"] == item
     assert "lanTraffic" not in assembler.build(need_reply=False, uptime=1)
 
+
+def test_inform_adds_lan_multicast_counts_when_there_are_some() -> None:
+    item = {"ARP": 3, "other_bcast": 9}
+    counts = [item, None]
+
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {},
+        lan_multicast=lambda: counts.pop(0),
+    )
+
+    assert assembler.build(need_reply=False, uptime=1)["lanMCastStat"] == item
+    assert "lanMCastStat" not in assembler.build(need_reply=False, uptime=1)
