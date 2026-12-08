@@ -23,6 +23,7 @@ class InformAssembler:
         lldp: Callable[[], Mapping[str, Any] | None] | None = None,
         connection_records: Callable[[], Mapping[str, Any] | None] | None = None,
         radio_access: Callable[[], list[dict[str, int]] | None] | None = None,
+        lan_traffic: Callable[[], Mapping[str, int] | None] | None = None,
     ) -> None:
         self._device_info = device_info
         self._lan = lan
@@ -33,6 +34,7 @@ class InformAssembler:
         self._lldp = lldp
         self._connection_records = connection_records
         self._radio_access = radio_access
+        self._lan_traffic = lan_traffic
 
     def build(self, *, need_reply: bool, uptime: int) -> dict[str, Any]:
         info = dict(self._device_info())
@@ -47,6 +49,9 @@ class InformAssembler:
                 "port": self._lan.port,
             },
         }
+        traffic = self._lan_traffic() if self._lan_traffic is not None else None
+        if traffic is not None:
+            body["lanTraffic"] = dict(traffic)
         # Controller 6.3.0.111 client insights unbox ``rssi`` for every client;
         # hostapd reports a station without ``signal`` for a moment after it
         # (re)associates, so it is reported again from the next inform.

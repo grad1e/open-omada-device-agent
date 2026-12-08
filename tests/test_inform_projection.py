@@ -157,3 +157,21 @@ def test_inform_adds_radio_access_when_the_watcher_runs() -> None:
 
     assert assembler.build(need_reply=False, uptime=1)["radioAccess"] == [item]
     assert "radioAccess" not in assembler.build(need_reply=False, uptime=1)
+
+
+def test_inform_adds_lan_traffic_when_the_uplink_is_known() -> None:
+    item = {"rxP": 5, "txP": 4, "rx": 900, "tx": 300, "rxDP": 0, "txDP": 0, "rxEP": 0, "txEP": 0, "uti": 0}
+    traffic = [item, None]
+
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {},
+        lan_traffic=lambda: traffic.pop(0),
+    )
+
+    assert assembler.build(need_reply=False, uptime=1)["lanTraffic"] == item
+    assert "lanTraffic" not in assembler.build(need_reply=False, uptime=1)
+
