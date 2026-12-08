@@ -15,6 +15,7 @@ from ..adapters.outbound.openwrt.bootstrap import (
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
+from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
@@ -177,6 +178,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     # Long-lived too: activity is the byte rate between two INFORMs.
     client_activity = ClientActivity()
     settings = resolve_model(settings, capabilities)
+    lan_traffic = LanTraffic(settings.openwrt_lan_bridge)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
         ip_address=lambda: get_device_ip(
@@ -254,6 +256,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             lldp=lldp.inform_item if capabilities.supports_lldp else None,
             connection_records=association_times.connection_records,
             radio_access=association_times.radio_access,
+            lan_traffic=lan_traffic.inform_item,
         ),
         state_repository=state_repository,
         settings=settings,
