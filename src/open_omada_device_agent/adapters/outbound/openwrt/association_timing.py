@@ -29,8 +29,18 @@ association runs from the first ``auth`` to the first ``assoc``, and the
 handshake from there to ``sta-authorized`` (Observed: EAP225, 0, 5 and 28 ms,
 totalDur 33). The controller shows these as the client's association and
 authentication time (Observed: ``assocTime`` 5 and ``authTime`` 28 in its
-client health records). Failed joins are not reported: their result codes
-are not known yet.
+client health records).
+
+A wrong Wi-Fi password is reported too, as the EAP does: the handshake step
+then has result 0x72 (``0x50000072``; 114 is ``INCORRECT_PASSWORD`` in the
+controller's code). hostapd sends ``key-mismatch`` for each handshake try
+with a wrong key. The attempt ends at the next ``auth`` or ``assoc`` from the
+client, a ``deauth``, ``disassoc`` or ``local-deauth``, or after
+``PENDING_SECONDS``. Its handshake runs from ``assoc`` to the last
+``key-mismatch``. The EAP's ran about 4 s, which includes its last retry
+timeout, so the agent's is about 1 s shorter (Inferred). Other failures,
+DHCP and a client leaving have their own records on an EAP; the agent does
+not send those yet.
 """
 from __future__ import annotations
 
@@ -52,6 +62,9 @@ log = logging.getLogger("open_omada.openwrt.association")
 _MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 _START_EVENTS = ("auth", "assoc")
 _DONE_EVENT = "sta-authorized"
+_MISMATCH_EVENT = "key-mismatch"
+_LEAVE_EVENTS = ("deauth", "disassoc", "local-deauth")
+_EVENTS = (*_START_EVENTS, _DONE_EVENT, _MISMATCH_EVENT, *_LEAVE_EVENTS)
 # A join attempt older than this is dropped: the client gave up, and its next
 # attempt starts a new timer.
 PENDING_SECONDS = 30.0
@@ -63,6 +76,8 @@ STEP_AUTH = 0x10000000
 STEP_ASSOCIATION = 0x20000000
 STEP_HANDSHAKE = 0x50000000
 RESULT_SUCCESS = 1
+# Handshake result for a wrong key (Observed: EAP225 ``0x50000072``).
+RESULT_INCORRECT_PASSWORD = 0x72
 
 
 @dataclass(frozen=True)
@@ -86,6 +101,8 @@ class JoinRecord:
     authenticated: bool
     association_ms: int
     handshake_ms: int
+    # True when the handshake failed with a wrong key.
+    wrong_key: bool = False
 
     @property
     def total_ms(self) -> int:
@@ -97,15 +114,22 @@ class JoinRecord:
             items.append(_err_item(STEP_AUTH, self.started_ms, 0))
         items.append(_err_item(STEP_ASSOCIATION, self.started_ms, self.association_ms))
         items.append(
-            _err_item(STEP_HANDSHAKE, self.started_ms + self.association_ms, self.handshake_ms)
+            _err_item(
+                STEP_HANDSHAKE,
+                self.started_ms + self.association_ms,
+                self.handshake_ms,
+                RESULT_INCORRECT_PASSWORD if self.wrong_key else RESULT_SUCCESS,
+            )
         )
         return items
 
 
-def _err_item(step: int, start_ms: int, duration_ms: int) -> dict[str, int]:
+def _err_item(
+    step: int, start_ms: int, duration_ms: int, result: int = RESULT_SUCCESS
+) -> dict[str, int]:
     # The EAP sends 0 for the server and RSSI fields of these steps.
     return {
-        "errCode": step | RESULT_SUCCESS,
+        "errCode": step | result,
         "t": start_ms,
         "dur": duration_ms,
         "srvDelay": 0,
@@ -146,6 +170,8 @@ class _Pending:
     started_wall: float
     authenticated: bool
     associated: float | None = None
+    # Time of the last ``key-mismatch``; None while no try failed.
+    mismatch: float | None = None
 
 
 @dataclass(frozen=True)
@@ -159,7 +185,7 @@ def hostapd_event(message: Any) -> HostapdEvent | None:
     if not isinstance(message, dict) or len(message) != 1:
         return None
     ((name, body),) = message.items()
-    if name not in (*_START_EVENTS, _DONE_EVENT) or not isinstance(body, dict):
+    if name not in _EVENTS or not isinstance(body, dict):
         return None
     mac = body.get("address")
     if not isinstance(mac, str) or not _MAC.match(mac.lower()):
@@ -171,7 +197,7 @@ def event_messages(lines: Iterable[str]) -> Iterator[Any]:
     """Join events from ``ubus subscribe`` output; probe requests are skipped unparsed."""
     for line in lines:
         head = line.lstrip()[:20]
-        if not any(f'"{name}"' in head for name in (*_START_EVENTS, _DONE_EVENT)):
+        if not any(f'"{name}"' in head for name in _EVENTS):
             continue
         try:
             yield json.loads(line)
@@ -229,6 +255,7 @@ class AssociationTimes:
     def take_joins(self) -> list[JoinRecord]:
         """Finished joins since the last call; each is returned once."""
         with self._lock:
+            self._expire(self._clock())
             joins = list(self._joins)
             self._joins.clear()
         return joins
@@ -247,15 +274,15 @@ class AssociationTimes:
     def handle(self, iface: str, event: HostapdEvent) -> None:
         now = self._clock()
         key = (iface, event.mac)
+        ms: int | None = None
         with self._lock:
-            # Drop every attempt that never finished (wrong password, a phone
-            # that gave up), so random MACs that never come back do not pile up.
-            for stale in [
-                k for k, p in self._pending.items() if now - p.started > PENDING_SECONDS
-            ]:
-                del self._pending[stale]
+            self._expire(now)
             pending = self._pending.get(key)
             if event.name in _START_EVENTS:
+                if pending is not None and pending.mismatch is not None:
+                    # A new try after a wrong key: the failed one is over.
+                    self._close_failed(key, pending)
+                    pending = None
                 if pending is None:
                     pending = _Pending(
                         started=now,
@@ -268,24 +295,58 @@ class AssociationTimes:
                 return
             if pending is None:
                 return
+            if event.name == _MISMATCH_EVENT:
+                pending.mismatch = now
+                return
+            if event.name in _LEAVE_EVENTS:
+                if pending.mismatch is not None:
+                    self._close_failed(key, pending)
+                else:
+                    # Left before the end; no result code is known for that.
+                    del self._pending[key]
+                return
             del self._pending[key]
             ms = _ms(now - pending.started)
             self._times[event.mac] = ms
-            label = self._labels.get(iface)
-            if label is not None:
-                associated = pending.associated if pending.associated is not None else now
-                self._joins.append(
-                    JoinRecord(
-                        mac=event.mac,
-                        ssid=label.ssid,
-                        radio_id=label.radio_id,
-                        started_ms=round(pending.started_wall * 1000),
-                        authenticated=pending.authenticated,
-                        association_ms=_ms(associated - pending.started),
-                        handshake_ms=_ms(now - associated),
-                    )
-                )
+            self._record(key, pending, now, wrong_key=False)
         log.debug("Client %s joined %s in %d ms", event.mac, iface, ms)
+
+    def _expire(self, now: float) -> None:
+        # Close every attempt that never finished (wrong password, a phone
+        # that gave up), so random MACs that never come back do not pile up.
+        for key, pending in list(self._pending.items()):
+            if now - pending.started > PENDING_SECONDS:
+                if pending.mismatch is not None:
+                    self._close_failed(key, pending)
+                else:
+                    del self._pending[key]
+
+    def _close_failed(self, key: tuple[str, str], pending: _Pending) -> None:
+        del self._pending[key]
+        end = pending.mismatch if pending.mismatch is not None else pending.started
+        self._record(key, pending, end, wrong_key=True)
+        log.debug("Client %s failed to join %s: wrong key", key[1], key[0])
+
+    def _record(
+        self, key: tuple[str, str], pending: _Pending, end: float, *, wrong_key: bool
+    ) -> None:
+        iface, mac = key
+        label = self._labels.get(iface)
+        if label is None:
+            return
+        associated = pending.associated if pending.associated is not None else end
+        self._joins.append(
+            JoinRecord(
+                mac=mac,
+                ssid=label.ssid,
+                radio_id=label.radio_id,
+                started_ms=round(pending.started_wall * 1000),
+                authenticated=pending.authenticated,
+                association_ms=_ms(associated - pending.started),
+                handshake_ms=_ms(end - associated),
+                wrong_key=wrong_key,
+            )
+        )
 
     def _run(self, iface: str, stop: threading.Event) -> None:
         while not stop.is_set():
