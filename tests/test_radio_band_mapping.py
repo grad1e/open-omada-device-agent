@@ -3,6 +3,7 @@
 Many boards have radio0 = 5 GHz; the controller's radioId 0 is always 2.4 GHz.
 """
 import json
+from pathlib import Path
 from dataclasses import dataclass, field
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
@@ -272,3 +273,26 @@ def test_5ghz_2_settings_and_ssids_go_to_the_second_5ghz_radio():
     assert "set wireless.radio0.channel='36'" in batch
     assert "set wireless.radio2.channel='149'" in batch
     assert "set wireless.openomada_5g2_3.device='radio2'" in batch
+
+
+def test_bad_fcs_is_the_count_since_the_last_inform(tmp_path: Path) -> None:
+    sys_net = tmp_path / "net"
+    debugfs = tmp_path / "debug"
+    (sys_net / "phy0-ap0" / "phy80211").mkdir(parents=True)
+    (sys_net / "phy0-ap0" / "phy80211" / "name").write_text("phy0\n")
+    counter = debugfs / "phy0" / "statistics" / "dot11FCSErrorCount"
+    counter.parent.mkdir(parents=True)
+    telemetry = OpenWrtWirelessTelemetry(_TelemetryRunner(), sys_net=sys_net, debugfs=debugfs)
+
+    def bad_fcs(total: int) -> object:
+        counter.write_text(f"{total}\n")
+        payload = {"wSettings_5G": {}, "wSettings_2G": {}, "radioTraffic_5G": {"rx": 0}}
+        telemetry._merge_live_radio_state(payload, SWAPPED_STATUS)
+        assert "badfcs" not in payload.get("radioTraffic_2G", {})
+        return payload["radioTraffic_5G"].get("badfcs")
+
+    assert bad_fcs(1000) is None  # the first reading only sets the start
+    assert bad_fcs(1250) == 250
+    assert bad_fcs(1250) == 0
+    assert bad_fcs(10) is None  # the driver reset its counter
+    assert bad_fcs(40) == 30
