@@ -581,7 +581,9 @@ Status: 🟡
 - Portal SSIDs use `guest` only once it exists.
   - Validated: lab Jio (OpenWrt 25.12, fw4), Controller 6.3.0.112, starting from no guest network.
   - The agent built every section, openNDS ran on `br-guest`, a phone on the portal SSID got a `10.77.0.x` lease, was Authenticated and its traffic went through the NAT rule.
-  - Inferred (tests only): the refusals and the rollback.
+  - Validated (lab Jio, 2026-12-09): the refusals for a bridge that is the LAN, a subnet narrower than /24, a subnet that overlaps the LAN, and a network name already on another device. Each logged its warning and left `network`, `dhcp` and `firewall` byte for byte the same.
+  - Rollback after a failed step: Validated (lab Jio, 2026-12-09) only after a fix. `uci batch` exits 0 even when a commit inside it cannot write the file (it prints `uci: I/O error` and leaves the changes staged), so with `/etc/config/firewall` mounted read-only the agent logged the guest network as ready and kept the new network and DHCP sections. Every `uci batch` the agent runs now checks `uci changes` for each committed config and reverts and fails when some are left (unit tests for the guest rollback; on the lab Jio a read-only `/etc/config/wireless` made an SSID SET fail with "uci commit failed for wireless; staged changes reverted" and nothing staged).
+  - Not tested on hardware: the rollback when the uplink or the route to the controller changes in the 3 s after the build.
 
 ### MAC filtering
 

@@ -58,6 +58,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A config change that OpenWrt could not save (for example a read-only
+  config file) was reported as applied. `uci batch` exits 0 when its commit
+  fails, so the agent now checks for unsaved changes after every batch,
+  reverts them and reports the change as failed.
 - Non-Stick Roaming requests now mark other APs as not preferred
   (`abridged`). Clients that accepted a request often moved to the same AP's
   other band instead of the listed AP, and Band Steering moved them back, so

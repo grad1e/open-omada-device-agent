@@ -235,7 +235,8 @@ def test_reconcile_runs_uci_batch_and_wifi_reload_without_shell():
     calls = _without_state_reads(runner.calls)
     assert calls[0][0] == ("uci", "-q", "batch")
     assert calls[0][1] is not None
-    assert calls[1] == (("wifi", "reload"), None)
+    assert calls[1] == (("uci", "changes", "wireless"), None)
+    assert calls[2] == (("wifi", "reload"), None)
 
 
 def test_full_sync_over_the_limit_on_an_empty_band_applies_what_fits(caplog):

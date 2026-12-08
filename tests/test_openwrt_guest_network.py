@@ -37,6 +37,9 @@ class Uci:
     state: dict = field(default_factory=dict)
     responses: dict = field(default_factory=dict)
     fail_commit: set = field(default_factory=set)
+    # Real uci: a commit that cannot write exits 0 and leaves the changes staged.
+    silent_fail_commit: set = field(default_factory=set)
+    staged: set = field(default_factory=set)
     calls: list = field(default_factory=list)
 
     def run(self, args, *, input_text=None):
@@ -62,6 +65,10 @@ class Uci:
             return _ok("\n".join(lines) + "\n") if lines else CommandResult(returncode=1)
         if command == ("uci", "-q", "batch"):
             return self._batch(input_text or "")
+        if command[:2] == ("uci", "changes"):
+            return _ok(f"{command[2]}.staged='1'\n" if command[2] in self.staged else "")
+        if command[:2] == ("uci", "revert"):
+            self.staged.discard(command[2])
         return _ok()
 
     def _batch(self, text):
@@ -70,6 +77,9 @@ class Uci:
             if line.startswith("commit "):
                 if line.split()[1] in self.fail_commit:
                     return CommandResult(returncode=1, stderr="uci: I/O error")
+                if line.split()[1] in self.silent_fail_commit:
+                    self.staged.add(line.split()[1])
+                    return CommandResult(returncode=0, stderr="uci: I/O error")
                 continue
             if line.startswith("delete "):
                 path = line.split()[1]
@@ -331,3 +341,17 @@ def test_a_failed_step_removes_the_earlier_ones():
     assert not any("guest" in key for key in runner.state)
     assert runner.batches("firewall") == []
     assert bootstrap.portal_network() == ""
+
+
+def test_a_firewall_commit_that_cannot_write_removes_the_new_sections():
+    runner = _uci(silent_fail_commit={"firewall"})
+    bootstrap = _bootstrap(runner)
+
+    result = bootstrap.apply(_caps())
+
+    assert bootstrap.guest_ready is False
+    assert any("firewall change failed" in warning for warning in result.warnings)
+    assert "network.guest" not in runner.state
+    assert "dhcp.guest" not in runner.state
+    assert ("uci", "revert", "firewall") in [command for command, _ in runner.calls]
+
