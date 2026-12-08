@@ -24,6 +24,7 @@ from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.wlan_optimization import OpenWrtWlanOptimization
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
+from ..adapters.outbound.openwrt.association_timing import AssociationTimes
 from ..adapters.outbound.openwrt.bss_transition_watch import BssTransitionWatch
 from ..adapters.outbound.openwrt.soft_roaming import OpenWrtSoftRoaming
 from ..adapters.outbound.openwrt.non_stick_candidates import NonStickCandidates
@@ -170,6 +171,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_non_stick:
         # Runs while the controller is away too, like an EAP.
         soft_roaming.start()
+    # Long-lived: it times each join from hostapd events between INFORMs.
+    association_times = AssociationTimes()
     settings = resolve_model(settings, capabilities)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
@@ -230,7 +233,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             device_info=profile.device_info,
             lan=LanObservation(settings.lan_rate, settings.lan_duplex, settings.lan_port),
             clients=lambda: merge_associated_wireless_client_states(
-                collect_openwrt_wireless_clients(capabilities=capabilities),
+                collect_openwrt_wireless_clients(
+                    capabilities=capabilities, association_times=association_times
+                ),
                 client_snooper.clients(),
                 clients_from_dhcp_leases(load_dnsmasq_leases(settings.dhcp_lease_file)),
                 collect_opennds_clients(capabilities=capabilities),
