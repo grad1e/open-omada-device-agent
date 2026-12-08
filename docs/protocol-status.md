@@ -548,7 +548,7 @@ Status: 🟡
 #### Client names
 
 - The agent learns names from DHCP only (option 12), as OpenWrt does. mDNS and ARP packets give only addresses.
-- The controller takes `name` from each AP's INFORM and keeps one host name per client. A non-blank `name` from any AP replaces it. A missing or blank `name` leaves it as it was. A user alias set in the controller is never replaced by an INFORM (Observed: controller 6.3.0.112 client code; `name` is `ClientStats.deviceName`). So when the agent has no good name it leaves `name` out.
+- The controller takes `name` from each AP's INFORM and keeps one host name per client. A non-blank `name` from any AP replaces it. With a missing or blank `name`, the name the controller shows stays as it was, but the stored `hostname` field is removed (Observed: lab, 2026-12-08). A user alias set in the controller is never replaced by an INFORM (Observed: controller 6.3.0.112 client code; `name` is `ClientStats.deviceName`). So when the agent has no good name it leaves `name` out.
 - Before this fix the name changed as a phone roamed between the AP and an EAP. A vivo phone showed as "V2514", "Android_<random>" and "JMDNS-192-0-2-122" (Observed: lab walk tests, 2026-12-06). Two causes (Validated in the agent's code):
   - An mDNS name replaced a DHCP name five minutes after the DHCP packet, the same rule used for addresses. A phone renews its lease only hours apart, so the mDNS name won after each renewal.
   - An Android app using the JmDNS library announces `JMDNS-<ip with dashes>`. After a roam the phone keeps its address and sends no DHCP to the new AP, so that name was often the only one the AP heard.
