@@ -41,6 +41,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Non-Stick Roaming requests now mark other APs as not preferred
+  (`abridged`). Clients that accepted a request often moved to the same AP's
+  other band instead of the listed AP, and Band Steering moved them back, so
+  they switched bands every few minutes.
 - Client names now come from DHCP only, as on OpenWrt. An Android phone
   announces a new random mDNS name (`Android_` and 8 characters) on each join
   and every few minutes. After an agent restart or a roam the controller
