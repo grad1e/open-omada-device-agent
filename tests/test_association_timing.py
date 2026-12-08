@@ -4,9 +4,13 @@ import json
 import threading
 
 from open_omada_device_agent.adapters.outbound.openwrt.association_timing import (
+    MAX_JOINS,
     PENDING_SECONDS,
     AssociationTimes,
     HostapdEvent,
+    InterfaceLabel,
+    JoinRecord,
+    connection_record_payload,
     event_messages,
     hostapd_event,
 )
@@ -32,6 +36,28 @@ class _Clock:
 def _times() -> tuple[AssociationTimes, _Clock]:
     clock = _Clock()
     return AssociationTimes(lambda iface, stop: (), clock=clock), clock
+
+
+WALL = 1_700_000_000.0  # epoch seconds at the first event
+LABELS = {"phy1-ap0": InterfaceLabel("ExampleNet", 1)}
+
+
+def _labelled_times() -> tuple[AssociationTimes, _Clock]:
+    clock = _Clock()
+    start = clock.now
+    times = AssociationTimes(
+        lambda iface, stop: (), clock=clock, wall_clock=lambda: WALL + clock.now - start
+    )
+    times.watch([], LABELS)
+    return times, clock
+
+
+def _join(times: AssociationTimes, clock: _Clock, mac: str = MAC) -> None:
+    times.handle("phy1-ap0", HostapdEvent("auth", mac))
+    clock.now += 0.005
+    times.handle("phy1-ap0", HostapdEvent("assoc", mac))
+    clock.now += 0.028
+    times.handle("phy1-ap0", HostapdEvent("sta-authorized", mac))
 
 
 def test_hostapd_event_reads_join_events() -> None:
@@ -191,4 +217,108 @@ def test_failed_read_keeps_join_times() -> None:
 
     assert OpenWrtHostapdClientTelemetry(_FailingRunner(), times).collect() == ()
     assert times.times() == {MAC: 30}
+    times.watch([])
+
+
+def test_join_record_has_eap_steps() -> None:
+    times, clock = _labelled_times()
+    _join(times, clock)
+
+    start = int(WALL * 1000)
+    assert times.connection_records() == {
+        "ssidTbl": [{"index": 0, "ssid": "ExampleNet"}],
+        "bssidTbl": [],
+        "record": [
+            {
+                "mac": "02-AA-BB-CC-DD-01",
+                "items": [
+                    {
+                        "ssidIndex": 0,
+                        "bssidIndex": 0,
+                        "rid": 1,
+                        "step": 1,
+                        "totalDur": 33,
+                        "errItems": [
+                            {"errCode": 0x10000001, "t": start, "dur": 0,
+                             "srvDelay": 0, "rssi": 0, "srvIp": 0},
+                            {"errCode": 0x20000001, "t": start, "dur": 5,
+                             "srvDelay": 0, "rssi": 0, "srvIp": 0},
+                            {"errCode": 0x50000001, "t": start + 5, "dur": 28,
+                             "srvDelay": 0, "rssi": 0, "srvIp": 0},
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def test_each_join_is_sent_once() -> None:
+    times, clock = _labelled_times()
+    _join(times, clock)
+    assert times.connection_records() is not None
+    assert times.connection_records() is None
+
+
+def test_join_without_auth_event_has_no_auth_step() -> None:
+    times, clock = _labelled_times()
+    times.handle("phy1-ap0", HostapdEvent("assoc", MAC))
+    clock.now += 0.020
+    times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
+
+    (join,) = times.take_joins()
+    assert [item["errCode"] for item in join.err_items()] == [0x20000001, 0x50000001]
+    assert (join.association_ms, join.handshake_ms, join.total_ms) == (0, 20, 20)
+
+
+def test_join_on_unlabelled_interface_gets_time_but_no_record() -> None:
+    times, clock = _labelled_times()
+    times.handle("phy0-ap0", HostapdEvent("auth", MAC))
+    clock.now += 0.010
+    times.handle("phy0-ap0", HostapdEvent("sta-authorized", MAC))
+
+    assert times.times() == {MAC: 10}
+    assert times.connection_records() is None
+
+
+def test_unfinished_join_gets_no_record() -> None:
+    times, clock = _labelled_times()
+    times.handle("phy1-ap0", HostapdEvent("auth", MAC))
+    clock.now += PENDING_SECONDS + 1
+    times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
+    assert times.connection_records() is None
+
+
+def test_records_group_by_client_and_share_ssid_table() -> None:
+    joins = [
+        JoinRecord(MAC, "ExampleNet", 1, 1000, True, 5, 28),
+        JoinRecord(OTHER, "GuestNet", 0, 2000, True, 3, 20),
+        JoinRecord(MAC, "ExampleNet", 0, 3000, False, 0, 15),
+    ]
+    payload = connection_record_payload(joins)
+
+    assert payload["ssidTbl"] == [
+        {"index": 0, "ssid": "ExampleNet"},
+        {"index": 1, "ssid": "GuestNet"},
+    ]
+    assert [r["mac"] for r in payload["record"]] == ["02-AA-BB-CC-DD-01", "02-AA-BB-CC-DD-02"]
+    assert [i["rid"] for i in payload["record"][0]["items"]] == [1, 0]
+    assert payload["record"][1]["items"][0]["ssidIndex"] == 1
+
+
+def test_waiting_joins_are_capped() -> None:
+    times, clock = _labelled_times()
+    for n in range(MAX_JOINS + 5):
+        _join(times, clock, f"02:aa:bb:cc:{n // 256:02x}:{n % 256:02x}")
+    assert len(times.take_joins()) == MAX_JOINS
+
+
+def test_collector_labels_interfaces_for_records() -> None:
+    times, clock = _times()
+    OpenWrtHostapdClientTelemetry(_Runner(), times).collect()
+    _join(times, clock)
+
+    payload = times.connection_records()
+    assert payload["ssidTbl"] == [{"index": 0, "ssid": "ExampleNet"}]
+    assert payload["record"][0]["items"][0]["rid"] == 1
     times.watch([])

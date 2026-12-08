@@ -11,7 +11,8 @@ from ....contexts.clients.domain import ClientRadioBand, WirelessClientState
 from ....contexts.wireless.domain import RadioBand
 from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
-from .association_timing import AssociationTimes
+from .association_timing import AssociationTimes, InterfaceLabel
+from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
@@ -165,7 +166,10 @@ class OpenWrtHostapdClientTelemetry:
         clients: list[WirelessClientState] = []
         interfaces = hostapd_interfaces(status, self._runner)
         if self._association_times is not None:
-            self._association_times.watch(interface.ifname for interface in interfaces)
+            self._association_times.watch(
+                (interface.ifname for interface in interfaces),
+                join_labels(interfaces),
+            )
         # Forget a client's join time only when every interface answered;
         # one failed read must not drop the times of clients still connected.
         complete = True
@@ -282,6 +286,15 @@ def with_connected_seconds(
         else client
         for client in clients
     )
+
+
+def join_labels(interfaces: Iterable[OpenWrtWirelessInterface]) -> dict[str, InterfaceLabel]:
+    """SSID and radio id per interface, for the INFORM ``connRec`` join records."""
+    return {
+        interface.ifname: InterfaceLabel(interface.ssid, RADIO_ID_BY_BAND[interface.band])
+        for interface in interfaces
+        if interface.ssid and interface.band in RADIO_ID_BY_BAND
+    }
 
 
 def with_association_times(

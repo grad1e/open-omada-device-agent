@@ -208,6 +208,7 @@ Status: 🟡
   - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
   - `rxR`, `txR`: kbit/s. hostapd's `get_clients` reports units of 10 bit/s, so the agent divides by 100. Validated: hostapd 120090000 and 1800000 matched `iw station dump` 1200.9 and 18.0 Mbit/s for the same clients. Before the fix the controller showed a phone's rate as 72060 Mbps. hostapd's rate is the last one used, so an idle phone can show a low rate (18 Mbit/s seen). Observed: the EAP225 also sends its current rate, not a fixed maximum. An idle iPhone 1 m from it, at a steady -28 dBm, showed `txR` 650000, then 702000, 780000 and 866000 kbit/s over 4 minutes in the lab client list. With the phone locked to the EAP225 and moved to a far room (-71 to -78 dBm), the same values fell to 108000 to 390000 kbit/s.
   - `aTime`: how long the association took, in ms. The score is 10 under 2000 ms and drops to 1 at 11000 ms (Observed: controller 6.3.0.112 health code). hostapd's `get_clients` does not report it. The agent subscribes to hostapd's ubus events on each interface and times each client from its first `auth` or `assoc` request to `sta-authorized` (the end of the WPA handshake). It keeps that value while the client stays connected. Observed: an EAP225 in the lab reported 10 to 90 ms (lab controller health records, 2026-12-05 to 2026-12-07). Inferred: an EAP measures the same span, without DHCP. A client that joined before the agent started, or whose join spans the watcher's 1-minute renewal, has no `aTime` until it joins again. Validated (lab, 2026-12-08, lab Jio, 6.3.0.112): the agent timed three joins at 93, 107 and 2451 ms (the slow one finished its WPA handshake 2 s after associating, while moving between bands). In the next 10-minute health slot both phones on the Jio got `associationTimeScore` 10, with `avgAssociationTime` 515 and 77. In every earlier slot it was -1. Unknown: how the controller turns the sent values into its average.
+  - `connRec`: one record per finished join, sent once in the next INFORM, as an EAP does (Observed: the EAP225-Outdoor's INFORMs read on the lab controller, 2026-12-08). Shape: `{ssidTbl: [{index, ssid}], bssidTbl: [], record: [{mac, items: [{rid, ssidIndex, bssidIndex, step, totalDur, errItems}]}]}`. Each `errItems` entry is `{errCode, t, dur, srvDelay, rssi, srvIp}`, with `t` the step's start in epoch ms and `dur` in ms. The top 4 bits of `errCode` name the step and the low bits the result, 1 for success (Observed: controller 6.3.0.112 anomaly code read with `javap`): `0x10000001` authentication, `0x20000001` association, `0x50000001` 4-way handshake. The EAP225 sends all three for an open SSID too, with `bssidIndex` 0, an empty `bssidTbl`, `step` 1 and 0 in `srvDelay`, `rssi` and `srvIp`. The agent copies that. Its steps come from the same hostapd events as `aTime`: authentication takes 0 ms, the association runs from the first `auth` to the first `assoc`, and the handshake from there to `sta-authorized`. A join without an `auth` event has no authentication step. Up to 64 joins wait for the next INFORM, and a lost INFORM loses its records. Failed joins are not sent: their result codes are not mapped yet (see [Failed joins in `connRec`](#failed-joins-in-connrec)). Validated (lab, 2026-12-08, lab Jio and EAP225, 6.3.0.112): a phone rejoined the EAP225 (record 0, 11 and 47 ms) and 2 minutes later the Jio (record 0, 8 and 87 ms, sent 1 s after the join). Both records have the same shape, and the controller logged no errors. In the phone's next 10-minute health slot the controller changed `assocTime` and `authTime` from 5 and 47 (an older EAP join) to 9 and 71, between the EAP's and the Jio's values. So it uses the agent's record. Unknown: how it combines two records in one slot.
   - Unknown: which of `rxR` and `txR` the controller shows as upload and which as download. The agent sends hostapd's `rate.rx` (client to AP) as `rxR`. The UI showed that value as Download, so the direction may be swapped.
   - Lab result (Validated, 2026-12-07, lab Jio, 10-minute slot from 15:10 UTC): both phones on the Jio got `avgSnr` 38 and 25 and `snrScore` 9 and 6. Before, `snrScore` was -1 with no `avgSnr`. `associationTimeScore` stays -1 as expected.
 - Device, wired LAN, active hostapd clients enriched with DHCP/openNDS metadata, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*`, and aggregate `radioTraffic_*` when `ubus` is available.
@@ -965,6 +966,7 @@ Known gaps deliberately not being worked on now, and why.
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Controller in another subnet](#controller-in-another-subnet)
 - [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam)
+- [Failed joins in `connRec`](#failed-joins-in-connrec)
 
 ### Controller in another subnet
 
@@ -977,6 +979,19 @@ What would unblock it (est. half a day, plus 30 min in the lab with a DHCP serve
 1. Read option 138 from the AP's DHCP lease (on OpenWrt, `udhcpc` passes it to its script when asked for with `-O 138`).
 2. When it holds an address, send DISCOVERY there by unicast as well as the broadcast.
 3. Test with the lab controller in another subnet.
+
+### Failed joins in `connRec`
+
+Why it is parked:
+
+- The agent reports only joins that finished. An EAP also reports failed ones (wrong password, timeouts), with a failure code in the low bits of `errCode`. The controller turns those into its failed-connection and authentication success rate warnings. The code names are known from the controller (for example `INCORRECT_PASSWORD`, `CLIENT_REPLY_TIMEOUT`), but not their numbers.
+
+What would unblock it (est. 30 min in the lab, then about 2 hours to build):
+
+1. Turn on the lab controller's ECSP message log (see the local notes on reading EAP messages).
+2. On a WPA2 SSID served by the EAP225, join with a wrong password, and once let a join time out.
+3. Read the EAP's `connRec` for those joins: which steps, which `errCode` values, and `step`.
+4. Map hostapd's events for the same failures (no `sta-authorized`, `deauth` reasons) to those codes.
 
 ### Non-Stick removal after an accepted roam
 

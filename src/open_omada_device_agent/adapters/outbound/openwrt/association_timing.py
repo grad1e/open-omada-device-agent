@@ -16,6 +16,21 @@ is the association time.
 There is one ``ubus subscribe`` process per hostapd interface, renewed every
 minute like the roam watcher. A join that spans a renewal is not measured;
 the client then has no ``aTime``, as before.
+
+Each finished join is also reported once in the INFORM key ``connRec``, as an
+EAP does (Observed: EAP225-Outdoor INFORM read on the lab controller,
+2026-12-08). One record per join lists its steps in ``errItems``. The top 4
+bits of ``errCode`` name the step and the low bits the result, 1 for success:
+``0x10000001`` authentication, ``0x20000001`` association and
+``0x50000001`` the 4-way handshake. The EAP sent the handshake step for an
+open SSID too, so the agent sends it for every SSID. ``t`` is the step's
+start in epoch ms and ``dur`` its length in ms: authentication takes 0, the
+association runs from the first ``auth`` to the first ``assoc``, and the
+handshake from there to ``sta-authorized`` (Observed: EAP225, 0, 5 and 28 ms,
+totalDur 33). The controller shows these as the client's association and
+authentication time (Observed: ``assocTime`` 5 and ``authTime`` 28 in its
+client health records). Failed joins are not reported: their result codes
+are not known yet.
 """
 from __future__ import annotations
 
@@ -24,10 +39,12 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ....util.mac_format import to_omada
 from .bss_transition_watch import RESTART_SECONDS, _subscribe_lines
 
 log = logging.getLogger("open_omada.openwrt.association")
@@ -38,6 +55,97 @@ _DONE_EVENT = "sta-authorized"
 # A join attempt older than this is dropped: the client gave up, and its next
 # attempt starts a new timer.
 PENDING_SECONDS = 30.0
+# Finished joins waiting for the next INFORM. A controller that is away for a
+# long time gets only the latest ones.
+MAX_JOINS = 64
+# errCode step bits (top 4 bits); the low bits hold the result, 1 = success.
+STEP_AUTH = 0x10000000
+STEP_ASSOCIATION = 0x20000000
+STEP_HANDSHAKE = 0x50000000
+RESULT_SUCCESS = 1
+
+
+@dataclass(frozen=True)
+class InterfaceLabel:
+    """What a join record says about the interface it happened on."""
+
+    ssid: str
+    radio_id: int
+
+
+@dataclass(frozen=True)
+class JoinRecord:
+    """One finished join, with the time of each step."""
+
+    mac: str
+    ssid: str
+    radio_id: int
+    started_ms: int
+    # False when hostapd sent no ``auth`` event before ``assoc``; the record
+    # then has no authentication step.
+    authenticated: bool
+    association_ms: int
+    handshake_ms: int
+
+    @property
+    def total_ms(self) -> int:
+        return self.association_ms + self.handshake_ms
+
+    def err_items(self) -> list[dict[str, int]]:
+        items = []
+        if self.authenticated:
+            items.append(_err_item(STEP_AUTH, self.started_ms, 0))
+        items.append(_err_item(STEP_ASSOCIATION, self.started_ms, self.association_ms))
+        items.append(
+            _err_item(STEP_HANDSHAKE, self.started_ms + self.association_ms, self.handshake_ms)
+        )
+        return items
+
+
+def _err_item(step: int, start_ms: int, duration_ms: int) -> dict[str, int]:
+    # The EAP sends 0 for the server and RSSI fields of these steps.
+    return {
+        "errCode": step | RESULT_SUCCESS,
+        "t": start_ms,
+        "dur": duration_ms,
+        "srvDelay": 0,
+        "rssi": 0,
+        "srvIp": 0,
+    }
+
+
+def connection_record_payload(joins: Iterable[JoinRecord]) -> dict[str, Any] | None:
+    """The INFORM ``connRec`` for these joins, or None when there are none."""
+    ssid_index: dict[str, int] = {}
+    by_mac: dict[str, list[dict[str, Any]]] = {}
+    for join in joins:
+        index = ssid_index.setdefault(join.ssid, len(ssid_index))
+        by_mac.setdefault(join.mac, []).append(
+            {
+                "ssidIndex": index,
+                # The EAP sends an empty bssidTbl and index 0.
+                "bssidIndex": 0,
+                "rid": join.radio_id,
+                "step": 1,
+                "totalDur": join.total_ms,
+                "errItems": join.err_items(),
+            }
+        )
+    if not by_mac:
+        return None
+    return {
+        "ssidTbl": [{"index": index, "ssid": ssid} for ssid, index in ssid_index.items()],
+        "bssidTbl": [],
+        "record": [{"mac": to_omada(mac), "items": items} for mac, items in by_mac.items()],
+    }
+
+
+@dataclass
+class _Pending:
+    started: float
+    started_wall: float
+    authenticated: bool
+    associated: float | None = None
 
 
 @dataclass(frozen=True)
@@ -80,18 +188,31 @@ class AssociationTimes:
         *,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        wall_clock: Callable[[], float] = time.time,
     ) -> None:
         self._lines = lines
         self._sleep = sleep
         self._clock = clock
+        self._wall_clock = wall_clock
         self._lock = threading.Lock()
-        self._pending: dict[tuple[str, str], float] = {}
+        self._pending: dict[tuple[str, str], _Pending] = {}
         self._times: dict[str, int] = {}
+        self._joins: deque[JoinRecord] = deque(maxlen=MAX_JOINS)
+        self._labels: dict[str, InterfaceLabel] = {}
         self._watchers: dict[str, threading.Event] = {}
 
-    def watch(self, ifaces: Iterable[str]) -> None:
-        """Watch exactly these interfaces: start new ones, stop the rest."""
+    def watch(
+        self, ifaces: Iterable[str], labels: Mapping[str, InterfaceLabel] | None = None
+    ) -> None:
+        """Watch exactly these interfaces: start new ones, stop the rest.
+
+        ``labels`` gives the SSID and radio of each interface for the join
+        records; a join on an interface without one gets no record.
+        """
         wanted = set(ifaces)
+        if labels is not None:
+            with self._lock:
+                self._labels = dict(labels)
         for iface in set(self._watchers) - wanted:
             self._watchers.pop(iface).set()
         for iface in wanted - set(self._watchers):
@@ -104,6 +225,17 @@ class AssociationTimes:
     def times(self) -> dict[str, int]:
         with self._lock:
             return dict(self._times)
+
+    def take_joins(self) -> list[JoinRecord]:
+        """Finished joins since the last call; each is returned once."""
+        with self._lock:
+            joins = list(self._joins)
+            self._joins.clear()
+        return joins
+
+    def connection_records(self) -> dict[str, Any] | None:
+        """The INFORM ``connRec`` for joins since the last call, or None."""
+        return connection_record_payload(self.take_joins())
 
     def retain(self, macs: Iterable[str]) -> None:
         """Forget clients that are no longer connected."""
@@ -118,18 +250,41 @@ class AssociationTimes:
         with self._lock:
             # Drop every attempt that never finished (wrong password, a phone
             # that gave up), so random MACs that never come back do not pile up.
-            for stale in [k for k, t in self._pending.items() if now - t > PENDING_SECONDS]:
+            for stale in [
+                k for k, p in self._pending.items() if now - p.started > PENDING_SECONDS
+            ]:
                 del self._pending[stale]
-            started = self._pending.get(key)
+            pending = self._pending.get(key)
             if event.name in _START_EVENTS:
-                if started is None:
-                    self._pending[key] = now
+                if pending is None:
+                    pending = _Pending(
+                        started=now,
+                        started_wall=self._wall_clock(),
+                        authenticated=event.name == "auth",
+                    )
+                    self._pending[key] = pending
+                if event.name == "assoc" and pending.associated is None:
+                    pending.associated = now
                 return
-            if started is None:
+            if pending is None:
                 return
             del self._pending[key]
-            ms = max(0, round((now - started) * 1000))
+            ms = _ms(now - pending.started)
             self._times[event.mac] = ms
+            label = self._labels.get(iface)
+            if label is not None:
+                associated = pending.associated if pending.associated is not None else now
+                self._joins.append(
+                    JoinRecord(
+                        mac=event.mac,
+                        ssid=label.ssid,
+                        radio_id=label.radio_id,
+                        started_ms=round(pending.started_wall * 1000),
+                        authenticated=pending.authenticated,
+                        association_ms=_ms(associated - pending.started),
+                        handshake_ms=_ms(now - associated),
+                    )
+                )
         log.debug("Client %s joined %s in %d ms", event.mac, iface, ms)
 
     def _run(self, iface: str, stop: threading.Event) -> None:
@@ -144,3 +299,7 @@ class AssociationTimes:
                 log.exception("Watching hostapd.%s for join events failed", iface)
             if not stop.is_set() and self._clock() - started < RESTART_SECONDS:
                 self._sleep(RESTART_SECONDS)
+
+
+def _ms(seconds: float) -> int:
+    return max(0, round(seconds * 1000))
