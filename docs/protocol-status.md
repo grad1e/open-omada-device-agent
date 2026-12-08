@@ -679,7 +679,7 @@ Status: 🟡
 - OpenWrt sets rates per radio, not per SSID: the agent writes `supported_rates` (allowed rates plus the management rate), `basic_rate` (the management rate, else the lowest allowed rate; with require, every allowed rate too) and `beacon_rate` (`10` on 2.4 GHz, `60` on 5 GHz) on the `wifi-device`, marked `openomada_rates`, and removes only its own options when the control is off.
 - When SSIDs on one radio ask for different settings, the radio keeps its defaults and the agent logs a warning.
 - Each agent SSID stores its own setting as `openomada_rate_ctl` (`rateCtl,manageRateCtl`), so an incremental SET that carries only one SSID still counts the others on the radio.
-- An SSID built by an older agent version has no stored setting: then the radio keeps its rates until the next full sync (Inferred: tests only).
+- An SSID built by an older agent version has no stored setting: then the radio keeps its rates until the next full sync. Validated (lab Jio, 6.3.0.112, 2026-12-09): with a disabled agent SSID on radio0 that had no `openomada_rate_ctl`, an SSID edit that changed the 2.4 GHz minimum rate left radio0's rates as they were and logged the warning. Force Provision then removed that SSID, applied the new rates and stored the setting on every SSID.
   - Validated (lab, 6.3.0.112): Force Provision stores the setting on every SSID.
   - Two SSIDs at a 36 Mbps minimum with a third off leave the radio on defaults with the warning.
   - Switching the third off for the AP (an incremental SET with only that SSID) gives hostapd `supported_rates=360 480 540`.
@@ -858,13 +858,13 @@ Status: 🟡
   - The record of a rolled-back change stays in `/tmp`, so a reboot forgets it.
   - Validated (lab AP, OpenWrt 25.12.6): a static address on an unreachable subnet was applied, then the AP was rebooted 60 s later. After the boot the agent guarded the change again and the old address came back 180 s later. A leftover note whose controller was reachable was confirmed and cleaned up.
   - Not tested: a power cut in the moment between the copy and the uci commit (unit tests only).
-  - A Management VLAN change also puts the wireless copy back after a reboot. Inferred: unit tests run the real watchdog script, but this was not tested on the lab AP.
+  - A Management VLAN change also puts the wireless copy back after a reboot. Validated (lab Jio, OpenWrt 25.12.6, 6.3.0.112, 2026-12-09): Management VLAN 30 was turned on where the uplink does not carry it, and the AP was rebooted 75 s later. After the boot the agent guarded the change again, and 180 s later `/etc/config/network` and `/etc/config/wireless` were back, byte for byte the same as before (same md5). The SSIDs were on `lan` again. The controller's later "off" changed nothing.
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
 - The 30 s delay is our choice (Inferred: real EAP timing unknown).
-- If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only).
-- Changing only the fallback address swaps it at once (Inferred: unit tests only).
+- If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only; it cannot be made to fail safely on an AP).
+- Changing only the fallback address swaps it at once. Validated (lab Jio, 2026-12-09): with DHCP replies blocked, the fallback address came up 30 s after the lease was lost, with a default route through the fallback gateway, and the agent reconnected to the controller. Changing only the fallback address in the controller swapped it 3 s after the SET, and the old address was removed. When DHCP answered again, the fallback address was removed 2 s after the lease arrived.
 - Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting).
 - (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
 - LAN DHCP server check: at startup the agent logs a warning if the AP still serves DHCP, DHCPv6 or IPv6 RA on its LAN (`dhcp.<lan>` without `ignore` set to true, and `dnsmasq` or `odhcpd` enabled). DHCP counts only if `dhcpv4` is not `disabled` for dnsmasq, or is `server` for odhcpd. The check also runs when the startup bootstrap is off. The warning gives the commands to turn it off, for the services that are enabled. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
