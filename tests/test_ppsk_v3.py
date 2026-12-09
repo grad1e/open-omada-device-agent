@@ -15,7 +15,11 @@ import pytest
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt.ppsk_profiles import (
-    NO_KEY_ACTIVE, RATE_TABLE, PpskProfileStore, PpskRateLimits, build_rate_table,
+    NO_KEY_ACTIVE, RATE_TABLE, PpskProfileStore, PpskRateLimits, build_rate_table, disconnect_clients,
+    profile_interfaces,
+)
+from open_omada_device_agent.adapters.outbound.openwrt.capabilities import (
+    detect_platform_capabilities, kernel_at_least,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.uci import (
     OpenWrtUciAdapter, build_uci_batch, validate_update,
@@ -202,7 +206,7 @@ def test_profile_edit_delete_and_full_sync(tmp_path):
 def test_profile_limit_is_the_lowest_set_one(tmp_path):
     store = PpskProfileStore(tmp_path / "ppsk.json")
     store.resolve(parse_config_body(_body([_psk(KEY_A, down=2000, up=3072), _psk(KEY_B, down=1000, up=0)])))
-    assert store.limits() == {SSID: (1000, 3072)}
+    assert store.limits() == {PROFILE: (1000, 3072)}
 
 
 # --- UCI ----------------------------------------------------------------------
@@ -295,20 +299,34 @@ def _sys_net(tmp_path, *names):
 
 
 def test_rate_table_limits_each_client_of_the_ssid():
-    table = build_rate_table({SSID: (2000, 3072)}, {(SSID, 0): ("phy0-ap1",), (SSID, 1): ("phy1-ap1",)})
+    table = build_rate_table({PROFILE: (2000, 3072)}, {PROFILE: ("phy0-ap1", "phy1-ap1")})
     assert f"table netdev {RATE_TABLE} {{" in table
     assert 'type filter hook ingress devices = { "phy0-ap1", "phy1-ap1" }' in table
-    assert "update @up_5123 { ether saddr limit rate over 384000 bytes/second } drop" in table
-    assert "update @down_5123 { ether daddr limit rate over 250000 bytes/second } drop" in table
+    assert "update @up_8665 { ether saddr limit rate over 384000 bytes/second } drop" in table
+    assert "update @down_8665 { ether daddr limit rate over 250000 bytes/second } drop" in table
     assert "ether daddr & 01:00:00:00:00:00 == 00:00:00:00:00:00" in table
-    assert build_rate_table({SSID: (2000, 0)}, {}) is None
-    assert "up_" not in build_rate_table({SSID: (2000, 0)}, {(SSID, 0): ("phy0-ap1",)})
+    assert build_rate_table({PROFILE: (2000, 0)}, {}) is None
+    assert "up_" not in build_rate_table({PROFILE: (2000, 0)}, {PROFILE: ("phy0-ap1",)})
+
+
+STATUS = json.dumps({"radio0": {"interfaces": [{"section": SECTION, "ifname": "phy0-ap1"}]}})
+PROFILE_SHOW = f"wireless.{SECTION}.openomada_ppsk_profile='{PROFILE}'\n"
+
+
+def test_vlan_interfaces_of_the_ssid_are_limited_too():
+    found = profile_interfaces(STATUS, PROFILE_SHOW, ["phy0-ap0", "phy0-ap1", "phy0-ap1.20", "phy0-ap10", "br-lan"])
+    assert found == {PROFILE: ("phy0-ap1", "phy0-ap1.20")}
+
+
+def test_only_sections_written_with_the_profile_are_limited():
+    show = f"wireless.{SECTION}.openomada_ssid_id='{SSID}'\n"  # no PPSK profile any more
+    assert profile_interfaces(STATUS, show, ["phy0-ap1"]) == {}
 
 
 def test_rate_table_follows_the_profile(tmp_path):
-    status = json.dumps({"radio0": {"interfaces": [{"section": SECTION, "ifname": "phy0-ap1"}]}})
-    runner = _Runner(show=f"wireless.{SECTION}.openomada_ssid_id='{SSID}'\n", status=status)
-    rates = PpskRateLimits(runner=runner, sys_net=_sys_net(tmp_path, "phy0-ap1"))
+    runner = _Runner(show=PROFILE_SHOW, status=STATUS)
+    sys_net = _sys_net(tmp_path, "phy0-ap1")
+    rates = PpskRateLimits(runner=runner, sys_net=sys_net)
     rates._enabled = True
     store = PpskProfileStore(None, rates=rates)
     store.apply(parse_config_body(_body([_psk(KEY_A, down=2000, up=3072)])).ppsk_profiles)
@@ -317,10 +335,43 @@ def test_rate_table_follows_the_profile(tmp_path):
     assert "limit rate over 250000 bytes/second" in loaded[-1]
     assert not rates.sync()  # nothing changed
 
+    # A client joins with a VLAN key: hostapd adds phy0-ap1.20.
+    (sys_net / "phy0-ap1.20").mkdir()
+    (sys_net / "phy0-ap1.20" / "ifindex").write_text("30\n")
+    assert rates.sync()
+    loaded = [text for args, text in runner.calls if args == ("nft", "-f", "-")]
+    assert '"phy0-ap1", "phy0-ap1.20"' in loaded[-1]
+
     store.apply(parse_config_body({"configVersion": 51}).ppsk_profiles)
     assert rates.sync()
     loaded = [text for args, text in runner.calls if args == ("nft", "-f", "-")]
     assert f"delete table netdev {RATE_TABLE}" in loaded[-1]
+
+
+def test_a_full_sync_of_the_saved_profiles_changes_nothing(tmp_path):
+    state = tmp_path / "ppsk.json"
+    PpskProfileStore(state).apply(parse_config_body(_body()).ppsk_profiles)
+    assert not PpskProfileStore(state).apply(parse_config_body(_body()).ppsk_profiles)
+
+
+def test_keys_that_become_active_later_are_checked_now(tmp_path):
+    later = {"type": 1, "start": int(EVENING.timestamp()) + 3600, "end": int(EVENING.timestamp()) + 7200}
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: EVENING)
+    runner = _Runner()
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: EVENING, ppsk_profiles=store)
+    update = parse_config_body(_body([_psk(KEY_A, later, vlan=20)]))
+    result = adapter.reconcile(update, _caps(supports_dynamic_vlan=False))
+    assert not result.applied and "dynamic VLAN" in result.error
+    assert KEY_A not in result.error
+
+
+def test_disconnect_skips_an_interface_ubus_cannot_list():
+    class Failing(_Runner):
+        def run(self, args, *, input_text=None):
+            self.calls.append((tuple(args), input_text))
+            return CommandResult(1, "", "not found")
+
+    assert disconnect_clients(Failing(), ["phy0-ap1"]) == 0
 
 
 # --- capability -------------------------------------------------------------------
@@ -334,3 +385,26 @@ def test_component_only_when_ppsk_v3_works(ppsk, v3, listed):
 def test_state_file_does_not_exist_until_needed(tmp_path):
     PpskProfileStore(tmp_path / "ppsk.json")
     assert not Path(tmp_path / "ppsk.json").exists()
+
+
+@pytest.mark.parametrize(("release", "ok"), [("6.12.112", True), ("5.16.0", True), ("5.15.167", False), ("", False)])
+def test_kernel_check(release, ok):
+    assert kernel_at_least(release, (5, 16)) is ok
+
+
+@pytest.mark.parametrize(("env", "kernel", "on"), [
+    ({}, "6.12.112", True),
+    ({}, "5.15.167", False),
+    ({"OMADA_CAP_PPSK_V3": "false"}, "6.12.112", False),
+    ({"OMADA_CAP_PPSK": "false"}, "6.12.112", False),
+])
+def test_capability_detection(env, kernel, on):
+    caps = detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt", **env},
+        command_exists=lambda name: f"/usr/bin/{name}",
+        command_output=lambda *args, **kwargs: "",
+        command_succeeds=lambda *args, **kwargs: False,
+        status_led=lambda: None,
+        kernel_release=lambda: kernel,
+    )
+    assert caps.supports_ppsk_v3 is on

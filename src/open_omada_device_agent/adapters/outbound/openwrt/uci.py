@@ -123,7 +123,9 @@ class OpenWrtUciAdapter:
         capacity_warning = _capacity_warning(update, capabilities) if update.wlan_lists_complete else ""
         if capacity_warning:
             log.warning(capacity_warning)
-        errors = validate_update(update, capabilities)
+        errors = validate_update(
+            self._ppsk.with_all_keys(update) if self._ppsk is not None else update, capabilities
+        )
         for wlan in update.wlans:
             log.info(
                 "SSID %s %s security: pskVer=%s pskCipher=%s pmfMode=%s 802.11r=%s mobilityDomain=%s"
