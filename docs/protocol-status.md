@@ -131,7 +131,11 @@ Status: ✅
   - Not tested: on OpenWrt, and with two controllers that both send PRE_ADOPT (the agent takes the first; the other is not answered while the first session runs, Inferred from the code).
   - The AP's own address in DISCOVERY and INFORM is the source address the kernel picks for the controller (or the broadcast address). It is cached for 60 s. If no address can be found, the agent sends 0.0.0.0 and tries again after 5 s. Tested: unit tests only.
     - Before, it kept 0.0.0.0 for the full 60 s. So a new AP whose first discovery ran before its network was up showed 0.0.0.0 in the Pending list for up to a minute (Observed: JioRouter AX6000 after a wpad swap, lab 6.3.0.112).
-  - Limit: a broadcast does not cross a router. A controller in another subnet or the cloud cannot find the AP until the agent reads DHCP option 138 (see [Controller in another subnet](#controller-in-another-subnet)).
+  - DHCP option 138: the agent also sends each DISCOVERY by unicast to every IPv4 address in the AP's DHCP option 138 (CAPWAP access controller, RFC 5417), so a controller in another subnet can find the AP. TP-Link documents option 138 for Omada controller discovery. On OpenWrt the deploy script adds `138` to `network.lan.reqopts` and installs `/etc/udhcpc.user.d/open-omada-option-138`, which writes udhcpc's `opt138` hex value to `/tmp/open-omada-agent/dhcp-option-138`. The agent reads it before each DISCOVERY, so a lease that arrives later is used.
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): after the deploy, udhcpc ran with `-O 138`. With a simulated option 138 naming the controller's address, a one-shot discovery with a test MAC went out by unicast and by broadcast (tcpdump on the Jio), and the controller logged the test AP as discovered. 0 controller errors.
+    - Observed: the first deploy restarted the LAN for about 7 s. The agent's start reloads the network config, which applied the new DHCP request.
+    - Not tested: a real DHCP server sending option 138 (the lab router can't be changed; the home Omada gateway can), and a controller that is really in another subnet.
+  - Limit: a cloud controller still cannot find the AP. An EAP learns that from its own settings or the Discovery Utility.
 
 ### Pre-adopt
 
@@ -1169,15 +1173,10 @@ Known gaps that are not being worked on now, and why.
 
 ### Controller in another subnet
 
-Why it is parked:
+Built: DHCP option 138 (see Discovery). Left:
 
-- The agent finds the controller only by broadcast, and a broadcast does not cross a router. A real EAP can also learn the controller's address from DHCP option 138, or from the Discovery Utility or a Controller Inform URL set on the EAP. The agent has none of these yet, so a controller behind a router or in the cloud cannot adopt it.
-
-What would unblock it (est. half a day, plus 30 min in the lab with a DHCP server that sends option 138):
-
-1. Read option 138 from the AP's DHCP lease (on OpenWrt, `udhcpc` passes it to its script when asked for with `-O 138`).
-2. When it holds an address, send DISCOVERY there by unicast as well as the broadcast.
-3. Test with the lab controller in another subnet.
+- Test with a real DHCP server that sends option 138 and a controller in another subnet (30 min, at home: the Omada gateway can send it).
+- A cloud controller: an EAP learns it from its own settings or the Discovery Utility. The agent has neither (Unknown how much is needed).
 
 ### Other `connRec` records
 

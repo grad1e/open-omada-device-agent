@@ -22,6 +22,7 @@ from .adapters.inbound.ecsp.protocol import (
 )
 from .controller_info import fetch_controller_id, tls_context
 from .identity import controller_setting
+from .dhcp_controller import option_138_controllers
 from .network_tools import BROADCAST_ADDRESS
 from .application.settings import AgentSettings
 from .contexts.device.domain import DeviceProfile
@@ -271,16 +272,20 @@ def _follow_new_controller_id(state: Any, *, services: ManagedSessionServices) -
     return True
 
 
-def _discovery_hosts(saved_state: Any) -> tuple[str, ...]:
+def _discovery_hosts(saved_state: Any, dhcp_controllers: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Where to send DISCOVERY: always the broadcast address, as a real EAP does.
 
-    During managed rediscovery the controller that adopted the AP also gets
-    each DISCOVERY by unicast. The broadcast still goes out, so a controller
-    whose address changed can find the AP again.
+    Controllers named by DHCP option 138 also get each DISCOVERY by unicast,
+    so a controller behind a router can find the AP. During managed
+    rediscovery so does the controller that adopted the AP. The broadcast
+    still goes out, so a controller whose address changed can find the AP
+    again.
     """
+    hosts = list(dhcp_controllers)
     if saved_state is not None and saved_state.controller_host:
-        return (saved_state.controller_host, BROADCAST_ADDRESS)
-    return (BROADCAST_ADDRESS,)
+        hosts.append(saved_state.controller_host)
+    hosts.append(BROADCAST_ADDRESS)
+    return tuple(dict.fromkeys(hosts))
 
 
 class DiscoveryUnreachable(RuntimeError):
@@ -350,8 +355,10 @@ def _run_cycle(
         managed_recovery = True
 
     port = services.settings.discovery_port
+    dhcp_controllers = option_138_controllers()
     targets = [
-        (host, port) for host in _discovery_hosts(saved_state if managed_recovery else None)
+        (host, port)
+        for host in _discovery_hosts(saved_state if managed_recovery else None, dhcp_controllers)
     ]
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -396,6 +403,19 @@ def _run_cycle(
         while True:
             now = time.monotonic()
             if now >= next_send:
+                # A DHCP lease can arrive or change while the agent waits.
+                current = option_138_controllers()
+                if current != dhcp_controllers:
+                    dhcp_controllers = current
+                    targets = [
+                        (host, port)
+                        for host in _discovery_hosts(saved_state if managed_recovery else None, dhcp_controllers)
+                    ]
+                    log.info(
+                        "DHCP option 138 names controller(s) %s; discovery to %s",
+                        ", ".join(dhcp_controllers) or "<none>",
+                        ", ".join(f"{host}:{p}" for host, p in targets),
+                    )
                 message = build_discovery(
                     seq,
                     controller_id,
