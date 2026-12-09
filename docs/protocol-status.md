@@ -307,7 +307,7 @@ Status: 🟡
   - It retries at most once every 10 minutes, so a full sync that keeps failing does not turn every change into a reconnect. Each retry shows a short disconnect in the controller.
   - A one-off command (`rogueApScan`) does not start a retry.
   - This also works when the full sync at adoption fails. The agent has no version yet, so it answers the next incremental SET from version 0 instead of failing it.
-- Common controller defaults such as `ssh`, `lldp`, `ipGroup`, `ipv6Group`, `lanSetting`, `logSetting`, and the scheduler globals are accepted as passive when they do not require OpenWrt changes.
+- A few keys are accepted and acknowledged but change nothing on OpenWrt: `controllerSetting`, `ipGroup`, `ipv6Group`, `logSetting`, `ssh`, `rogueApGlobal`, `rogueApSetting` and `userAccount` (saved as the Device Account, nothing to apply). `lldp`, `lanSetting` and the scheduler keys are applied (see their sections).
 - Per-section results and config sync (`uiConfigSync` 1.1):
   - The SET reply lists each section it was sent with `{"errCode": n}`, and an SSID section also lists each SSID id: `{"ssid_2G": {"ssid": [{"id": 5, "errCode": 0}], "errCode": 0}}`. This is what an EAP225 replies (Observed: lab controller log, 2026-12-09). The agent applies a SET as a whole, so every section gets the SET's own result.
   - The agent reports the `uiConfigSync` component at 1.1, as the EAP225 does. With it the controller marks each section listed in a SET reply as applied or failed (Observed: controller 6.3.0.112 code). Sections the controller never sends to the AP show as "not supported" (status INFO) instead of success.
@@ -617,6 +617,7 @@ Status: 🟡
 Status: 🟡
 
 - `ssidStats_*.id` is the controller SSID id (uci `openomada_ssid_id`), `-1` for SSIDs it does not manage (Validated: lab).
+- `ssidStats_*.bssid` is the SSID's MAC. netifd reports it only when `macaddr` is set, so the agent falls back to the interface's sysfs address, as an EAP225 always sends one (Observed). `clntNum` leaves out stations hostapd still lists with `assoc: false`. Unit tests only.
 - Also sent: OpenWrt SSID and client counts, the BSSID in Omada MAC format, optional interface counters and hostapd traffic counters.
 
 ### Client telemetry
@@ -874,7 +875,7 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Not tested: devices that sleep for long stretches, such as IoT sensors and some smart plugs. Only an idle phone was tested. If such a device misses hostapd's null-frame check, it is dropped after 30 s and has to reconnect (Unknown). To test, leave one on an agent SSID for an hour and look for "disassociated due to inactivity" in `logread`.
   - Observed: the controller still kept the phone on the Jio until about 14:14 (between 14:13:44 and 14:14:58), about 6 minutes after the Jio dropped it, although the EAP listed it from about 14:08. When the phone left the EAP225 for the Jio, the controller moved it within about 9 s. So a real EAP tells the controller something when a client leaves that the agent does not.
     - The Jio's INFORM then carried no `clients` list, so one guess was that the controller ignored it. That guess is wrong. Observed (lab, 2026-12-06): a second phone stayed on the Jio so its `clients` list was never empty. The first phone was walked to the EAP225, joined it at about 14:36:54, and the Jio dropped it at 14:37:17. The controller still showed it on the Jio at 14:40:10 and showed it on the EAP225 at 14:42:53, so it moved 3 to 5.5 minutes after the drop, the same as before.
-    - Inferred: an EAP sends something else when a client leaves, perhaps a record in `connRec`, `clientConnection` or `roamRec` (6.3 INFORM keys the agent never sends). Checked: those keys hold connection-failure and roam-count statistics, not a "client left" record (Observed: controller 6.3.0.112 DTOs).
+    - Inferred: an EAP sends something else when a client leaves, perhaps a record in `connRec`, `clientConnection` or `roamRec` (6.3 INFORM keys the agent did not send at the time). Checked: those keys hold connection-failure and roam-count statistics, not a "client left" record (Observed: controller 6.3.0.112 DTOs).
   - Cause (Validated by the fix, see the lab test below): the agent sent no `time` for a client.
     - For an INFORM client, the controller sets the connection start to the INFORM time minus `time` in seconds, and a missing `time` counts as 0 (Observed: controller 6.3.0.112 client code read with `javap`; `time` is a string of days, hours, minutes and seconds). So each agent INFORM may tell the controller the client connected "now".
     - The controller has a rule that ignores another AP's report when the current connection started more than 10 s later (Observed: bytecode, log text "current short connection is newer"). But that rule is only on the newer monitor (DMP) channel. The INFORM-side rule that decides between two APs was not found (Unknown). If the INFORM side compares start times the same way, it would explain all four lab runs: the Jio always looks newer, so the EAP's report loses until the Jio entry ages out, and in the other direction the Jio wins at once.
@@ -994,15 +995,16 @@ Status: ✅
 - On a real EAP it keeps guests off the LAN. A laptop on the EAP225's SSID kept internet access but could not reach the AP, the gateway or the controller host (Observed: lab, 2026-12-09). TP-Link documents it as blocking 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 ([FAQ 1060](https://www.tp-link.com/us/support/faq/1060/)).
 - OpenWrt's `isolate` only stops clients of one AP from reaching each other. So for a guest SSID without a portal the agent also:
   - names the interface `omguest<band><n>` (for example `omguest5g1`) in UCI;
-  - loads the nftables netdev table `openomada_guest`. On ingress of those interfaces it drops IPv4 to the three private ranges and IPv6 to fc00::/7.
-  - DNS (UDP and TCP 53) and DHCP (UDP 67) are allowed first, so guests still get an address and resolve names through LAN servers. Whether an EAP allows DNS to a LAN server is Unknown.
+  - loads the nftables netdev table `openomada_guest`. On ingress of those interfaces it drops IPv4 to the three private ranges and to link-local 169.254.0.0/16, IPv6 to fc00::/7, and TCP and UDP to IPv6 link-local fe80::/10. ICMPv6 to fe80::/10 passes, so neighbour discovery and router advertisements still work.
+  - DNS (UDP and TCP 53), DHCP (UDP 67) and DHCPv6 (UDP 547) are allowed first, so guests still get an address and resolve names through LAN servers. Whether an EAP allows DNS to a LAN server is Unknown.
   - A netdev chain can only name interfaces that exist, and a Wi-Fi reload recreates them. A background check reads `/sys/class/net` every second and rebuilds the table when the guest interfaces (name and ifindex) change.
 - Clients of an `omguest` interface are sent with `guest: 1`, others with `guest: 0`. The controller marks a client as a guest when it is 1 (Observed: controller 6.3.0.112 code).
 - A portal SSID gets no `omguest` name: it is on its own routed network, and its clients must reach the AP for the portal.
 - `OMADA_CAP_GUEST_NETWORK=false` turns it off; then only `isolate` is set. It is on by default when `uci` and `nft` are there.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-09): an open test SSID with Guest Network on came up as `omguest2g3`/`omguest5g3` with `isolate 1`. The table named both within 2 s, and again after `wifi` recreated them with new ifindexes. hostapd, `ssidStats` and the controller worked with the new names. No new controller errors.
 - Validated with a phone (lab Jio, 2026-12-09): on the open guest SSID it loaded websites, but could not open the lab router or the Jio's own web page, both on private addresses. The controller listed it as a guest.
-- Not tested: guest DNS through a LAN DNS server (the phone may have used the router for DNS, which is allowed), and IPv6 to a unique local address.
+- Not tested: guest DNS through a LAN DNS server (the phone may have used the router for DNS, which is allowed), IPv6 to a unique local address, and the link-local rules (added after the lab test, unit tests only; check them with `nft -c` and a phone that tries the AP's `fe80::` address).
+- Not blocked: a LAN host's global IPv6 address. An EAP's guest rules cover only private ranges (TP-Link FAQ 1060), so this may match an EAP (Unknown).
 - Known limits:
   - The OWE open twin of a guest SSID keeps OpenWrt's own name, so it is not filtered.
   - Guests can still send DNS and DHCP to any private address.
@@ -1039,6 +1041,7 @@ Status: ✅
   - The warning gives the commands to turn it off, for the services that are enabled. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
   - Validated (lab AP, OpenWrt 25.12.6): no warning with `ignore='1'`. The warning appeared with `ignore='0'` and `ra='server'` staged in uci (not committed, so nothing was served).
   - Not tested: other DHCP servers (for example `odhcpd` serving DHCPv4 with `dnsmasq` removed) beyond unit tests.
+- An address with a `%zone` suffix (`fe80::1%br-lan`) is refused. `ipaddress` accepts any text after `%`, so a zone could have added lines to the `uci batch`. The batch also quotes every value. The same check covers RADIUS server hosts and the portal URL host.
 
 ### SSH
 
@@ -1210,7 +1213,7 @@ What would unblock it:
 
 Why it is parked:
 
-- The code that removes a client which accepted a Non-Stick roam request and then went quiet has unit tests only. In the lab the test phone never accepted a request, so the path has not run on a device (Unknown).
+- The code that removes a client which accepted a Non-Stick roam request and then went quiet has unit tests only. A phone accepted a request once in the lab (status 0, see [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)), but that test did not check whether the agent then removed it (Unknown).
 
 What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v requests):
 
@@ -1505,7 +1508,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Done once (home test, no usteer, Load Balance not checked): the phone ignored a request without a candidate list. See [Site roaming settings](#site-roaming-settings-wireless-features).
 - Done: with candidates, a phone on the Jio accepted a request (status 0) and moved to the EAP. See [Site roaming settings](#site-roaming-settings-wireless-features). Only one phone was tested, at a test level of -60 dBm, not the default -72 dBm.
 - The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
-- Removal after an accepted roam (est. 20 min): repeat the walk test, but stop halfway where the phone is weak on the Jio and has not left yet. Check that the agent logs "accepted the roam request" and "removed it" within about 10 s of `BSS-TM-RESP status_code=0`, and that `get_clients` no longer lists the phone. This also confirms the `address` field name. Tried once (2026-12-06): the phone left by itself first, so the removal did not run.
+- Removal after an accepted roam: see [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam) under Parked.
 - Done: a real EAP as the old AP. Observed (lab, 6.3.0.112, 2026-12-06): with the phone on the EAP225, walking to the Jio made the phone join the Jio at 13:52:21. The controller had it on the Jio by 13:52:30 (its `server.log` names the Jio for the phone at that second). The other way round (Jio to EAP) took about 10 minutes. The controller sent the old AP no message during the roam. So an EAP stops listing a client that left by itself within seconds (how is Unknown), and the agent should too. See "Known limit" in [Site roaming settings](#site-roaming-settings-wireless-features).
 - Done: Wi-Fi-off baseline. The controller keeps a client about 5 minutes after the AP drops it, for the EAP225 and the Jio alike.
 
