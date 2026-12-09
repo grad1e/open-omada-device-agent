@@ -58,15 +58,16 @@ def main() -> None:
             log.error("cannot use --workdir %s: %s", args.workdir, exc)
             raise SystemExit(2) from exc
 
-    # Imported after --workdir: configuration reads .env when it is imported.
-    from . import discovery
-    from .bootstrap import AgentSettings, build_runtime
-
     try:
+        # Imported after --workdir: configuration reads .env when it is
+        # imported, and a bad value (a MAC, a number) raises ValueError then.
+        from . import discovery
+        from .bootstrap import AgentSettings, build_runtime
+
         settings = AgentSettings.from_environment()
         settings.validate()
         runtime = build_runtime(settings)
-    except RuntimeError as exc:
+    except (RuntimeError, ValueError) as exc:
         log.error("configuration error: %s", exc)
         raise SystemExit(2) from exc
 
