@@ -373,7 +373,7 @@ Status: 🟡
     - hostapd answered only requests that carry Message-Authenticator. Without it, it sent no reply.
     - With the SSID on one radio (5 GHz only), CoA worked (Validated: lab, same OpenWrt and wpad). Two Disconnect-Requests each got a Disconnect-ACK and dropped the phone, and hostapd kept running (same process IDs before and after). So the crash comes with the SSID on two radios.
   - Require Message-Authenticator (on by default) and the accounting Timeout are not sent to the AP at all.
-  - VLAN Assignment for Wireless sets `dyVlanMode` 1. It is refused (see [Dynamic VLAN](#dynamic-vlan)).
+  - VLAN Assignment for Wireless sets `dyVlanMode` 1. It is applied for WPA-Enterprise SSIDs (see [Dynamic VLAN config](#dynamic-vlan-config)).
   - RadSec (`radSecEnable` per server) and RADIUS Proxy (`proxyId`, `proxyPort` in `radiusAuth`, `radiusAccounting` and `radiusCoa`) are refused. Their names come from the controller's message classes (Inferred). RadSec could not be saved without certificates. Proxy needs the controller's own RADIUS proxy server, which relays RADIUS for the AP.
 - The agent writes OpenWrt's `encryption` (`wpa`, `wpa2`, `wpa-mixed` with `+tkip+ccmp` or `+ccmp`; `wpa3-mixed`, `wpa3+ccmp`, `wpa3+gcmp256`, `wpa3-192`), `auth_server` (a list), `auth_port`, `auth_secret`, the same `acct_*` options for accounting, `nasid`, `wpa_group_rekey` and `ieee80211w`.
 - WPA3 Transition on 6 GHz is written as WPA3 only, as for WPA3-Personal.
@@ -468,8 +468,24 @@ Status: 🟡
 - Validated with a client (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): a WPA2-PSK SSID on VLAN 20, with a temporary DHCP server on `br-ovlan20` on the AP. The phone joined, got an address from it and answered ping from the AP. Frames sent by the phone itself (ARP, IGMP and mDNS from its VLAN 20 address) left the uplink port tagged with VLAN 20 (`tcpdump` on `lan1`, filtered on the phone's MAC). Setting the SSID back to Default removed the bridge.
   - Not tested: a VLAN 20 network upstream (DHCP and internet from the router), because the lab uplink does not carry VLAN 20.
   - For such a test, note that the OpenWrt firewall drops input on `br-ovlan<id>` (it is in no zone). That does not affect clients, whose traffic is bridged to the uplink, but a DHCP server on the AP itself needs an accept rule.
-- Dynamic VLAN and Option 82 are always refused, whatever `OMADA_CAP_DYNAMIC_VLAN` and `OMADA_CAP_OPTION82` say. Nothing applies them yet.
+- Option 82 is always refused, whatever `OMADA_CAP_OPTION82` says. Nothing applies it yet.
+- Dynamic VLAN: see [Dynamic VLAN config](#dynamic-vlan-config).
 - RADIUS for an SSID works only with WPA-Enterprise (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
+
+### Dynamic VLAN config
+
+Status: 🟡
+
+- The RADIUS profile's "VLAN Assignment for Wireless Network" sends `dyVlanMode` 1 in each SSID item that uses the profile (Observed: lab, 6.3.0.112). With it, the RADIUS server can put each client on its own VLAN.
+- On by default on OpenWrt with `uci` and a hostapd with EAP. Set `OMADA_CAP_DYNAMIC_VLAN=false` to refuse it.
+- The agent sets `dynamic_vlan` 1, `vlan_tagged_interface` `br-lan`, `vlan_bridge` `br-ovlan` and `vlan_naming` 1 on the SSID. For a client the RADIUS server puts on VLAN `<id>` (`Tunnel-Private-Group-Id`), hostapd adds the client's interface `<ifname>.<id>` to bridge `br-ovlan<id>` with port `br-lan.<id>`. These are the names [SSID VLAN config](#ssid-vlan-config) uses. hostapd creates the bridge and port when they are missing, and removes what it created when the last client on that VLAN leaves.
+- A client the RADIUS server gives no VLAN stays on the SSID's own network (Inferred from hostapd's `dynamic_vlan` 1). Unknown whether a real EAP does the same or refuses the client.
+- Refused: `dyVlanMode` other than 0 or 1 (Unknown meaning), and VLAN Assignment on an SSID that is not WPA-Enterprise.
+- Validated (lab Jio, OpenWrt 25.12, wpad-mbedtls 2025.08.26, 6.3.0.112, 2026-12-09): with VLAN Assignment on, the SET for a WPA-Enterprise SSID applied, and hostapd on both radios ran with `dynamic_vlan=1`, `vlan_bridge=br-ovlan` and `vlan_tagged_interface=br-lan`. 0 controller errors. The wpad build has full dynamic VLAN support.
+- Validated with a client (same lab, Android phone, FreeRADIUS 3.2.7 returning VLAN 20 for the test user over PEAP): hostapd logged `RADIUS: VLAN ID 20` and `AP-STA-CONNECTED ... vlanid=20`. It created `phy1-ap1.20`, `br-ovlan20` and `br-lan.20`, with both ports in `br-ovlan20`. The phone's frames left through `br-lan.20` (its transmit counter rose), so the uplink carries them tagged with VLAN 20. Turning the SSID off removed all three interfaces. 0 controller errors.
+  - FreeRADIUS sends the VLAN in the outer Access-Accept only when the inner reply is copied out. With the default PEAP setup it is not, and hostapd puts the client on the SSID's own network. This is RADIUS server setup, not agent behaviour.
+  - Not tested: DHCP and internet on VLAN 20, because the lab uplink does not carry VLAN 20.
+- Not tested: an SSID that is on a VLAN itself and also uses VLAN Assignment, a dynamic VLAN that a static SSID VLAN then also uses (netifd and hostapd would share `br-ovlan<id>`), and Guest Network isolation for clients moved to a VLAN.
 
 ### Management VLAN config
 
@@ -1157,7 +1173,6 @@ Known gaps that are not being worked on now, and why.
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
 - [RADIUS Proxy](#radius-proxy)
-- [Dynamic VLAN](#dynamic-vlan)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Controller in another subnet](#controller-in-another-subnet)
@@ -1447,19 +1462,6 @@ Why it is parked:
 What would unblock it:
 
 - Start the controller's RADIUS proxy in the lab, turn Proxy on in the profile, capture the SET, and check where a real EAP sends its RADIUS (est. 1–2 h). Mapping it is likely small, since it is plain RADIUS to another address.
-
-### Dynamic VLAN
-
-Why it is parked:
-
-- A RADIUS server can put each client on its own VLAN. The agent refuses this today.
-- OpenWrt has `dynamic_vlan`, `vlan_tagged_interface`, `vlan_bridge` and `vlan_naming` for it (Observed: OpenWrt 25.12 wireless schema).
-- RADIUS now works for WPA-Enterprise SSIDs. Dynamic VLAN would use it and the same VLAN bridges as [SSID VLAN config](#ssid-vlan-config).
-- The RADIUS profile's "VLAN Assignment for Wireless Network" sends `dyVlanMode` 1 in the SSID item (Observed: lab, 6.3.0.112). The agent refuses it, and the SET fails.
-
-What would unblock it:
-
-- Have the lab FreeRADIUS return a VLAN for the test user, map `dyVlanMode` 1 to `dynamic_vlan`, and test with a phone on a VLAN the uplink carries (est. one day).
 
 ### DHCP Option 82
 

@@ -34,7 +34,6 @@ def _errors(switches_on, **ssid):
         # No securityMode and no key: this was written as an open network.
         ({"radiusAuth": {"servers": [{"ip": "192.0.2.5"}]}}, "RADIUS for an SSID is only supported with WPA-Enterprise"),
         ({"pskKey": "network-passphrase", "radiusAccounting": {"enable": True}}, "RADIUS for an SSID is only supported with WPA-Enterprise"),
-        ({"pskKey": "network-passphrase", "dyVlanMode": 1}, "dynamic VLAN is not implemented"),
     ],
 )
 def test_setting_is_refused_with_the_switch_on_or_off(switches_on, ssid, message):

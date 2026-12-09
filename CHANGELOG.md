@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Dynamic VLAN: with VLAN Assignment on in the RADIUS profile, a
+  WPA-Enterprise SSID now puts each client on the VLAN its RADIUS server
+  names, through the same VLAN bridges as SSID VLAN. Turn it off with
+  `OMADA_CAP_DYNAMIC_VLAN=false`.
 - A controller in another subnet can now find the AP through DHCP option
   138, as with an EAP. The agent also sends each discovery to the addresses
   in option 138. `deploy-openwrt.sh` asks the LAN's DHCP client for it and

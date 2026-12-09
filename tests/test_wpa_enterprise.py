@@ -496,10 +496,40 @@ def test_radius_proxy_is_refused(overrides):
     assert any("RADIUS Proxy" in error for error in errors)
 
 
-def test_vlan_assignment_is_refused():
-    errors = validate_update(_update(dyVlanMode=1), _caps())
+def test_vlan_assignment_lets_hostapd_place_clients_on_their_vlan():
+    update = _update(dyVlanMode=1)
+    caps = _caps(supports_dynamic_vlan=True)
 
-    assert any("dynamic VLAN" in error for error in errors)
+    assert validate_update(update, caps) == ()
+    options = _options(update, caps)
+    assert options["dynamic_vlan"] == "1"
+    assert options["vlan_tagged_interface"] == "br-lan"
+    assert options["vlan_bridge"] == "br-ovlan"
+    assert options["vlan_naming"] == "1"
+    # Clients without a RADIUS VLAN stay on the SSID's own network.
+    assert options["network"] == "lan"
+
+
+def test_no_vlan_assignment_writes_no_dynamic_vlan():
+    options = _options(_update(dyVlanMode=0), _caps(supports_dynamic_vlan=True))
+
+    assert "dynamic_vlan" not in options
+
+
+@pytest.mark.parametrize(
+    ("overrides", "caps", "message"),
+    [
+        ({"dyVlanMode": 1}, {}, "dynamic VLAN requested but platform capability is disabled"),
+        ({"dyVlanMode": 2}, {"supports_dynamic_vlan": True}, "unsupported dyVlanMode 2"),
+        (
+            {"dyVlanMode": 1, "securityMode": 3, "pskKey": "network-passphrase"},
+            {"supports_dynamic_vlan": True},
+            "dynamic VLAN is only supported with WPA-Enterprise",
+        ),
+    ],
+)
+def test_vlan_assignment_is_refused_when_it_cannot_apply(overrides, caps, message):
+    assert message in validate_update(_update(**overrides), _caps(**caps))
 
 
 def test_interim_update_on_without_interval_is_refused():
