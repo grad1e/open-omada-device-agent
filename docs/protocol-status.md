@@ -881,7 +881,7 @@ Status: 🟡
 
 ### Guest Network SSIDs
 
-Status: 🧪
+Status: ✅
 
 - The SSID's Guest Network switch arrives as `ssidIsolation: true` in the SSID item. Turning it on changed only `ssidIsolation` (and `operation`, `multiCast.arpCastEn`) in the SET (Observed: lab, 6.3.0.112, 2026-12-09).
 - On a real EAP it keeps guests off the LAN. A laptop on the EAP225's SSID kept internet access but could not reach the AP, the gateway or the controller host (Observed: lab, 2026-12-09). TP-Link documents it as blocking 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 ([FAQ 1060](https://www.tp-link.com/us/support/faq/1060/)).
@@ -893,7 +893,8 @@ Status: 🧪
 - A portal SSID gets no `omguest` name: it is on its own routed network, and its clients must reach the AP for the portal.
 - `OMADA_CAP_GUEST_NETWORK=false` turns it off; then only `isolate` is set. It is on by default when `uci` and `nft` are there.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-09): an open test SSID with Guest Network on came up as `omguest2g3`/`omguest5g3` with `isolate 1`. The table named both within 2 s, and again after `wifi` recreated them with new ifindexes. hostapd, `ssidStats` and the controller worked with the new names. No new controller errors.
-- Not tested: a real client on the guest SSID (blocked from the LAN, internet working, `guest: 1` in the controller). This needs a phone on the lab SSID `lab-guest-test`.
+- Validated with a phone (lab Jio, 2026-12-09): on the open guest SSID it loaded websites, but could not open the lab router or the Jio's own web page, both on private addresses. The controller listed it as a guest.
+- Not tested: guest DNS through a LAN DNS server (the phone may have used the router for DNS, which is allowed), and IPv6 to a unique local address.
 - Known limits:
   - The OWE open twin of a guest SSID keeps OpenWrt's own name, so it is not filtered.
   - Guests can still send DNS and DHCP to any private address.
