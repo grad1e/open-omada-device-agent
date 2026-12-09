@@ -552,3 +552,35 @@ def test_wireless_inform_reports_radio_mode_like_a_real_eap(radio, htmode, expec
 
     suffix = "2G" if radio == "radio0" else "5G"
     assert payload[f"wSettings_{suffix}"]["rdMode"] == expected
+
+
+def test_ssid_stats_skip_a_station_that_already_left():
+    from open_omada_device_agent.adapters.outbound.openwrt.telemetry import _hostapd_ssid_stats
+
+    stats = _hostapd_ssid_stats(
+        "example",
+        {
+            "clients": {
+                "02:aa:bb:cc:dd:01": {"assoc": True, "bytes": {"tx": 10, "rx": 5}},
+                "02:aa:bb:cc:dd:02": {"assoc": False, "bytes": {"tx": 900, "rx": 900}},
+            }
+        },
+    )
+
+    assert stats["clntNum"] == 1
+    assert stats["down"] == 10
+
+
+def test_ssid_stats_take_the_bssid_from_sysfs_when_netifd_has_none(tmp_path):
+    from open_omada_device_agent.adapters.outbound.openwrt.telemetry import _ssid_stats
+
+    (tmp_path / "phy1-ap0").mkdir()
+    (tmp_path / "phy1-ap0" / "address").write_text("02:aa:bb:cc:dd:05\n")
+
+    stats = _ssid_stats(
+        {"ifname": "phy1-ap0", "section": "openomada_5g_1", "config": {"ssid": "example"}},
+        {"openomada_5g_1": 3},
+        sys_net=tmp_path,
+    )
+
+    assert stats["bssid"] == "02-AA-BB-CC-DD-05"
