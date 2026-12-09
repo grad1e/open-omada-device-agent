@@ -8,7 +8,12 @@ from ....capabilities import ap_components_v2
 from ....contexts.device.domain import DeviceIdentity
 from ....contexts.wireless.domain import RadioBand, RadioChannel, RadioHardware
 from ....shared.domain import MacAddress
-from ....system_tools import get_cpu_utilization, get_memory_utilization, get_system_uptime
+from ....system_tools import (
+    get_cpu_detail,
+    get_cpu_utilization,
+    get_memory_utilization,
+    get_system_uptime,
+)
 
 
 RADIO_ID_BY_BAND: dict[RadioBand, int] = {
@@ -146,6 +151,7 @@ class GenericOpenWrtAccessPointProfile:
             "hardwareVersion": identity.hardware_version,
             "upTime": get_system_uptime(),
             "cpuUti": get_cpu_utilization(),
+            "cpuDetail": get_cpu_detail(),
             "memUti": get_memory_utilization(),
             "wirelessLinked": False,
             "p2p": False,

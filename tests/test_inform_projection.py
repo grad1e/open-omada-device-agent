@@ -207,3 +207,21 @@ def test_noise_floor_moves_from_the_wireless_payload_into_device_info():
     assert body["deviceInfo"]["nf"] == [-92, -95, 0, 0]
     assert "nf" not in body
     assert body["wSettings_2G"] == {"ch": "6"}
+
+
+def test_temperature_and_wifi_rates_move_into_device_info():
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap", "cpuDetail": {"cpuNum": 2, "cpuUtiArray": [3, 1]}},
+        lan=LanObservation(rate=1000.0, duplex=1, port="LAN"),
+        clients=lambda: (),
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {"temp": [55, 69, 58], "txRate": 700, "rxRate": 3300},
+    )
+
+    body = assembler.build(need_reply=False, uptime=5)
+
+    assert body["deviceInfo"]["temp"] == [55, 69, 58]
+    assert body["deviceInfo"]["txRate"] == 700
+    assert body["deviceInfo"]["rxRate"] == 3300
+    assert body["deviceInfo"]["cpuDetail"] == {"cpuNum": 2, "cpuUtiArray": [3, 1]}
+    assert not {"temp", "txRate", "rxRate"} & body.keys()

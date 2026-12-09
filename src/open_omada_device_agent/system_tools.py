@@ -19,3 +19,13 @@ def get_memory_utilization() -> float:
 def get_cpu_utilization() -> float:
     """Return non-blocking host CPU utilization as a percentage."""
     return round(float(psutil.cpu_percent(interval=None)), 1)
+
+
+def get_cpu_detail() -> dict[str, object]:
+    """CPU count and non-blocking use per core in whole percent.
+
+    The shape an EAP225 sends in ``deviceInfo.cpuDetail``:
+    ``{"cpuNum": 1, "cpuUtiArray": [2]}`` (Observed: lab, 2026-12-09).
+    """
+    per_core = [round(float(value)) for value in psutil.cpu_percent(interval=None, percpu=True)]
+    return {"cpuNum": len(per_core), "cpuUtiArray": per_core}
