@@ -146,18 +146,18 @@ def _send_set_response(
         response_body = _set_response_body(
             request, current_config_version=current_config_version, errcode=errcode
         )
-    except RuntimeError as exc:
+    except (RuntimeError, TypeError, ValueError) as exc:
         # For example an incremental SET before any config version is known
-        # (an adoption whose first full sync failed). Answer it as failed
-        # instead of ending the agent.
+        # (an adoption whose first full sync failed), or a version that is
+        # not a number. Answer it as failed instead of ending the agent.
         log.error("Cannot build the SET_RESPONSE: %s", exc)
         errcode = CONFIG_ERROR
         try:
             response_body = _set_response_body(
                 request, current_config_version=current_config_version, errcode=errcode
             )
-        except RuntimeError:
-            # No sequenceId to answer with, so nothing can be sent.
+        except (RuntimeError, TypeError, ValueError):
+            # No usable sequenceId to answer with, so nothing can be sent.
             return int(current_config_version or 0), 0, CONFIG_ERROR
     SET_RESULTS.record(response_body)
     response = build_message(

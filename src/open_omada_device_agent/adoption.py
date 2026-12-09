@@ -47,6 +47,10 @@ from .adoption_handlers import (
 
 log = logging.getLogger("open_omada.adoption")
 
+# A controller message with a missing or non-numeric field: answer or skip
+# that message, but keep the session (one bad message must not end the agent).
+_BAD_MESSAGE_ERRORS = (RuntimeError, TypeError, ValueError, KeyError)
+
 
 class AuthenticationRejected(RuntimeError):
     """Controller rejected the Device Account credentials for this attempt."""
@@ -666,13 +670,17 @@ def run_v2_adoption(
                     )
                     return AdoptionResult(managed_ready, controller_id, username, inform_answered)
             elif msg_type == int(MessageType.GET_REQUEST):
-                get_sequence_id, get_errcode = _handle_managed_get_request(
-                    sock,
-                    message,
-                    controller_id=controller_id,
-                    dump_json=dump_json,
-                    services=services,
-                )
+                try:
+                    get_sequence_id, get_errcode = _handle_managed_get_request(
+                        sock,
+                        message,
+                        controller_id=controller_id,
+                        dump_json=dump_json,
+                        services=services,
+                    )
+                except _BAD_MESSAGE_ERRORS as exc:
+                    log.warning("Ignoring a GET_REQUEST that cannot be answered: %s", exc)
+                    continue
                 log.error(
                     "Controller GET_REQUEST key is unsupported locally: errcode=%d sequenceId=%d",
                     get_errcode,
@@ -682,23 +690,31 @@ def run_v2_adoption(
                 int(MessageType.NOTIFY_REQUEST),
                 int(MessageType.NOTIFY_REQUEST_V2),
             }:
-                replied = _send_notify_reply(
-                    sock,
-                    message,
-                    controller_id=controller_id,
-                    dump_json=dump_json,
-                    services=services,
-                )
+                try:
+                    replied = _send_notify_reply(
+                        sock,
+                        message,
+                        controller_id=controller_id,
+                        dump_json=dump_json,
+                        services=services,
+                    )
+                except _BAD_MESSAGE_ERRORS as exc:
+                    log.warning("Ignoring a NOTIFY_REQUEST that cannot be answered: %s", exc)
+                    continue
                 if replied:
                     log.error("Controller NOTIFY_REQUEST subject is unsupported locally")
             elif msg_type == int(MessageType.EVENT_PORTAL_AUTH):
-                portal_sequence_id, portal_errcode = _handle_portal_auth_request(
-                    sock,
-                    message,
-                    controller_id=controller_id,
-                    dump_json=dump_json,
-                    services=services,
-                )
+                try:
+                    portal_sequence_id, portal_errcode = _handle_portal_auth_request(
+                        sock,
+                        message,
+                        controller_id=controller_id,
+                        dump_json=dump_json,
+                        services=services,
+                    )
+                except _BAD_MESSAGE_ERRORS as exc:
+                    log.warning("Ignoring an EVENT_PORTAL_AUTH that cannot be answered: %s", exc)
+                    continue
                 if portal_errcode != CONFIG_OK:
                     log.error(
                         "Controller EVENT_PORTAL_AUTH failed locally: errcode=%d seq=%s",
