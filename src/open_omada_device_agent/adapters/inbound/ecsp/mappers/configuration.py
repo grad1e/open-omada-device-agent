@@ -29,7 +29,7 @@ from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, Manage
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
     MAC_FILTER_ANY_LIST, MAC_FILTER_TYPE_MULTICAST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
-    CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
+    CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     PpskKey, WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
@@ -136,6 +136,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "rogueApScan",
     "system",
     "channelDeploy",
+    "rfScan",
     "dst",
     "lldp",
     "snmp",
@@ -251,6 +252,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         system=_parse_system(body.get("system")),
         network_checks=_parse_network_checks(body),
         channel_deploy=_parse_channel_deploy(body.get("channelDeploy")),
+        rf_scan=_parse_rf_scan(body.get("rfScan")),
         snmp=_parse_snmp(body.get("snmp")),
         roaming=_parse_roaming(body.get("roaming")),
         band_steering=_parse_band_steering(body.get("bandSteering")),
@@ -457,6 +459,24 @@ def _parse_band_steering(raw: Any) -> BandSteeringSettings | None:
         return BandSteeringSettings(BandSteeringMode(mode))
     except ValueError:
         raise ValueError(f"unknown bandSteering mode {mode}") from None
+
+
+def _parse_rf_scan(raw: Any) -> RfScanRequest | None:
+    """SET ``rfScan``: ``{"cmdId": 1, "startScan": 1}`` (Observed: lab,
+    Controller 6.3.0.112), with ``radioIdList`` for rfScan 1.1 (Inferred)."""
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "rfScan")
+    radio_ids = data.get("radioIdList")
+    if radio_ids is not None:
+        if not isinstance(radio_ids, list):
+            raise ValueError("rfScan.radioIdList must be a list")
+        radio_ids = tuple(int(value) for value in radio_ids)
+    return RfScanRequest(
+        cmd_id=_optional_int(data.get("cmdId")),
+        start=_optional_int(data.get("startScan")) == 1,
+        radio_ids=radio_ids,
+    )
 
 
 def _parse_channel_deploy(raw: Any) -> tuple[ChannelDeployRequest, ...]:

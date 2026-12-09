@@ -215,6 +215,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_NETWORK_CHECK` | `true` on OpenWrt | Run Tools → Network Check (ping, traceroute, DNS lookup, ARP table) with BusyBox. `false` hides it in the controller |
 | `OMADA_CAP_LLDP` | `true` on OpenWrt when `lldpd` and `lldpcli` are installed | Run LLDP with `lldpd` on the LAN bridge's wired ports when the controller turns it on, and report neighbours |
 | `OMADA_CAP_WLAN_OPTIMIZATION` | `true` on OpenWrt when `iw` lists the radios | Take part in WLAN Optimization: answer its channel scans with `iw` (off channel, clients stay connected). `false` makes the controller exclude the AP |
+| `OMADA_CAP_RF_SCAN` | `true` on OpenWrt when `iw` lists the radios | Statistics → Channel Scanning: scan every channel with `iw` and report channel use and nearby networks |
 | `OMADA_CAP_ROGUE_AP_SCAN` | `true` on OpenWrt when `iw` lists the radios | Answer the controller's Interference Detection scan with `iw dev <ap> scan ap-force` |
 
 ## OpenWrt startup bootstrap

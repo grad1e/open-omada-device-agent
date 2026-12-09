@@ -446,6 +446,18 @@ class MacFilterState:
 
 
 @dataclass(frozen=True)
+class RfScanRequest:
+    """SET ``rfScan`` from device Statistics -> Channel Scanning.
+
+    ``radio_ids`` is None when the controller names no radio (scan all).
+    """
+
+    cmd_id: int | None
+    start: bool
+    radio_ids: tuple[int, ...] | None = None
+
+
+@dataclass(frozen=True)
 class ChannelDeployRequest:
     """One WLAN Optimization step (SET key ``channelDeploy``).
 
