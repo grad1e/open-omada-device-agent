@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- A Guest Network SSID now keeps its clients off the LAN, as on an EAP:
+  traffic to private addresses is dropped, except DNS and DHCP. Its
+  clients are reported as guests. `OMADA_CAP_GUEST_NETWORK=false` turns
+  it off.
 - The controller's IPv6 setting for the AP (Dynamic, Static or off) is
   now applied on an interface of its own, `omada_lan6`, and the AP
   reports its IPv6 addresses. `OMADA_CAP_IPV6=false` turns it off.

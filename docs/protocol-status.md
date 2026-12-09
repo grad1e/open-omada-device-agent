@@ -879,6 +879,26 @@ Status: 🟡
 - Changing only the fallback address swaps it at once. Validated (lab Jio, 2026-12-09): with DHCP replies blocked, the fallback address came up 30 s after the lease was lost, with a default route through the fallback gateway, and the agent reconnected to the controller. Changing only the fallback address in the controller swapped it 3 s after the SET, and the old address was removed. When DHCP answered again, the fallback address was removed 2 s after the lease arrived.
 - Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting).
 
+### Guest Network SSIDs
+
+Status: 🧪
+
+- The SSID's Guest Network switch arrives as `ssidIsolation: true` in the SSID item. Turning it on changed only `ssidIsolation` (and `operation`, `multiCast.arpCastEn`) in the SET (Observed: lab, 6.3.0.112, 2026-12-09).
+- On a real EAP it keeps guests off the LAN. A laptop on the EAP225's SSID kept internet access but could not reach the AP, the gateway or the controller host (Observed: lab, 2026-12-09). TP-Link documents it as blocking 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 ([FAQ 1060](https://www.tp-link.com/us/support/faq/1060/)).
+- OpenWrt's `isolate` only stops clients of one AP from reaching each other. So for a guest SSID without a portal the agent also:
+  - names the interface `omguest<band><n>` (for example `omguest5g1`) in UCI;
+  - loads the nftables netdev table `openomada_guest`, which drops, on ingress of those interfaces, IPv4 to the three private ranges and IPv6 to fc00::/7. DNS (UDP and TCP 53) and DHCP (UDP 67) are allowed first, so guests still get an address and resolve names through LAN servers. Whether an EAP allows DNS to a LAN server is Unknown.
+  - A netdev chain can only name interfaces that exist, and a Wi-Fi reload recreates them. A background check reads `/sys/class/net` every second and rebuilds the table when the guest interfaces (name and ifindex) change.
+- Clients of an `omguest` interface are sent with `guest: 1`, others with `guest: 0`. The controller marks a client as a guest when it is 1 (Observed: controller 6.3.0.112 code).
+- A portal SSID gets no `omguest` name: it is on its own routed network, and its clients must reach the AP for the portal.
+- `OMADA_CAP_GUEST_NETWORK=false` turns it off; then only `isolate` is set. It is on by default when `uci` and `nft` are there.
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-09): an open test SSID with Guest Network on came up as `omguest2g3`/`omguest5g3` with `isolate 1`. The table named both within 2 s, and again after `wifi` recreated them with new ifindexes. hostapd, `ssidStats` and the controller worked with the new names. No new controller errors.
+- Not tested: a real client on the guest SSID (blocked from the LAN, internet working, `guest: 1` in the controller). This needs a phone on the lab SSID `lab-guest-test`.
+- Known limits:
+  - The OWE open twin of a guest SSID keeps OpenWrt's own name, so it is not filtered.
+  - Guests can still send DNS and DHCP to any private address.
+  - The kernel needs no extra modules: the netdev family is used because `kmod-nft-bridge` is not installed on stock OpenWrt (the bridge family failed to load on the Jio).
+
 ### IPv6 (`lanv6Setting` and `ipv6List`)
 
 Status: ✅
@@ -1045,15 +1065,13 @@ Why it is parked:
 
 - The EAP225 sends these client keys and the agent does not (Observed, 140 samples, 2026-12-09):
   - `txFP` and `txRP`, failed and retried frames. The controller stores `txFP` as the client's failed download packets, and its anomaly checks read both. The lab Jio's driver (MediaTek mt798x) gives the same number for `tx failed` and `tx retries` in `iw station dump`, about 11% of sent frames, so the agent cannot trust them. The EAP sent 0 for both.
-  - `guest`: 1 for a client on a guest network. The agent does not read the controller's guest network setting yet. The EAP sent 0.
   - `ps`, power save, 0 or 1 on the EAP. hostapd and `iw` do not report it.
   - `ccq` (the EAP sent 0), `type` (always `unknown`), `radiusUsername` (empty on a PSK SSID) and `ap` (the EAP's own MAC; the controller does not read it).
 
 What would unblock it (est. 1 to 2 hours each):
 
 1. `txFP` and `txRP`: check the counters on another driver, or read them from the driver's debugfs, and compare with an EAP's non-zero values on a busy client.
-2. `guest`: parse the guest network flag from the SSID config and send 1 for its clients.
-3. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
+2. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
 ### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `wSettings` extras)
 

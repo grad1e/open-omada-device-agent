@@ -15,6 +15,7 @@ from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
 from .association_timing import AssociationTimes, InterfaceLabel
 from .station_details import ClientActivity, wifi_mode
+from .guest_network import is_guest_ifname
 from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
 from .command_runner import CommandRunner, SubprocessRunner
@@ -616,6 +617,7 @@ def hostapd_client_states(
                 mac=mac,
                 ssid=interface.ssid,
                 radio=radio,
+                guest=is_guest_ifname(interface.ifname),
                 wifi_mode=wifi_mode(raw_client, radio),
                 rssi=_optional_int(raw_client.get("signal"), raw_client.get("rssi")),
                 snr=_optional_int(raw_client.get("snr")),

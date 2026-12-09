@@ -93,6 +93,8 @@ class WirelessClientState:
     wifi_mode: int | None = None
     # Bytes per second sent to the client since the last read (Omada ``txT``).
     activity: int | None = None
+    # True for a client of a Guest Network SSID (Omada ``guest``).
+    guest: bool | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "mac", MacAddress(self.mac).value)
