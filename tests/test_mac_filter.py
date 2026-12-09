@@ -192,10 +192,10 @@ def test_adapter_keeps_state_between_sets():
     assert "macfilter='deny'" in _batches(runner)[-1]
 
 
-def test_oui_profiles_and_unknown_codes_are_refused():
+def test_unknown_codes_are_refused():
     adapter = OpenWrtUciAdapter(_Runner())
     for body in (
-        {"macFilterAssoc": _assoc(type_=1)},
+        {"macFilterAssoc": _assoc(type_=2)},
         {"macFilterAssoc": _assoc(op=7)},
         {"macFilterAssoc": _assoc(bands=(3,))},
         {"macFilterList": {"rule": [{"operation": 1, "ruleId": 1, "mac": "not-a-mac", "listId": 1}]}},
@@ -214,7 +214,7 @@ def test_refused_change_does_not_alter_state():
         ),
         _caps(),
     )
-    adapter.reconcile(parse_config_body({"configVersionInc": 1, "macFilterAssoc": _assoc(type_=1, op=1)}), _caps())
+    adapter.reconcile(parse_config_body({"configVersionInc": 1, "macFilterAssoc": _assoc(type_=2, op=1)}), _caps())
     adapter.reconcile(parse_config_body({"configVersionInc": 1, **_ssid_body()}), _caps())
 
     assert "macfilter='deny'" in _batches(runner)[-1]
@@ -372,3 +372,25 @@ def test_rule_without_a_list_id_unlinks_the_band():
     assert state.policy(SSID_ID, 0) is None
     assert state.policy(SSID_ID, 1) is not None
     assert -1 not in state.assoc.get((SSID_ID, 1), {})
+
+
+def test_a_multicast_filter_group_is_not_a_client_filter():
+    # Type 1 links the SSID's multicast filter group, with no action
+    # (Observed: controller 6.3.0.112 code). It must not become a Deny List.
+    rule = {"operation": 1, "ssidId": SSID_ID, "band": 0, "listId": LIST_ID + 1, "type": 1}
+    change = parse_config_body({"macFilterAssoc": {"rule": [rule]}}).mac_filter
+    assert change.assoc_rules == ()
+
+    runner = _Runner()
+    adapter = OpenWrtUciAdapter(runner)
+    result = adapter.reconcile(
+        parse_config_body(
+            {"configVersion": 5, "macFilterGlobal": {"enable": True},
+             "macFilterList": {"rule": [{"operation": 1, "listId": LIST_ID + 1},
+                                        {"operation": 1, "listId": LIST_ID + 1, "ruleId": 1, "mac": MAC1}]},
+             "macFilterAssoc": {"rule": [rule]}, **_ssid_body()}
+        ),
+        _caps(),
+    )
+    assert result.applied
+    assert "macfilter" not in "\n".join(_batches(runner))

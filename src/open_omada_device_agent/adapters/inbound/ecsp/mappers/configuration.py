@@ -16,7 +16,7 @@ from .....contexts.device.domain import (
 from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan, validate_vlan_id
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
-    MAC_FILTER_ANY_LIST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
+    MAC_FILTER_ANY_LIST, MAC_FILTER_TYPE_MULTICAST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
     CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
@@ -881,6 +881,11 @@ def _parse_mac_filter(body: Mapping[str, Any]) -> MacFilterChange | None:
         )
     assoc_rules = []
     for item in _mac_filter_rules(body.get("macFilterAssoc"), "macFilterAssoc"):
+        if _optional_int(item.get("type")) == MAC_FILTER_TYPE_MULTICAST:
+            # A multicast filter group, not a client filter. Without an
+            # ``action`` it would parse as a Deny List and block its MACs.
+            log.info("Ignoring a multicast filter MAC group link (multicast filtering is not applied)")
+            continue
         # No ``listId`` means no list is linked to the SSID on that band
         # (Observed when an SSID without a MAC filter changes bands).
         list_id = _optional_int(item.get("listId"))

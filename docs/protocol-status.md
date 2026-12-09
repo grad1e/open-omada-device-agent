@@ -710,7 +710,8 @@ Status: 🟡
 - An Allow List with an empty group blocks every client (Unknown whether a real EAP does the same).
 - Applied as UCI `macfilter` allow/deny plus `maclist` on each SSID section.
 - A change rewrites every agent SSID, including ones not in that SET.
-- Refused: OUI profiles (`type` other than 0, Inferred; hostapd matches exact MACs only), other bands (Unknown), unknown codes and malformed MACs.
+- `type` 1 in `macFilterAssoc` links an SSID's multicast filter MAC group, not a client filter. It carries no `action` (Observed: controller 6.3.0.112 code). The agent drops it with a log line. Before, it refused the whole SET, calling it an OUI profile (wrong). Had it been accepted, the missing `action` would have read as a Deny List and blocked those MACs. Tested: unit tests only.
+- Refused: other `type` values, other bands (Unknown), unknown codes and malformed MACs.
   - Validated: lab, deny and allow lists reach hostapd (`deny_mac_file` / `accept_mac_file`, `macaddr_acl` 0/1), a group edit alone updates both SSIDs, filter off and group delete clear them.
   - Validated (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): with the phone on a Deny List, hostapd dropped it 2 s after Apply and refused it when it tried to join again. With an Allow List holding only the phone, the phone joined and a second device was refused. Turning the filter off cleared it on both bands.
 
@@ -1561,14 +1562,20 @@ What would unblock it:
 
 Why it is parked:
 
-- Each SSID item carries `multiCast: {multiCastEn, chUtil, arpCastEn, ipv6CastEn, mode}` (Observed: lab, 6.3.0.112, 2026-12-09; turning on Guest Network also turned on `arpCastEn`). The agent does not read it.
-- The controller's Configuration Result lists Multicast-to-Unicast, ARP-to-Unicast, IPv6 Multicast-to-Unicast and Multicast Filtering as not supported on the agent (Observed: lab, 6.3.0.111, 2026-11-27), so the UI does not claim they work.
-- OpenWrt has `multicast_to_unicast` and `proxy_arp` for an SSID. The channel use limit (`chUtil`) and multicast filtering would need agent code.
+- Each SSID item carries `multiCast: {multiCastEn, chUtil, arpCastEn, ipv6CastEn, mode}` (Observed: lab, 6.3.0.112, 2026-12-09). The agent does not read it.
+- What the controller does (Observed: controller 6.3.0.112 code):
+  - It sends an AP's own multicast settings only when the AP reports `supportMcastMgmt` 1 in `devCap`. Otherwise it replaces them with its defaults: `multiCastEn` true, `chUtil` 100, `arpCastEn` false, `ipv6CastEn` true, `mode` 0. The agent does not report it, so its SETs carry defaults, not what the user set.
+  - Without `supportMcastMgmt` 1, the Configuration Result lists Multicast-to-Unicast, ARP-to-Unicast, IPv6 Multicast-to-Unicast and Multicast Filtering as not supported. "Multicast Filtering for IPv6" also needs a `multicastFilter` component at 1.0 or later.
+  - `chUtil` (0 to 100, default 100) is the channel use in percent above which multicast is no longer converted to unicast. `mode` is a bit mask of the multicast filter: bit 0 IGMP, bit 1 mDNS, bit 2 others.
+  - The filter's MAC group comes as a `macFilterAssoc` rule of `type` 1, with no `action` (see MAC filter).
+- `supportMcastMgmt` 1 turns on all four options at once, so the agent may report it only when it applies all of them (Rule 3).
+- OpenWrt has `multicast_to_unicast` and `proxy_arp` for an SSID, and `na_mcast_to_ucast` for IPv6 neighbour advertisements. Setting either of the first two also turns on `ap_isolate` for the SSID (OpenWrt 25.12 `wifi/ap.uc`), so clients would talk only through the bridge. The channel use limit and multicast filtering would need agent code.
 
-What would unblock it (est. 2 h research, then 2 to 3 h):
+What would unblock it (est. 1 day):
 
-1. Find what makes the controller treat an AP as supporting these options, without claiming features the agent lacks.
-2. Map `multiCastEn` and `ipv6CastEn` to `multicast_to_unicast` and `arpCastEn` to `proxy_arp`, then check on the air with a multicast stream.
+1. Unknown: whether the multicast filter MAC group is an allow list or a deny list, and how the `mode` bits combine with it. Watch an EAP650 at home with a filter set (30 min).
+2. Build the four options: `multiCastEn` to `multicast_to_unicast`, `arpCastEn` to `proxy_arp`, `ipv6CastEn` to `na_mcast_to_ucast`, `chUtil` by turning conversion off above the limit, and filtering with nftables bridge rules for the `mode` bits and the MAC group. Report `supportMcastMgmt` 1 only behind an `OMADA_CAP_*` switch.
+3. Lab check: clients on one SSID still reach each other with `ap_isolate` on, and a multicast stream arrives as unicast on the air.
 
 ### SSID options the controller does not send
 

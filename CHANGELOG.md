@@ -76,6 +76,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A `macFilterAssoc` rule of type 1 (an SSID's multicast filter group) no
+  longer fails the whole SET. The agent drops it, since it is not a client
+  filter and the agent does not apply multicast filtering.
 - `radioTraffic_*` now uses the radio's interface counters. Before, it was
   the sum over the clients connected now, so it dropped each time a client
   left.
