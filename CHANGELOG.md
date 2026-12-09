@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The controller's IPv6 setting for the AP (Dynamic, Static or off) is
+  now applied on an interface of its own, `omada_lan6`, and the AP
+  reports its IPv6 addresses. `OMADA_CAP_IPV6=false` turns it off.
 - The AP now reports each client join to the controller, step by step
   (authentication, association, 4-way handshake), as an EAP does. The
   controller uses it for a client's association and authentication times.

@@ -128,4 +128,8 @@ def ap_components_v2(
         # and treats enable=1 as unsupported without the ``lldp`` component;
         # neighbours travel in the inform key ``lldp`` (``lldpInform``).
         components.update({"lldp": "1.0", "lldpInform": "1.0"})
+    if capabilities.supports_ipv6_settings:
+        # An EAP225 reports lanv6 1.0 and gets the SET key lanv6Setting
+        # (Observed: lab controller log, 2026-12-09).
+        components["lanv6"] = "1.0"
     return components

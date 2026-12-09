@@ -45,6 +45,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
 | WLAN Optimization | 🧪 | Optimize Now scans the AP and applies the new channel, width and power. Tested in the lab with an EAP; Adaptive mode not tested |
 | IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address, also when the AP reboots during the change |
+| IPv6 | ✅ | Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller |
 | Client rate limits | ✅ | On by default when the kernel supports it; tested with a phone |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |

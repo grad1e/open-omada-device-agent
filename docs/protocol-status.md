@@ -878,6 +878,31 @@ Status: 🟡
 - If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only; it cannot be made to fail safely on an AP).
 - Changing only the fallback address swaps it at once. Validated (lab Jio, 2026-12-09): with DHCP replies blocked, the fallback address came up 30 s after the lease was lost, with a default route through the fallback gateway, and the agent reconnected to the controller. Changing only the fallback address in the controller swapped it 3 s after the SET, and the old address was removed. When DHCP answered again, the fallback address was removed 2 s after the lease arrived.
 - Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting).
+
+### IPv6 (`lanv6Setting` and `ipv6List`)
+
+Status: ✅
+
+- Device Config → IP Settings → IPv6 sends SET key `lanv6Setting` once the AP reports the component `lanv6` 1.0, as an EAP225 does (Observed: lab controller log, 2026-12-09).
+- Wire format (Observed: lab, 6.3.0.112):
+  - Off: `{"ipv6DialEnable": false, "connType": 1, "dnsMode": 0}`.
+  - Dynamic: `{"ipv6DialEnable": true, "connType": 1, "dnsMode": 0}`. `dnsMode` 1 adds `preferredDNS`/`alternateDNS`.
+  - Static: `{"ipv6DialEnable": true, "connType": 0, "ipv6Addr": ..., "prefixLen": 64, "gateway": ..., "preferredDNS": ...}`, with no `dnsMode`.
+- The agent owns the interface `network.omada_lan6` on the LAN bridge. Dynamic is `proto dhcpv6` with `reqaddress try` and `reqprefix no` (an address for the AP, no delegated prefix). Static is `proto static` with `ip6addr` and `ip6gw`. DNS servers go to `dns`, and Dynamic with servers given also sets `peerdns 0`. Off deletes the interface. `ubus call network reload` applies it.
+- The IPv4 LAN interface is not touched, so a wrong IPv6 setting cannot cut the AP off the controller. There is no rollback for this reason.
+- Addresses and the prefix length are checked before anything is written. A bad value fails the SET section and changes nothing.
+- `deviceInfo.ipv6List` reports the bridge's IPv6 addresses while `omada_lan6` exists, link-local first, and `[]` otherwise. That is what an EAP225 sends. Tentative and DAD-failed addresses are left out.
+- `OMADA_CAP_IPV6=false` turns it off (on by default when `uci` and `odhcp6c` are there).
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-09):
+  - Dynamic: the Jio got a global address from the lab router within seconds. The controller API listed the link-local and global addresses, and marked `ap_lanv6Setting` as synced (1).
+  - Static with documentation addresses: the options were written as sent and the address came up. IPv4 kept working.
+  - Off: the interface was removed and only the link-local address was left. The controller stopped listing addresses.
+  - No new controller `ERROR`/`Exception` lines.
+- Not tested: Dynamic with DNS servers given, and a network that offers only DHCPv6 or only SLAAC.
+- Known limits:
+  - `omada_lan6` is in no firewall zone by name. Its device is the LAN bridge, which the `lan` zone already covers, so traffic is treated as LAN.
+  - DEVICE_NEGOTIATION does not report the current IPv6 setting. The controller still sends it on a full sync.
+  - The link-local address stays on the bridge while IPv6 is off. An EAP may have none then (Unknown).
 - (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
 - LAN DHCP server check: at startup the agent logs a warning if the AP still serves DHCP, DHCPv6 or IPv6 RA on its LAN (`dhcp.<lan>` without `ignore` set to true, and `dnsmasq` or `odhcpd` enabled). DHCP counts only if `dhcpv4` is not `disabled` for dnsmasq, or is `server` for odhcpd. The check also runs when the startup bootstrap is off. The warning gives the commands to turn it off, for the services that are enabled. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
   - Validated (lab AP, OpenWrt 25.12.6): no warning with `ignore='1'`. The warning appeared with `ignore='0'` and `ra='server'` staged in uci (not committed, so nothing was served).
@@ -1030,7 +1055,7 @@ What would unblock it (est. 1 to 2 hours each):
 2. `guest`: parse the guest network flag from the SSID config and send 1 for its clients.
 3. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
-### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `ipv6List`, `wSettings` extras)
+### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `wSettings` extras)
 
 Why it is parked:
 
@@ -1039,15 +1064,13 @@ Why it is parked:
   - `txMulP` and `txMulB` in `radioTraffic_*`: multicast sent per radio. The controller names them multicast packets and multicast traffic. The EAP225's values do not fit packets and bytes (fewer than 4 per packet), and its 2.4 GHz values fell to 0 mid-run, so the unit is Unknown.
   - `chanRec`: the EAP sends it empty, and only the controller's anomaly checks read it.
   - In `wSettings_*`: `chanNf`, `interRxUti`, `region` and `aiRoamingOffset`. Over 420 EAP225 INFORMs (lab logs, 2026-11-25 to 2026-12-09): `chanNf` was -100 or -101 on 5 GHz (the same as that radio's `nf`) and always 0 on 2.4 GHz; `interRxUti` was 0 to 3, mostly on 5 GHz; `aiRoamingOffset` was always 0; `region` was always 841. The controller's INFORM classes have no field for `chanNf` or `interRxUti`, so it drops them (Observed: controller 6.3.0.112 code). It stores `region` and `aiRoamingOffset` with the device. `aiRoamingOffset` belongs to AI roaming, which the agent does not support. What 841 means is Unknown.
-  - In `deviceInfo`: `ipv6List`, the AP's IPv6 addresses. With IPv6 off for the AP in the controller, the EAP225 sends `[]` (1064 INFORMs, lab logs). After IPv6 was turned on (Dynamic) for it in the lab controller, the controller API showed two plain addresses with no prefix length, link-local (`fe80::...`) first, then the global one (Observed, 2026-12-09). The controller turns IPv6 on and off with the SET key `lanv6Setting`: `{"ipv6DialEnable": true, "connType": 1, "dnsMode": 0}` for Dynamic, `ipv6DialEnable` false for off. The agent does not apply `lanv6Setting`, and the controller does not send it to the agent, so the agent cannot know whether IPv6 is meant to be on.
 
 What would unblock it:
 
 1. PHY errors: a driver that reports them, then compare with an EAP's values.
 2. `txMulP`/`txMulB` (est. 1 to 2 hours after the unit is known): find the unit from a controller view that shows them, or from an EAP with steady traffic. Count with an nftables egress counter on each Wi-Fi interface.
 3. `chanRec`: see a real EAP send a non-empty `chanRec` first.
-4. `ipv6List` (est. 3 to 4 hours): first support `lanv6Setting`. Find the component that makes the controller send it, apply Dynamic (accept router advertisements and DHCPv6 on the management interface), Static and off on OpenWrt, with a rollback like IP Settings. Then send `[]` when off and the addresses of the management interface when on, link-local first.
-5. `wSettings` `region`: find what 841 stands for (the EAP225 is a US model, the lab country is IN), then send the same code. `chanNf` and `interRxUti` need nothing while the controller drops them.
+4. `wSettings` `region`: find what 841 stands for (the EAP225 is a US model, the lab country is IN), then send the same code. `chanNf` and `interRxUti` need nothing while the controller drops them.
 
 ### Non-Stick removal after an accepted roam
 

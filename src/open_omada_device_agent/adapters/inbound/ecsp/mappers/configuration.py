@@ -13,7 +13,7 @@ from .....contexts.device.domain import (
     MAX_UTC_OFFSET_MINUTES, MIN_UTC_OFFSET_MINUTES, TIME_ZONE_BASE, DaylightSaving,
     LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, TimeZoneSetting, WifiControlLedConfig,
 )
-from .....contexts.networking.domain import LanIpSetting, ManagementVlan, validate_vlan_id
+from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan, validate_vlan_id
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
     MAC_FILTER_ANY_LIST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
@@ -110,6 +110,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "clientOperation_cmd",
     "clientRateConfig",
     "lanSetting",
+    "lanv6Setting",
     *MAC_FILTER_KEYS,
     *SCHEDULE_KEYS,
     "led",
@@ -238,6 +239,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         lldp=_parse_lldp(body.get("lldp")),
         time_zone=parse_time_zone(body),
         lan_ip=_parse_lan_setting(body.get("lanSetting")),
+        lan_ipv6=_parse_lanv6_setting(body.get("lanv6Setting")),
         mac_filter=_parse_mac_filter(body),
         schedule=_parse_schedule(body),
         radio_advanced=radio_advanced,
@@ -276,6 +278,43 @@ def _parse_lan_setting(raw: Any) -> LanIpSetting | None:
         fallback_ip=text("fallBackIp"),
         fallback_netmask=text("fallBackMask"),
         fallback_gateway=text("fallbackGateway"),
+    )
+
+
+# lanv6Setting.connType: 0 static, 1 dynamic (Observed: controller 6.3.0.112
+# code). dnsMode: 0 from the network, 1 the servers given.
+LANV6_CONN_TYPES = {0: "static", 1: "dynamic"}
+
+
+def _parse_lanv6_setting(raw: Any) -> LanIpv6Setting | None:
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "lanv6Setting")
+    enabled = _optional_bool(data.get("ipv6DialEnable"))
+    if enabled is None:
+        return None
+    if not enabled:
+        return LanIpv6Setting(enabled=False)
+    conn_type = _optional_int(data.get("connType"))
+    if conn_type not in LANV6_CONN_TYPES:
+        # Unknown mode: keep the AP's IPv6 as it is.
+        return None
+
+    def text(key: str) -> str | None:
+        value = data.get(key)
+        value = "" if value is None else str(value).strip()
+        return value or None
+
+    manual_dns = _optional_int(data.get("dnsMode")) == 1
+    mode = LANV6_CONN_TYPES[conn_type]
+    dns = tuple(v for v in (text("preferredDNS"), text("alternateDNS")) if v)
+    return LanIpv6Setting(
+        enabled=True,
+        mode=mode,
+        dns=dns if manual_dns or mode == "static" else (),
+        address=text("ipv6Addr") if mode == "static" else None,
+        prefix_len=_optional_int(data.get("prefixLen")) if mode == "static" else None,
+        gateway=text("gateway") if mode == "static" else None,
     )
 
 

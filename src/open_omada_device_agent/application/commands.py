@@ -6,7 +6,7 @@ from ..contexts.clients.domain import ClientAuthConfig, ClientControlOperation, 
 from ..contexts.device.domain import (
     LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, TimeZoneSetting, WifiControlLedConfig,
 )
-from ..contexts.networking.domain import LanIpSetting, ManagementVlan
+from ..contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan
 from ..contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ..contexts.wireless.domain import (
     ChannelDeployRequest, MacFilterChange, RadioAdvancedConfig, RadioBand, RadioConfig,
@@ -52,6 +52,7 @@ class ApplyDeviceConfigurationCommand:
     lldp: LldpConfig | None = None
     time_zone: TimeZoneSetting | None = None
     lan_ip: LanIpSetting | None = None
+    lan_ipv6: LanIpv6Setting | None = None
     radio_advanced: tuple[RadioAdvancedConfig, ...] = ()
     mac_filter: MacFilterChange | None = None
     schedule: ScheduleChange | None = None

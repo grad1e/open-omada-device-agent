@@ -79,5 +79,21 @@ class LanIpSetting:
     fallback_gateway: str | None = None
 
 
+
+@dataclass(frozen=True)
+class LanIpv6Setting:
+    """Device Config -> IP Settings -> IPv6 (SET key ``lanv6Setting``).
+
+    ``mode`` is ``"static"`` (connType 0) or ``"dynamic"`` (connType 1).
+    ``dns`` is empty when the DNS servers come from the network (dnsMode 0).
+    """
+
+    enabled: bool
+    mode: str = "dynamic"
+    dns: tuple[str, ...] = ()
+    address: str | None = None
+    prefix_len: int | None = None
+    gateway: str | None = None
+
 def validate_vlan_id(vlan_id: int) -> int:
     return VlanId(int(vlan_id)).value
