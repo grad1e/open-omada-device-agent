@@ -21,6 +21,8 @@ from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
     OpenWrtHostapdClientTelemetry,
 )
 
+from fakes import drop_ubus_timeout
+
 MAC = "02:aa:bb:cc:dd:01"
 OTHER = "02:aa:bb:cc:dd:02"
 
@@ -148,6 +150,7 @@ def test_watcher_thread_feeds_events() -> None:
 
 class _Runner:
     def run(self, args, **_kwargs):
+        args = drop_ubus_timeout(args)
         class Result:
             returncode = 0
             stdout = ""
@@ -206,6 +209,7 @@ def test_unfinished_attempts_from_other_clients_are_cleared() -> None:
 
 class _FailingRunner(_Runner):
     def run(self, args, **kwargs):
+        args = drop_ubus_timeout(args)
         result = super().run(args, **kwargs)
         if args[:2] == ["ubus", "call"] and args[3] == "get_clients":
             result.returncode = 1

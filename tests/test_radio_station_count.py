@@ -7,6 +7,8 @@ from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
 )
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
+from fakes import drop_ubus_timeout
+
 STATUS = {
     "radio0": {
         "config": {"channel": 36, "htmode": "VHT80", "band": "5g"},
@@ -24,6 +26,7 @@ CLIENTS = {
 
 class _Runner:
     def run(self, args, *, input_text=None):
+        args = drop_ubus_timeout(args)
         command = tuple(args)
         if command[:2] == ("ubus", "call") and command[2].startswith("hostapd."):
             macs = CLIENTS[command[2].removeprefix("hostapd.")]

@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A command that hangs on the AP no longer blocks the agent: each one now
+  stops after 120 s. The hostapd calls made for every INFORM stop after
+  5 s, so a `wifi reload` no longer delays INFORMs by 30 s per interface.
 - A scoped IPv6 address (`fe80::1%zone`) from the controller is now refused
   in the IPv6 setting, RADIUS server hosts and the portal URL. Text after
   `%` passed the address check, so it could add a second `uci batch` line

@@ -27,7 +27,16 @@ class ReconciliationResult:
     command_count: int = 0
 
 
+# The longest command run here is a Wi-Fi scan or an openNDS restart (a few
+# seconds). Long-lived listeners use Popen directly. A command that hangs
+# (ubus waiting on a dead object, a stuck tool) must not block the session.
+COMMAND_TIMEOUT_SECONDS = 120.0
+
+
 class SubprocessRunner:
+    def __init__(self, timeout: float = COMMAND_TIMEOUT_SECONDS) -> None:
+        self._timeout = timeout
+
     def run(self, args: Sequence[str], *, input_text: str | None = None) -> CommandResult:
         try:
             completed = subprocess.run(
@@ -36,7 +45,11 @@ class SubprocessRunner:
                 text=True,
                 capture_output=True,
                 check=False,
+                timeout=self._timeout,
             )
+        except subprocess.TimeoutExpired:
+            # 124 is what timeout(1) returns.
+            return CommandResult(returncode=124, stderr=f"{args[0]}: timed out after {self._timeout:g} s")
         except OSError as exc:
             # A missing tool (no uci off OpenWrt) is a failed command. Raising
             # would end the ECSP session, which treats OSError as a lost

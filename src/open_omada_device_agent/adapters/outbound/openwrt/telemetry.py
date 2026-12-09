@@ -41,6 +41,9 @@ class OpenWrtWirelessInterface:
 # throws NullPointerException in its SSID traffic statistics. ``-1`` is the value
 # it treats as "not a controller-managed SSID".
 UNMANAGED_SSID_ID = -1
+# ubus waits 30 s by default for a hostapd interface that is going down
+# (Observed: lab, during wifi reload), which would stall each INFORM.
+HOSTAPD_UBUS_TIMEOUT = "5"
 # uci option that stores the controller's SSID ``id`` on each managed wifi-iface.
 SSID_ID_OPTION = "openomada_ssid_id"
 # Controller 6.3.0.111 unboxes these ``wSettings_*`` utilisation fields (percent)
@@ -280,7 +283,7 @@ class OpenWrtHostapdClientTelemetry:
         complete = True
         for interface in interfaces:
             hostapd = self._runner.run(
-                ["ubus", "call", f"hostapd.{interface.ifname}", "get_clients"]
+                ["ubus", "-t", HOSTAPD_UBUS_TIMEOUT, "call", f"hostapd.{interface.ifname}", "get_clients"]
             )
             if hostapd.returncode != 0 or not hostapd.stdout.strip():
                 complete = False
@@ -547,7 +550,7 @@ def hostapd_interfaces(
     for ifname in extra:
         if not _UBUS_OBJECT_SUFFIX.match(ifname):
             continue
-        result = runner.run(["ubus", "call", f"hostapd.{ifname}", "get_status"])
+        result = runner.run(["ubus", "-t", HOSTAPD_UBUS_TIMEOUT, "call", f"hostapd.{ifname}", "get_status"])
         if result.returncode != 0:
             continue
         try:
@@ -654,7 +657,7 @@ def _augment_with_hostapd_ssid_stats(
         if interface.band is None or not interface.ssid:
             continue
         hostapd = runner.run(
-            ["ubus", "call", f"hostapd.{interface.ifname}", "get_clients"]
+            ["ubus", "-t", HOSTAPD_UBUS_TIMEOUT, "call", f"hostapd.{interface.ifname}", "get_clients"]
         )
         if hostapd.returncode != 0 or not hostapd.stdout.strip():
             continue

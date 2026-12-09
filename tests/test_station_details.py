@@ -14,6 +14,8 @@ from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
 )
 from open_omada_device_agent.contexts.clients.domain import ClientRadioBand, WirelessClientState
 
+from fakes import drop_ubus_timeout
+
 MAC = "02:aa:bb:cc:dd:01"
 OTHER = "02:aa:bb:cc:dd:02"
 
@@ -91,6 +93,7 @@ class _Runner:
         self.sent = 10_000
 
     def run(self, args, **_kwargs):
+        args = drop_ubus_timeout(args)
         class Result:
             returncode = 0
             stdout = ""
