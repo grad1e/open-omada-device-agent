@@ -246,6 +246,12 @@ def detect_platform_capabilities(
         supports_acl=_feature(
             values, "OMADA_CAP_ACL", openwrt and has_uci and which("nft") is not None
         ),
+        # PPSK profiles with rate limits and expiry (SET ``ppskV3``). Needs
+        # PPSK, and nft for the rate limits.
+        supports_ppsk_v3=_feature(
+            values, "OMADA_CAP_PPSK_V3",
+            _feature(values, "OMADA_CAP_PPSK", openwrt and has_uci) and which("nft") is not None,
+        ),
         supports_ipv6_settings=_feature(
             values, "OMADA_CAP_IPV6", openwrt and has_uci and which("odhcp6c") is not None
         ),
@@ -296,6 +302,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_ipv6_settings",
         "supports_guest_network",
         "supports_acl",
+        "supports_ppsk_v3",
         "supports_roaming",
     ):
         if getattr(capabilities, field):

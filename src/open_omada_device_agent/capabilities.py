@@ -107,6 +107,11 @@ def ap_components_v2(
         # left them out for an AP that listed only ``acl`` (Observed: lab);
         # the EAP225 lists these four at 1.0.
         components.update({"ipGroup": "1.0", "ipPortGroup": "1.0", "ipv6Group": "1.0", "ipv6PortGroup": "1.0"})
+    if capabilities.supports_ppsk and capabilities.supports_ppsk_v3:
+        # With ppskV3 the controller sends PPSK keys, with their rate limits
+        # and expiry, in SET ``ppskV3``, and only the profile id in the SSID
+        # (Observed: lab, Controller 6.3.0.112).
+        components["ppskV3"] = "1.0"
     if capabilities.supports_rogue_ap_scan:
         # Controller 6.3.0.111 model templates list rogueAp=3.0 and
         # rogueApInform=2.0 for the EAP650; results travel in ``rogueApList``.

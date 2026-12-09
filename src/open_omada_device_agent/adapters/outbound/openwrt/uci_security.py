@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import (
     SECURITY_WPA_ENTERPRISE,
+    PpskKey,
     RadioBand,
     RadiusServer,
     WirelessNetwork,
@@ -529,6 +530,10 @@ def _enterprise_lines(
 # schema).
 PPSK_STATION_PREFIX = "openomada_ppsk_"
 PPSK_IFACE_OPTION = "openomada_iface"
+# PPSK v3 (see ppsk_profiles.py): the profile of an SSID section, and which
+# of its keys were written.
+PPSK_PROFILE_OPTION = "openomada_ppsk_profile"
+PPSK_ACTIVE_OPTION = "openomada_ppsk_active"
 ANY_STATION_MAC = "00:00:00:00:00:00"
 
 
@@ -543,7 +548,19 @@ def _ppsk_lines(section: str, wlan: WirelessNetwork) -> tuple[str, ...]:
         _set("wireless", section, "encryption", _psk_encryption(security)),
         *_pmf_lines(section, security),
     ]
-    for number, entry in enumerate(security.ppsk_keys):
+    if security.ppsk_profile_id is not None:
+        # PPSK v3: the expiry check finds the profile and the keys written.
+        lines.append(_set("wireless", section, PPSK_PROFILE_OPTION, str(security.ppsk_profile_id)))
+        if security.ppsk_active_keys is not None:
+            lines.append(_set("wireless", section, PPSK_ACTIVE_OPTION, security.ppsk_active_keys))
+    lines.extend(ppsk_station_lines(section, security.ppsk_keys))
+    return tuple(lines)
+
+
+def ppsk_station_lines(section: str, keys: tuple[PpskKey, ...]) -> list[str]:
+    """One wifi-station per PPSK key of the SSID section."""
+    lines: list[str] = []
+    for number, entry in enumerate(keys):
         station = ppsk_station_name(section, number)
         lines.extend(
             (
@@ -559,7 +576,7 @@ def _ppsk_lines(section: str, wlan: WirelessNetwork) -> tuple[str, ...]:
         )
         if entry.vlan:
             lines.append(_set("wireless", station, "vid", str(entry.vlan)))
-    return tuple(lines)
+    return lines
 
 
 def stale_ppsk_station_lines(wireless_state: Mapping[str, Mapping[str, str]], sections: set[str]) -> list[str]:

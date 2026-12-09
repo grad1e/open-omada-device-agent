@@ -185,6 +185,7 @@ _ITEM_LISTS = {
     "ipPortGroup": "ipPortGroups",
     "ipv6Group": "ipv6Groups",
     "ipv6PortGroup": "ipv6PortGroups",
+    "ppskV3": "ppsks",
     "urlFiltering": "rules",
 }
 

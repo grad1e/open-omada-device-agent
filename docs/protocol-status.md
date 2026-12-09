@@ -507,7 +507,22 @@ Status: 🟡
 - Validated (lab Jio, OpenWrt 25.12, wpad-mbedtls 2025.08.26, 6.3.0.112, 2026-12-09): the PpskTest SSID with 2 keys applied on both bands. Each band's PSK file had 2 entries. An Android phone joined with the first key and the handshake completed. It rejoined by itself after a Wi-Fi reload. With VLAN 20 on the second key, joining with that key logged `Assigned VLAN ID 20 from wpa_psk_file` and `AP-STA-CONNECTED ... vlanid=20`, and created `phy1-ap1.20` and `br-ovlan20`. The phone got no address, because the lab has no DHCP on VLAN 20. 0 controller errors.
 - Force Provision with this SSID reloads Wi-Fi, and the lab Jio did not answer ping for about 25 seconds. It did not reboot.
 - Not tested: a key tied to a MAC, a client with the wrong key, DHCP and internet on a PPSK VLAN, and more than a few keys.
-- Not built: the controller's separate `ppskV3` key (`ppsks` with `pmk`, `psk`, `downLimit`, `upLimit`, `expiration`, Observed in controller classes). The agent does not report `ppskNumV3`, and the controller did not send it. PPSK rate limits and expiry are therefore not applied.
+- Rate limits and expiry come only with PPSK v3, below.
+
+#### PPSK v3 (rate limits and expiry)
+
+- On by default when PPSK is on and `nft` is installed. Set `OMADA_CAP_PPSK_V3=false` to turn it off. The agent then reports no `ppskV3` component and gets the keys in the SSID, as above, without limits or expiry.
+- The agent reports component `ppskV3` 1.0. The controller then sends the keys in SET `ppskV3`, and the SSID's `ppsk` holds only `{"psksProfileId": <id>}` (Observed: lab, 6.3.0.112, 2026-12-10).
+- Wire format (Observed): `{"ppskV3": {"ppsks": [{"id", "operation", "ssidId", "psks": [{"psk", "pmk", "vlan", "downLimit", "upLimit", "expiration"}]}]}}`. A full sync sends every profile with `operation` 1. A profile edit sends the whole profile with `operation` 3, together with `ssid_2G` and `ssid_5G`. A key without a VLAN has no `vlan`. `ssidId` is the SSID's `id`.
+- Rate limit and expiry are set once per profile in the UI and copied into every key (Observed). `downLimit` and `upLimit` are in Kbps: 3 Mbps arrived as 3072, 2000 Kbps as 2000. 0 is no limit.
+- `expiration` (Observed unless noted): `{"type": 0}` Permanent. `{"type": 2, "start", "end"}` Validity Length: epoch seconds, `start` when the key was made and `end` that plus the length (5 hours gave 18000 s). `{"type": 3, "dayStart", "dayEnd"}` Daily: seconds since midnight (05:07-07:04 gave 18420-25440). Type 1, Valid Dates, is `start` and `end` in epoch seconds (Inferred: controller code; not captured). The agent treats a type it does not know as permanent, so it never locks clients out.
+- The agent saves every profile (`OMADA_PPSK_STATE_FILE`, mode 0600, as it holds the keys) and fills each SSID's keys from its profile before the SSID is written. A later SSID edit, or an agent restart without a full sync, uses the saved profile. A full sync replaces the list; `operation` 2 removes a profile (Inferred). An SSID whose profile the agent does not have is refused rather than created open.
+- Expiry: only the keys active now are written as stations. The SSID section gets `openomada_ppsk_profile` and `openomada_ppsk_active` (the active key numbers, such as `0,1`). Once a minute the agent compares that with the time now. When it changes, it writes the stations again and reloads Wi-Fi. When a key was removed, about 5 seconds later it disconnects every client of that SSID through hostapd `ubus`, because it cannot tell which key a client used. Clients with a valid key join again. Daily uses the AP's local time, which follows the site time zone.
+- When no key of a profile is active, the SSID keeps one random 63-character key that is never shown or sent anywhere. The SSID stays on the air, and no client can join. With no key at all, hostapd would not start the SSID. The random key is saved, so a restart does not change it.
+- Rate limits: the profile's limit applies to each client of its SSID, by MAC, in the nftables netdev table `openomada_ppsk_rates`. A per-client meter (`update @set { ether saddr limit rate over N bytes/second }`) gives each client its own limit, so no client list is needed. Upload is counted on ingress of the SSID interfaces and download on egress. Broadcast and multicast frames are not limited. Kbps convert to bytes as for per-client limits (`kbps * 1000 / 8`). If keys of one profile ever had different limits, the lowest is used. A background check rebuilds the table after each Wi-Fi reload, as for the EAP ACL. A per-client limit from the client's own Rate Limit applies too, and the lower one wins.
+- The SET reply lists each profile: `{"ppskV3": {"errCode": 0, "ppsks": [{"id", "errCode"}]}}` (Inferred: controller reply class; it also has `errmsg` and `ssidId`, which the agent leaves out).
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): after the deploy the full sync sent `ppskV3` and the agent wrote both keys of PpskTest from the profile, the second on VLAN 20, on both bands. hostapd's PSK files had 2 entries each. The rate table loaded with 2000 Kbps down and 3 Mbps up on `phy0-ap1` and `phy1-ap1`. The state file was mode 0600. Daily 00:00-01:20: at 01:20:50 the once-a-minute check wrote `none` on both bands, and each PSK file kept one random key, with both SSIDs still on the air. Daily from 01:26: the SET wrote `none`, and at 01:26:52 the check wrote both keys back, with no disconnect. Setting Permanent and the Default limit removed the rate table. 0 new controller errors (only the restart's `CONNECTED_ERROR`).
+- Not tested: a phone joining with a key from PPSK v3, the measured speed under a limit, and a client being disconnected when its key expires (the lab had no PPSK client). See [PPSK v3 phone test](#ppsk-v3-phone-test).
 
 ### Management VLAN config
 
@@ -1265,6 +1280,7 @@ Known gaps that are not being worked on now, and why.
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [URL filtering, speed test and L3 accessibility](#url-filtering-speed-test-and-l3-accessibility)
+- [PPSK v3 phone test](#ppsk-v3-phone-test)
 - [RADIUS MAC authentication](#radius-mac-authentication)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
@@ -1496,6 +1512,16 @@ Why it is parked:
 What would unblock it:
 
 - Test it on a real EAP (see below), then build the same on OpenWrt (est. 1–2 h if it is TTL-based), or refuse the option while it is unsupported (est. 20 min).
+
+### PPSK v3 phone test
+
+PPSK v3 was checked on the lab Jio without a client (see [PPSK v3](#ppsk-v3-rate-limits-and-expiry)). Whether a phone gets the limit, and is disconnected when its key expires, is not tested. Unblock: a phone and the lab controller (est. 30 min).
+
+1. Set the PPSK profile to Custom limits, 2000 Kbps down and 1 Mbps up, and Permanent.
+2. Join PpskTest with a phone using the first key. Run a speed test: expect about 2 Mbps down and 1 Mbps up.
+3. Set the profile to Daily with an end time 2 minutes from now. Expect the phone to drop at that minute and fail to join again.
+4. Set it back to Permanent: the phone joins again.
+5. Put the profile back to Permanent and Default limits.
 
 ### URL filtering, speed test and L3 accessibility
 

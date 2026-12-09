@@ -1,0 +1,395 @@
+"""PPSK v3 profiles: the saved ``ppskV3`` keys, expiry and rate limits.
+
+With PPSK v3 an SSID names only its profile (``psksProfileId``). The agent
+saves every profile it is sent and fills the SSID's keys from it before
+the wireless adapter writes them (see contexts/wireless/ppsk.py for the
+format). The profiles are saved to a file (mode 0600, it holds the keys,
+as /etc/config/wireless does), because an SSID edit sends the SSID
+without its profile, and an agent restart is not always followed by a
+full sync.
+
+Expiry: only the keys active now are written. The wireless adapter's
+once-a-minute tick writes them again when that set changes. When no key
+of a profile is active, the SSID keeps one random key that nobody knows,
+so it stays on the air and no client can join (an empty key list would
+stop hostapd from starting the SSID).
+
+Rate limits: the profile's limit applies to each client of its SSID, by
+MAC, in the netdev table ``openomada_ppsk_rates`` on the SSID interfaces.
+A per-client meter (an nft dynamic set) gives each client its own limit,
+so no list of clients is needed. Upload is counted on ingress, download on
+egress; broadcast and multicast frames are not limited.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import replace
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from ....application.commands import ApplyDeviceConfigurationCommand
+from ....contexts.wireless.domain import PpskKey
+from ....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChange, PpskProfileKey
+from ....shared.domain import SecretValue
+from .acl import CHECK_SECONDS, RECHECK_SECONDS, SsidInterfaces, parse_ssid_interfaces, wifi_devices
+from .command_runner import CommandRunner, SubprocessRunner
+from .nftables import replace_table_script
+
+log = logging.getLogger("open_omada.openwrt.ppsk")
+
+SECURITY_PPSK_WITHOUT_RADIUS = 4
+RATE_TABLE = "openomada_ppsk_rates"
+# A client's meter is forgotten after this long without traffic.
+METER_TIMEOUT = "5m"
+NO_KEY_ACTIVE = "none"
+
+# SSID id -> (down, up) Kbps
+SsidLimits = dict[int, tuple[int, int]]
+
+
+def active_label(profile: PpskProfile, now: datetime) -> str:
+    """Which keys of the profile are active now, as ``"0,2"`` or ``"none"``."""
+    numbers = [str(number) for number, key in enumerate(profile.keys) if key.expiry.active(now)]
+    return ",".join(numbers) or NO_KEY_ACTIVE
+
+
+class PpskProfileStore:
+    def __init__(
+        self,
+        state_file: str | Path | None = None,
+        *,
+        clock: Callable[[], datetime] = datetime.now,
+        rates: PpskRateLimits | None = None,
+    ) -> None:
+        self._state_file = Path(state_file).expanduser() if state_file else None
+        self._clock = clock
+        self._rates = rates
+        self._profiles: dict[int, PpskProfile] = {}
+        self._closed_key = ""
+        self._load()
+        if not self._closed_key:
+            self._closed_key = secrets.token_urlsafe(48)[:63]
+        self._update_rates()
+
+    @property
+    def profiles(self) -> dict[int, PpskProfile]:
+        return dict(self._profiles)
+
+    @property
+    def timed(self) -> bool:
+        return any(profile.timed for profile in self._profiles.values())
+
+    def get(self, profile_id: int) -> PpskProfile | None:
+        return self._profiles.get(profile_id)
+
+    def apply(self, change: PpskProfileChange | None) -> bool:
+        """Save a ``ppskV3`` change; True when a profile changed."""
+        if change is None:
+            return False
+        profiles = {} if change.complete else dict(self._profiles)
+        for profile in change.profiles:
+            if profile.deleted:
+                profiles.pop(profile.profile_id, None)
+            else:
+                profiles[profile.profile_id] = profile
+        if profiles == self._profiles:
+            return False
+        self._profiles = profiles
+        log.info("PPSK v3: %d profile(s) saved", len(profiles))
+        self._save()
+        self._update_rates()
+        return True
+
+    def resolve(self, update: ApplyDeviceConfigurationCommand) -> ApplyDeviceConfigurationCommand:
+        """The update with each PPSK v3 SSID's active keys filled in."""
+        self.apply(update.ppsk_profiles)
+        now = self._clock()
+        wlans = tuple(self._resolve_wlan(wlan, now) for wlan in update.wlans)
+        if wlans == update.wlans:
+            return update
+        return replace(update, wlans=wlans)
+
+    def keys(self, profile: PpskProfile, now: datetime) -> tuple[PpskKey, ...]:
+        """The keys to write for the profile now (a random one when none is active)."""
+        active = profile.active_keys(now)
+        if not active:
+            return (PpskKey(key=SecretValue(self._closed_key)),)
+        return tuple(PpskKey(key=key.key, mac=key.mac, vlan=key.vlan) for key in active)
+
+    def _resolve_wlan(self, wlan: Any, now: datetime) -> Any:
+        security = wlan.security
+        if (
+            security.security_mode != SECURITY_PPSK_WITHOUT_RADIUS
+            or security.ppsk_profile_id is None
+            or security.ppsk_keys
+        ):
+            return wlan
+        profile = self._profiles.get(security.ppsk_profile_id)
+        if profile is None:
+            log.warning("PPSK v3: SSID %s uses profile %s, which the controller has not sent",
+                        wlan.ssid_id, security.ppsk_profile_id)
+            return wlan
+        label = active_label(profile, now)
+        if label == NO_KEY_ACTIVE:
+            log.info("PPSK v3: no key of profile %s is active now; SSID %s accepts no client",
+                     profile.profile_id, wlan.ssid_id)
+        security = replace(security, ppsk_keys=self.keys(profile, now), ppsk_active_keys=label)
+        return replace(wlan, security=security)
+
+    def limits(self) -> SsidLimits:
+        found: SsidLimits = {}
+        for profile in self._profiles.values():
+            down, up = profile.limits()
+            if profile.ssid_id is not None and (down or up):
+                found[profile.ssid_id] = (down, up)
+        return found
+
+    def _update_rates(self) -> None:
+        if self._rates is not None:
+            self._rates.set_limits(self.limits())
+
+    def _load(self) -> None:
+        if self._state_file is None or not self._state_file.exists():
+            return
+        try:
+            data = json.loads(self._state_file.read_text())
+            self._closed_key = str(data.get("closedKey") or "")
+            for item in data.get("profiles") or []:
+                profile = _profile_from_dict(item)
+                self._profiles[profile.profile_id] = profile
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            log.warning("Ignoring unreadable PPSK profiles %s: %s", self._state_file, exc)
+            self._profiles = {}
+
+    def _save(self) -> None:
+        if self._state_file is None:
+            return
+        data = {
+            "closedKey": self._closed_key,
+            "profiles": [_profile_to_dict(profile) for _, profile in sorted(self._profiles.items())],
+        }
+        try:
+            self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._state_file.with_name(self._state_file.name + ".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as handle:
+                handle.write(json.dumps(data, sort_keys=True) + "\n")
+            os.replace(tmp, self._state_file)
+        except OSError as exc:
+            log.warning("Could not save PPSK profiles to %s: %s", self._state_file, exc)
+
+
+def _profile_to_dict(profile: PpskProfile) -> dict[str, Any]:
+    return {
+        "id": profile.profile_id,
+        "ssidId": profile.ssid_id,
+        "psks": [
+            {
+                "psk": key.key.reveal(),
+                "mac": key.mac,
+                "vlan": key.vlan,
+                "downLimit": key.down_kbps,
+                "upLimit": key.up_kbps,
+                "expiration": key.expiry.to_dict(),
+            }
+            for key in profile.keys
+        ],
+    }
+
+
+def _profile_from_dict(data: Mapping[str, Any]) -> PpskProfile:
+    return PpskProfile(
+        profile_id=int(data["id"]),
+        ssid_id=int(data["ssidId"]) if data.get("ssidId") is not None else None,
+        keys=tuple(
+            PpskProfileKey(
+                key=SecretValue(str(item["psk"])),
+                mac=item.get("mac") or None,
+                vlan=int(item["vlan"]) if item.get("vlan") else None,
+                down_kbps=int(item.get("downLimit") or 0),
+                up_kbps=int(item.get("upLimit") or 0),
+                expiry=PpskExpiry.from_dict(item.get("expiration")),
+            )
+            for item in data.get("psks") or []
+        ),
+    )
+
+
+def kbps_to_bytes_per_second(kbps: int) -> int:
+    # Same conversion as the per-client limits (client_rates.py, Validated).
+    return max(1, int(kbps) * 1000 // 8)
+
+
+def build_rate_table(limits: SsidLimits, interfaces: SsidInterfaces) -> str | None:
+    """The netdev table for the limits, or None when nothing is limited here."""
+    by_ssid: dict[int, set[str]] = {}
+    for (ssid_id, _radio), names in interfaces.items():
+        by_ssid.setdefault(ssid_id, set()).update(names)
+    lines: list[str] = []
+    for ssid_id, (down, up) in sorted(limits.items()):
+        names = sorted(by_ssid.get(ssid_id, ()))
+        if not names:
+            continue
+        devices = ", ".join(f'"{name}"' for name in names)
+        for direction, kbps, hook, field in (
+            ("up", up, "ingress", "saddr"),
+            ("down", down, "egress", "daddr"),
+        ):
+            if kbps <= 0:
+                continue
+            name = f"{direction}_{ssid_id}"
+            lines.extend(
+                (
+                    f"  set {name} {{ type ether_addr; flags dynamic; timeout {METER_TIMEOUT}; }}",
+                    f"  chain {name} {{",
+                    f"    type filter hook {hook} devices = {{ {devices} }} priority -149; policy accept;",
+                    f"    ether {field} & 01:00:00:00:00:00 == 00:00:00:00:00:00"
+                    f" update @{name} {{ ether {field} limit rate over"
+                    f" {kbps_to_bytes_per_second(kbps)} bytes/second }} drop",
+                    "  }",
+                )
+            )
+    if not lines:
+        return None
+    return "\n".join([f"table netdev {RATE_TABLE} {{", *lines, "}"]) + "\n"
+
+
+class PpskRateLimits:
+    """Keeps the PPSK rate table loaded across Wi-Fi reloads (like the ACL table)."""
+
+    def __init__(
+        self,
+        *,
+        runner: CommandRunner | None = None,
+        sys_net: Path = Path("/sys/class/net"),
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._runner = runner or SubprocessRunner()
+        self._sys_net = sys_net
+        self._clock = clock
+        self._limits: SsidLimits = {}
+        self._enabled = False
+        self._devices: tuple[tuple[str, str], ...] | None = None
+        self._checked_at = 0.0
+        self._loaded: str | None = None
+        self._failed: tuple[str, str] | None = None
+        self._lock = threading.Lock()
+
+    def set_limits(self, limits: SsidLimits) -> None:
+        with self._lock:
+            if limits != self._limits:
+                self._limits = dict(limits)
+                # Check on the next sync.
+                self._devices = None
+
+    def start(self, enabled: bool, interval: float = CHECK_SECONDS, sleep: Callable[[float], None] = time.sleep) -> threading.Thread:
+        self._enabled = enabled
+
+        def run() -> None:
+            while True:
+                self.sync()
+                sleep(interval)
+
+        thread = threading.Thread(target=run, name="ppsk-rates", daemon=True)
+        thread.start()
+        return thread
+
+    def sync(self) -> bool:
+        """Rebuild the table when the limits or the Wi-Fi interfaces change. Never raises."""
+        try:
+            with self._lock:
+                devices = wifi_devices(self._sys_net)
+                due = self._clock() - self._checked_at >= RECHECK_SECONDS
+                if devices == self._devices and not due:
+                    return False
+                return self._sync_locked(devices)
+        except Exception:  # noqa: BLE001 - a background check must not stop
+            log.exception("PPSK rate sync failed")
+            return False
+
+    def _sync_locked(self, devices: tuple[tuple[str, str], ...]) -> bool:
+        self._checked_at = self._clock()
+        table = None
+        if self._enabled and self._limits:
+            interfaces = self._interfaces()
+            if interfaces is None:
+                self._devices = None
+                return False
+            names = {name for name, _ in devices}
+            if any(name not in names for found in interfaces.values() for name in found):
+                self._devices = None
+                return False
+            table = build_rate_table(self._limits, interfaces)
+        self._devices = devices
+        if table == self._loaded:
+            return False
+        if self._failed is not None and self._failed[0] == (table or ""):
+            return False
+        if table is None:
+            script = f"table netdev {RATE_TABLE} {{}}\ndelete table netdev {RATE_TABLE}\n"
+        else:
+            script = replace_table_script("netdev", RATE_TABLE, table)
+        result = self._runner.run(["nft", "-f", "-"], input_text=script)
+        if result.returncode != 0:
+            error = (result.stderr or result.stdout or "nft failed").strip()
+            log.warning("PPSK rate table not loaded: %s", error)
+            self._failed = (table or "", error)
+            return False
+        self._failed = None
+        self._loaded = table
+        if table is None:
+            log.info("PPSK rate table removed")
+        else:
+            log.info("PPSK rate table loaded for %d SSID(s)", len(self._limits))
+        return True
+
+    def _interfaces(self) -> SsidInterfaces | None:
+        status = self._runner.run(["ubus", "call", "network.wireless", "status"])
+        uci = self._runner.run(["uci", "-q", "show", "wireless"])
+        if status.returncode != 0 or uci.returncode != 0:
+            log.warning("PPSK rates: could not read the Wi-Fi interfaces")
+            return None
+        return parse_ssid_interfaces(status.stdout, uci.stdout)
+
+
+def section_ifnames(status_json: str) -> dict[str, tuple[str, ...]]:
+    """UCI section -> interface names, from ``ubus call network.wireless status``."""
+    try:
+        status = json.loads(status_json)
+    except ValueError:
+        return {}
+    found: dict[str, list[str]] = {}
+    if not isinstance(status, Mapping):
+        return {}
+    for radio in status.values():
+        if not isinstance(radio, Mapping):
+            continue
+        for interface in radio.get("interfaces") or []:
+            if isinstance(interface, Mapping) and interface.get("section") and interface.get("ifname"):
+                found.setdefault(str(interface["section"]), []).append(str(interface["ifname"]))
+    return {section: tuple(names) for section, names in found.items()}
+
+
+def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int:
+    """Disconnect every client of these interfaces; clients with a valid key join again."""
+    count = 0
+    for ifname in ifnames:
+        result = runner.run(["ubus", "call", f"hostapd.{ifname}", "get_clients"])
+        if result.returncode != 0:
+            continue
+        try:
+            clients = json.loads(result.stdout).get("clients") or {}
+        except (ValueError, AttributeError):
+            continue
+        for mac in clients:
+            payload = json.dumps({"addr": mac, "reason": 2, "deauth": True, "ban_time": 0})
+            if runner.run(["ubus", "call", f"hostapd.{ifname}", "del_client", payload]).returncode == 0:
+                count += 1
+    return count
