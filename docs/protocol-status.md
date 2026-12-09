@@ -978,11 +978,11 @@ Status: 🟡
 - The agent builds the nftables netdev table `openomada_acl` on ingress of every SSID interface it manages:
   - One line per rule and address family, in priority order. The first match wins and unmatched traffic passes.
   - SSID rules match the SSID's interfaces. Network and group sources match the source address on every SSID.
-  - Port groups match TCP and UDP ports: destination ports for a destination group, source ports for a source group (Inferred).
+  - Port groups match TCP and UDP ports: destination ports for a destination group, source ports for a source group (Inferred). Each port group gets its own line, so a port of one group is not matched with an address of another.
   - Overlapping subnets and port ranges are merged, because nft refuses overlaps in one set.
   - Only traffic that clients send is checked. Replies to a client's own connection are not.
   - A Permit rule ends the ACL check only. The Guest Network table still keeps guest clients off the LAN.
-  - A Wi-Fi reload recreates the interfaces, so a background check rebuilds the table when they change (once a second).
+  - A Wi-Fi reload recreates the interfaces, so a background check rebuilds the table when they change (once a second). It also reads the SSID-to-interface map again every 30 seconds. A table nft refuses is not tried again until the rules or interfaces change.
 - Rules and groups are saved in `.omada-acl-<mac>.json`, because a reconnect does not send them again and a reboot empties the table.
 - Refused: a rule that names an unknown group, a group with port masks (`portMasks`), a bad subnet or protocol, and any rule while `OMADA_CAP_ACL=false`. Groups alone are always accepted, because every full sync sends them.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a Permit rule from two SSIDs to `IPGroup_Any` came in a full sync, loaded as one line on the 4 SSID interfaces, and was saved. The agent answered with no error.
@@ -992,6 +992,7 @@ Not tested:
 
 - That a Deny rule drops a real client's traffic. The Guest Network uses the same hook and was tested with a phone.
 - IPv6 rules and port groups sent by the controller (only built from captured formats).
+- A full sync with no `acl` key clears all rules. That the controller leaves the key out when there are no rules is Inferred.
 - What a real EAP does with replies, and with traffic between two of its own clients.
 
 ### Reboot
