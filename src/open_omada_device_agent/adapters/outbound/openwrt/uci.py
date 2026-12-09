@@ -916,11 +916,14 @@ def _dynamic_vlan_errors(wlan: WirelessNetwork, capabilities: PlatformCapabiliti
         return []
     if mode != DYNAMIC_VLAN_RADIUS:
         return [f"unsupported dyVlanMode {mode}"]
+    if wlan.security.security_mode == SECURITY_PPSK_WITHOUT_RADIUS:
+        # PPSK sends dyVlanMode 1 even when no key has a VLAN (Observed: lab,
+        # 6.3.0.112). The PPSK checks refuse a key with a VLAN when dynamic
+        # VLAN is off.
+        return []
     if not capabilities.supports_dynamic_vlan:
         return ["dynamic VLAN requested but platform capability is disabled"]
-    if wlan.security.security_mode not in (SECURITY_WPA_ENTERPRISE, SECURITY_PPSK_WITHOUT_RADIUS):
-        # PPSK sends dyVlanMode 1 too, for keys with a VLAN (Observed: lab,
-        # 6.3.0.112).
+    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
         return ["dynamic VLAN is only supported with WPA-Enterprise or PPSK"]
     return []
 
