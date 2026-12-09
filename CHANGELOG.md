@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A SET that fails only because of keys the agent does not support no
+  longer marks the sections it did apply as failed. Those sections now get
+  `errCode` 0, and only the unsupported keys get the error.
 - A bad value in `.env`, such as a MAC or a number that does not parse, now
   stops the agent with `configuration error: ...` instead of a traceback.
 - `docs/configuration.md` now lists `OMADA_ECSP_VERSION`,
