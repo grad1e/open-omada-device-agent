@@ -34,6 +34,10 @@ run "pytest" "$py" -m pytest -q
 for script in scripts/*.sh; do
   run "bash -n $script" bash -n "$script"
 done
+# Scripts that run on the AP use BusyBox ash, so check them as POSIX sh.
+for script in scripts/openwrt/*; do
+  run "sh -n $script" sh -n "$script"
+done
 
 if [ ${#failed[@]} -gt 0 ]; then
   echo "FAILED: ${failed[*]}" >&2
