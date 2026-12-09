@@ -1,8 +1,7 @@
 from dataclasses import dataclass, field
 
-from open_omada_device_agent.contexts.portal.domain import PortalClientState
+from open_omada_device_agent.contexts.portal.domain import PortalClientState, PortalSession
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
-from open_omada_device_agent.portal import PortalSession
 from open_omada_device_agent.adapters.outbound.openwrt.portal_enforcement import (
     NftablesPortalAdapter,
     PortalPolicy,
