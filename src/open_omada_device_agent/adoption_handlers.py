@@ -29,6 +29,7 @@ from .adoption_messages import (
 from .application.commands import ApplyDeviceConfigurationCommand
 from .contexts.lifecycle.application import ManagedSessionServices
 from .device_account import remember_user_account
+from .set_results import SET_RESULTS
 
 log = logging.getLogger("open_omada.adoption")
 
@@ -158,6 +159,7 @@ def _send_set_response(
         except RuntimeError:
             # No sequenceId to answer with, so nothing can be sent.
             return int(current_config_version or 0), 0, CONFIG_ERROR
+    SET_RESULTS.record(response_body)
     response = build_message(
         mac=services.settings.mac,
         msg_type=MessageType.SET_RESPONSE,
@@ -190,12 +192,18 @@ def _send_inform(
     dump_json: bool,
     services: ManagedSessionServices,
 ) -> None:
+    # The first INFORM after a SET reply asks for an answer: the answer
+    # proves the reply arrived (see set_results.py).
+    need_reply = need_reply or SET_RESULTS.needs_reply()
     try:
         body = _project_inform_body(services=services, need_reply=need_reply, started_at=started_at)
     except Exception:  # noqa: BLE001 - a telemetry fault must not end the agent
         # Skip this inform; the next one is tried at the usual interval.
         log.exception("Could not build INFORM_REQUEST; skipping this one")
         return
+    results = SET_RESULTS.take_for_inform(seq)
+    if results:
+        body["cfgResults"] = {"setResults": results}
     inform = build_message(
         mac=services.settings.mac,
         msg_type=MessageType.INFORM_REQUEST,

@@ -23,6 +23,7 @@ from .adapters.inbound.ecsp.protocol import (
 from .contexts.lifecycle.domain import ManagedState
 from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, account_for, remember_user_account
 from .contexts.lifecycle.application import ManagedSessionServices
+from .set_results import SET_RESULTS
 from .adoption_messages import (
     CONFIG_OK,
     _device_negotiation_body,
@@ -301,6 +302,7 @@ def run_v2_adoption(
     seq = 1
     started_at = time.monotonic()
     managed_ready = False
+    SET_RESULTS.start_session()
     inform_answered = False
     try:
         preconnect = build_message(
@@ -590,6 +592,10 @@ def run_v2_adoption(
 
             if msg_type == int(MessageType.INFORM_RESPONSE):
                 inform_answered = True
+                try:
+                    SET_RESULTS.confirm(int(header.get("seq")))
+                except (TypeError, ValueError):
+                    pass
             elif msg_type == int(MessageType.SET_REQUEST):
                 applied_config_version, applied_sequence_id, set_errcode = _send_set_response(
                     sock,

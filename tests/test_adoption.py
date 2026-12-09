@@ -209,6 +209,7 @@ def test_set_response_uses_request_body_sequence_and_config_version():
         "sequenceId": 2,
         "errcode": 0,
         "configVersion": 1,
+        "led": {"errCode": 0},
     }
 
 
@@ -228,6 +229,7 @@ def test_set_response_can_report_local_config_failure_without_advancing_version(
         "sequenceId": 14,
         "errcode": 1,
         "configVersion": 2,
+        "ssid_2G": {"errCode": 1, "ssid": []},
     }
 
 
@@ -245,6 +247,7 @@ def test_set_response_derives_absolute_version_from_config_version_inc():
         "sequenceId": 14,
         "errcode": 0,
         "configVersion": 3,
+        "led": {"errCode": 0},
     }
 
 
@@ -594,6 +597,7 @@ def test_set_response_keeps_version_for_one_off_commands():
         "sequenceId": 3,
         "errcode": 0,
         "configVersion": 15,
+        "rogueApScan": {"errCode": 0},
     }
 
 
