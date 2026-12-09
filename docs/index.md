@@ -19,7 +19,7 @@
 ## Scope
 
 The current implementation focuses on a reference access-point profile and the
-ECSP V2 family observed with Omada Network Application 6.2.x. It is not a claim
+ECSP V2 family observed with Omada Network Application 6.2.14 and 6.3.0 (6.3.0.111 and 6.3.0.112). It is not a claim
 of complete compatibility with every Omada controller release or device family.
 
 The project is conservative: a message family is advertised as supported only

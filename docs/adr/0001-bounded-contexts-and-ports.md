@@ -16,6 +16,9 @@ and portal contexts. Application use cases define structural ports. Concrete
 platform dependencies are wired in a small composition root. Keep temporary
 compatibility façades so protocol behavior can migrate incrementally.
 
+Update: the re-export façades were removed. See architecture.md, "Import
+paths".
+
 ## Consequences
 
 Domain behavior is testable without OpenWrt and the managed session no longer

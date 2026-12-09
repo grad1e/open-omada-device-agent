@@ -18,6 +18,8 @@ Do not commit or publish:
 - packet captures from networks you are not authorized to inspect;
 - managed-state files (`.omada-agent-state-*.json`, `.omada-device-mac`)
   containing sensitive deployment metadata;
+- `.omada-device-account-*.json`, which holds the site Device Account user
+  name and password hash;
 - logs made with `--dump-tx` or `--debug` (see below).
 
 The agent's managed-state file is designed not to store the Device Account
@@ -42,6 +44,9 @@ cut the AP off from the controller if they are wrong:
   reaches the controller from it. The rollback restores the whole
   `/etc/config/network` file, so other network changes made on the AP in
   those 3 minutes are undone too.
+- **Management VLAN** (`OMADA_CAP_MANAGEMENT_VLAN`, on by default) moves the
+  LAN address to the VLAN the controller sends. It is rolled back after 3
+  minutes if the agent cannot reach the controller.
 - **Captive portal** (openNDS) intercepts traffic on its bridge. The agent
   refuses to run it on the bridge that carries the uplink. Use a routed guest
   network (see [docs/captive-portal.md](docs/captive-portal.md)).

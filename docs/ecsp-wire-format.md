@@ -81,5 +81,9 @@ For example, a `SET_RESPONSE` currently uses:
 }
 ```
 
+The reply also has one entry per config section the SET sent, each with its
+own `errCode`, for example
+`"ssid_2G": {"ssid": [{"id": 5, "errCode": 0}], "errCode": 0}`.
+
 The header sequence correlates the transport-level exchange. The body sequence
 belongs to the controller's configuration synchronization model.

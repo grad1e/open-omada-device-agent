@@ -103,7 +103,7 @@ status is tracked separately in [protocol-status.md](protocol-status.md).
 
 ## Site-scoped discovery
 
-The tested Controller 6.2 family distinguishes a logical controller identifier
+The tested Controller 6.2 and 6.3 families distinguishes a logical controller identifier
 from a site-scoped destination identifier.
 
 The current agent keeps these concepts separate:
@@ -201,7 +201,7 @@ sequenceDiagram
     MGR-->>D: INIT_SYNC_RESULT_ACK(error=0)
 ```
 
-Open Omada advertises a small component set on purpose. If the agent claims a
+Open Omada advertises a component only when the agent applies it. If the agent claims a
 component without implementing its command/inform semantics, the controller can
 provision state the agent cannot apply correctly.
 

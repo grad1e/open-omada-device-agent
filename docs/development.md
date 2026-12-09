@@ -48,11 +48,11 @@ open-omada-agent
 ```
 
 Run it on the same network (LAN) as the controller: the agent finds the
-controller by broadcast. In `.env`, set at least `OMADA_DEVICE_PASSWORD`,
-and delete the example `OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` lines. The
-controller fills these in at adoption. A new device is adopted with `admin` /
-`admin`. Switch to the site Device Account password once it is Connected (see
-[Device Account authentication](configuration.md#device-account-authentication)).
+controller by broadcast. You don't need a password in `.env`. Delete the
+example `OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` lines: the controller fills
+these in at adoption. A new device is adopted with `admin` / `admin`. After
+adoption the controller sends the site Device Account and the agent saves it
+(see [Device Account authentication](configuration.md#device-account-authentication)).
 The password is never written to the managed-state file.
 
 Use a dedicated lab controller. `--dump-tx` logs complete ECSP JSON, including
