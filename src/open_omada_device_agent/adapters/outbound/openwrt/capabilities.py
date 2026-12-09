@@ -16,6 +16,7 @@ from dataclasses import replace
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import RadioBand
 from .iw_phy import DFS_REGIONS, parse_dfs_region, parse_iw_list
+from .status_led import StatusLed, find_status_led
 
 
 LOGGER = logging.getLogger("open_omada.openwrt.capabilities")
@@ -52,6 +53,7 @@ def detect_platform_capabilities(
     command_exists: CommandExists | None = None,
     command_output: CommandOutput | None = None,
     command_succeeds: CommandSucceeds | None = None,
+    status_led: Callable[[], StatusLed | None] = find_status_led,
 ) -> PlatformCapabilities:
     values = env if env is not None else os.environ
     which = command_exists or shutil.which
@@ -171,6 +173,7 @@ def detect_platform_capabilities(
             bool(
                 values.get("OMADA_LED_BRIGHTNESS_PATH", "").strip()
                 or values.get("OMADA_LED_TRIGGER_PATH", "").strip()
+                or (openwrt and status_led() is not None)
             ),
         ),
         supports_client_operations=_feature(
