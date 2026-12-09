@@ -234,8 +234,9 @@ re-export nothing.
 | `platform_capabilities` | `adapters.outbound.openwrt.capabilities`; `PlatformCapabilities` is in `application.contracts` |
 | `domain` | the `domain.py` of each context under `contexts/`, and `shared.domain` |
 
-`session_state.py` stays. It is not a re-export: it fills in the state file,
-MAC and controller host from `config`. Only its tests use it today.
+`session_state.py` (state helpers that took the state file and MAC from
+`config`, used only by tests) is gone too. Use
+`contexts.lifecycle.infrastructure.session_state.JsonSessionStateRepository`.
 
 ## Incremental projection debt
 
