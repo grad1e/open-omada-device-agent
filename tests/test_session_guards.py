@@ -108,3 +108,45 @@ def test_inform_that_cannot_be_built_is_skipped(monkeypatch):
     )
 
     assert sock.sent == b""
+
+
+def test_set_with_a_non_numeric_config_version_is_answered_as_failed():
+    request = _set_request(configVersion="v2", led={"enable": 1})
+
+    (_version, sequence_id, errcode), response = _send_set(request)
+
+    assert (sequence_id, errcode) == (3, CONFIG_ERROR)
+    assert response["body"]["errcode"] == CONFIG_ERROR
+    assert response["body"]["configVersion"] == 4
+
+
+def test_set_with_a_non_numeric_sequence_id_sends_nothing_and_keeps_going():
+    request = _set_request(sequenceId="abc")
+
+    sock = _Socket()
+    result = handlers._send_set_response(
+        sock,
+        request,
+        controller_id="controller-id",
+        current_config_version=4,
+        dump_json=False,
+        services=_services(),
+    )
+
+    assert result[2] == CONFIG_ERROR
+    assert sock.sent == b""
+
+
+def test_notify_with_a_non_numeric_id_raises_a_bad_message_error():
+    # The managed loop catches these and skips the message.
+    from open_omada_device_agent.adoption import _BAD_MESSAGE_ERRORS
+
+    request = {
+        "header": {"type": int(MessageType.NOTIFY_REQUEST), "seq": 7},
+        "body": {"nid": "x", "sub": 15},
+    }
+
+    with pytest.raises(_BAD_MESSAGE_ERRORS):
+        handlers._send_notify_reply(
+            _Socket(), request, controller_id="controller-id", dump_json=False, services=_services()
+        )

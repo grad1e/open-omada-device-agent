@@ -72,6 +72,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A controller message with a field that is not a number (for example a
+  `configVersion` or notify id) no longer stops the agent. The SET is
+  answered as failed, and a GET or NOTIFY that cannot be answered is
+  skipped.
 - A change to only the portal settings (for example the external portal
   URL) is now applied. Before, the agent reported it as applied without
   changing openNDS.

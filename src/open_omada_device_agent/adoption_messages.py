@@ -121,7 +121,14 @@ def _set_response_body(
     version_inc = body.get("configVersionInc")
 
     if absolute_version is not None:
-        applied_version = int(absolute_version)
+        try:
+            applied_version = int(absolute_version)
+        except (TypeError, ValueError):
+            if errcode == CONFIG_OK or current_config_version is None:
+                raise RuntimeError(f"SET_REQUEST has a bad configVersion={absolute_version!r}") from None
+            # A failed SET keeps the current version, so the bad value does
+            # not matter for the reply.
+            applied_version = int(current_config_version)
     elif version_inc is not None:
         if current_config_version is None and errcode != CONFIG_OK:
             # A failed SET never moves the version. With none known, report 0
