@@ -2,8 +2,8 @@
 
 ## Frame layout
 
-An ECSP frame, as implemented here, is a 4-byte unsigned big-endian payload
-length followed by UTF-8 JSON.
+In this agent, an ECSP frame is a 4-byte unsigned big-endian payload length
+followed by UTF-8 JSON.
 
 ```mermaid
 packet-beta
@@ -11,21 +11,21 @@ packet-beta
   32-95: "UTF-8 JSON payload ..."
 ```
 
-Equivalent pseudocode:
+In pseudocode:
 
 ```text
 payload = utf8(json(message))
 frame   = uint32_be(len(payload)) || payload
 ```
 
-The four-byte length field is not included in the declared JSON payload
-length.
+The declared length counts only the JSON payload, not the 4-byte length
+field itself.
 
 ## UDP discovery
 
-Each discovery datagram holds one complete ECSP frame. The implementation
-limits the discovery JSON payload to 2000 bytes, the validated controller-side
-boundary for this path.
+Each discovery datagram holds one whole ECSP frame. The agent keeps the
+discovery JSON payload to 2000 bytes or less. That is the controller's limit
+for this path, and it has been validated.
 
 ```text
 UDP datagram
@@ -36,8 +36,8 @@ UDP datagram
 
 ## TCP management channel
 
-The same length-prefixed frames are carried inside the established management
-TLS stream.
+The same length-prefixed frames travel inside the management TLS stream once
+it is open.
 
 ```mermaid
 flowchart LR
@@ -46,26 +46,27 @@ flowchart LR
     T --> N[TCP management connection]
 ```
 
-TLS is terminated before the ECSP frame decoder, so the codec works on the
-plaintext length prefix and JSON payload.
+TLS is unwrapped before the ECSP frame decoder, so the codec sees the plain
+length prefix and JSON payload.
 
 ## Decoder rules
 
-The current codec rejects:
+The codec rejects:
 
-- frames shorter than the four-byte prefix;
-- declared lengths that do not match the actual payload;
-- invalid UTF-8/JSON;
-- JSON roots that are not objects;
-- TCP payload lengths outside the configured safety boundary.
+- frames shorter than the 4-byte prefix
+- a declared length that does not match the actual payload
+- invalid UTF-8 or JSON
+- a JSON root that is not an object
+- a TCP payload length of 0, or over the fixed limit of 8 MiB
+  (`MAX_TCP_PAYLOAD`)
 
 ## Correlation
 
-Some response families mirror the request `header.seq`. Configuration
-messages also carry a body-level `sequenceId`. These are separate fields; don't
-conflate them.
+Some replies copy the request's `header.seq`. Configuration messages also
+carry a `sequenceId` in the body. These are two different fields, so don't
+mix them up.
 
-For example, a `SET_RESPONSE` currently uses:
+For example, a `SET_RESPONSE` looks like this:
 
 ```json
 {
@@ -85,5 +86,5 @@ The reply also has one entry per config section the SET sent, each with its
 own `errCode`, for example
 `"ssid_2G": {"ssid": [{"id": 5, "errCode": 0}], "errCode": 0}`.
 
-The header sequence correlates the transport-level exchange. The body sequence
-belongs to the controller's configuration synchronization model.
+The header `seq` matches a reply to its request on the wire. The body
+`sequenceId` belongs to the controller's configuration sync.

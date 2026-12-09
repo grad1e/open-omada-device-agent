@@ -1,7 +1,8 @@
 # Architecture
 
-The agent uses bounded contexts with ports and adapters. Each class has one
-import path: the module that defines it. There are no re-export modules.
+The agent is split into bounded contexts, with ports and adapters between
+them. Each class has one import path, the module that defines it. There are
+no re-export modules.
 
 ## Bounded contexts
 
@@ -17,18 +18,18 @@ flowchart LR
   Lifecycle --> Inform
 ```
 
-| Context | Responsibility | Public API |
+| Context | What it holds | Public API |
 |---|---|---|
-| Device | identity, profile contract, advertised capabilities | `contexts.device.domain` |
-| Lifecycle | explicit controller-session states and reconnect persistence model | `contexts.lifecycle` |
-| Wireless | radio, SSID, security and SSID network intent | `contexts.wireless` |
-| Networking | management/SSID VLAN and DHCP Option 82 intent | `contexts.networking` |
-| Clients | unified state merged from DHCP and hostapd observations | `contexts.clients` |
-| Portal | captive policy and authentication state | `contexts.portal` |
+| Device | identity, the profile contract, advertised capabilities | `contexts.device.domain` |
+| Lifecycle | controller session states, and the state saved for reconnects | `contexts.lifecycle` |
+| Wireless | what the controller wants for radios, SSIDs, security and SSID networks | `contexts.wireless` |
+| Networking | what the controller wants for management VLAN, SSID VLAN and DHCP Option 82 | `contexts.networking` |
+| Clients | one client state merged from DHCP and hostapd observations | `contexts.clients` |
+| Portal | captive portal policy and authentication state | `contexts.portal` |
 
-Telemetry is a projection, not a bounded context: collectors produce
-observations and `projections.inform.InformAssembler` creates the controller
-read model.
+Telemetry is not a bounded context. Collectors produce observations, and
+`projections.inform.InformAssembler` turns them into what the controller
+reads.
 
 ## Dependency direction
 
@@ -46,15 +47,15 @@ flowchart TD
   Application -. repository port .-> Persistence
 ```
 
-Domain modules use the standard library and the minimal shared kernel only.
-Application modules define needs as structural `Protocol` ports. Concrete UCI,
-nftables, sysfs, ubus, dnsmasq and JSON-file code is selected only by
-`bootstrap.runtime`.
+Domain modules use only the standard library and the small shared kernel.
+Application modules state what they need as structural `Protocol` ports. The
+code that talks to UCI, nftables, sysfs, ubus, dnsmasq and JSON files is
+picked in one place, `bootstrap.runtime`.
 
-The CLI snapshots environment variables into an immutable `AgentSettings` and
-passes it to `build_runtime(settings)`. Lifecycle, profiles, repositories, and
-configured OpenWrt adapters receive that snapshot explicitly; they do not read
-the global environment configuration during orchestration.
+The CLI reads the environment once into an immutable `AgentSettings` and
+passes it to `build_runtime(settings)`. Lifecycle, profiles, repositories and
+the OpenWrt adapters get that snapshot passed in. They do not read the
+environment themselves while they run.
 
 ## Controller-to-platform path
 
@@ -71,21 +72,23 @@ flowchart LR
   WP --> SYS[sysfs / ubus commands]
 ```
 
-`OpenWrtPortalRuntime` prefers openNDS when it is installed. It translates
-Omada free-policy rules into openNDS policy and, when the Controller supplies a
-portal URL, writes a small ThemeSpec redirect. The ThemeSpec maps openNDS FAS
-variables to the TP-Link EAP External Portal query parameters. The external
-portal server must preserve those parameters before it authorizes the client
-through the Controller. The older nftables-only fallback is skipped so that two
-captive enforcement engines don't overlap.
+`OpenWrtPortalRuntime` uses openNDS when it is installed. It turns Omada
+free-policy rules into openNDS policy. When the controller sends a portal URL,
+it also writes a small ThemeSpec redirect. The ThemeSpec maps openNDS FAS
+variables to the query parameters of the TP-Link EAP External Portal. The
+external portal server must keep those parameters until it authorizes the
+client through the controller. With openNDS in use, the older nftables-only
+fallback is skipped, so two captive portals never run at once.
 
-`adapters.inbound.ecsp` is an anti-corruption layer. Raw mappings are accepted
-only at framing and mapper boundaries. The mapper emits typed radio, WLAN,
-networking, portal and client intents. Unknown raw properties are retained only
-for compatibility/debugging and never drive shell interpolation.
+`adapters.inbound.ecsp` is an anti-corruption layer: it keeps the
+controller's raw JSON out of the rest of the code. Raw mappings are accepted
+only in framing and in the mappers. The mapper emits typed radio, WLAN,
+networking, portal and client intents. Unknown raw properties are kept only
+for compatibility and debugging, and never go into a shell command.
 
-The ECSP session runs in three modules. All of them log as
-`open_omada.adoption`.
+The ECSP session runs in three modules. `adoption.py` and
+`adoption_handlers.py` log as `open_omada.adoption`.
+`adoption_messages.py` does not log.
 
 | Module | Holds |
 | --- | --- |
@@ -114,10 +117,13 @@ sequenceDiagram
   ECSP-->>Controller: correlated SET_RESPONSE
 ```
 
-The protocol session no longer constructs concrete UCI, portal, LED or client
-control adapters. `ApplyDeviceConfiguration` selects the required ports and
-stops on the first failed reconciliation. The existing ECSP error mapping at
-the boundary is unchanged.
+The protocol session does not build any UCI, portal, LED or client control
+adapter itself. `ApplyDeviceConfiguration` picks the ports a SET needs. It
+first runs each port's preflight check, if it has one. A failed preflight
+stops the SET before any port changes the AP. Then it reconciles each port in
+turn and stops at the first one that fails, which may already have changed
+the AP. Unsupported keys fail the SET only after the supported ones are
+applied.
 
 ## Telemetry and inform flow
 
@@ -135,20 +141,27 @@ flowchart LR
   DTO --> Wire[ECSP serializer / TLS]
 ```
 
-Collection, merged state, and projection are separate. A future Linux or
-firmware adapter can replace collectors in the composition root without
-changing the inform assembler or managed-session protocol.
+Collecting, merging and projecting are separate steps. A future Linux or
+firmware adapter can swap the collectors in the composition root without
+touching the inform assembler or the managed session.
 
 ## Ports and adapters
 
-The application ports are `ConfigurationPort`, `CapabilityDetector`,
-`InformProvider`, and `SessionStateRepository`. The cross-context
-`ApplyDeviceConfiguration` orchestrator consumes the configuration ports, which
-`OpenWrtUciAdapter`, `OpenWrtPortalRuntime`, `SysfsLedAdapter`, and
-`OpenWrtClientControlAdapter` implement. `InformAssembler` receives callable
-observation ports. Managed state lives in the lifecycle domain; the injected
-`JsonSessionStateRepository` adapter under `contexts.lifecycle.infrastructure`
-persists it.
+`ConfigurationPort` and `CapabilityDetector` are in
+`application.configuration`. `InformProvider` and `SessionStateRepository` are
+in `contexts.lifecycle.application`.
+
+`ApplyDeviceConfiguration` works across contexts and uses the configuration
+ports. They come in two groups, both built in `bootstrap.runtime`:
+
+- Platform ports: `OpenWrtUciAdapter` and `OpenWrtPortalRuntime`.
+- Command ports: `SysfsLedAdapter`, `OpenWrtClientControlAdapter`, and the
+  OpenWrt adapters for the rogue AP scan, Network Check, WLAN Optimization,
+  SNMP, usteer, Non-Stick Roaming, LLDP, time zone, IP Settings and IPv6.
+
+`InformAssembler` gets its observations through callables. Managed state
+lives in the lifecycle domain. `JsonSessionStateRepository`, under
+`contexts.lifecycle.infrastructure`, saves it and is passed in at startup.
 
 ### OpenWrt wireless modules
 
@@ -167,7 +180,7 @@ these modules:
 | `uci_mac_filter.py` | MAC filter lists |
 | `uci_schedule.py` | WLAN schedule |
 
-They all log as `open_omada.openwrt.uci`.
+`uci.py`, `uci_radio.py` and `uci_rates.py` log as `open_omada.openwrt.uci`.
 
 ### OpenWrt portal modules
 
@@ -181,23 +194,24 @@ names that portal expects.
 
 ### Add a platform
 
-Implement the application ports with platform-native APIs, add observation
-collectors, then select them in `bootstrap.runtime`. Do not change ECSP framing,
-configuration mapping, or domain models for platform command syntax.
+Implement the application ports with the platform's own tools, add
+observation collectors, then pick them in `bootstrap.runtime`. Don't change
+ECSP framing, configuration mapping or domain models to fit a platform's
+command syntax.
 
 ### Add a device profile
 
-Implement `DeviceProfile` and provide identity, static information and a
-conservative components map. Inject it at composition. Lifecycle and ECSP must
-not branch on a model name. The current runtime uses
-`GenericOpenWrtAccessPointProfile`; replacing it does not require changing
+Implement `DeviceProfile` with an identity, static information and a
+conservative components map, and pass it in at startup. Lifecycle and ECSP
+code must not branch on a model name. The runtime uses
+`GenericOpenWrtAccessPointProfile` today. Replacing it needs no change to
 discovery or adoption.
 
 ### Add an ECSP family
 
-Add its wire identifier/DTO under `adapters.inbound.ecsp`, map it to a typed
-application command, add a handler invoking a use case, and advertise the
-component only after its behavior is implemented.
+Add its wire identifier and DTO under `adapters.inbound.ecsp`, map it to a
+typed application command, and add a handler that calls a use case. Advertise
+the component only once the agent really does what it promises.
 
 ## Import paths
 
@@ -225,9 +239,12 @@ MAC and controller host from `config`. Only its tests use it today.
 
 ## Incremental projection debt
 
-OpenWrt wireless telemetry still translates some host observations directly to
-legacy Omada inform keys, and client payload serialization remains colocated
-with the client observation adapter. A later behavior-preserving migration
-should introduce typed wireless observations and move those two serializers
-fully into `projections.inform`. This is an explicit migration seam, not a
-contract for new platform adapters.
+Two parts of the inform still skip the projection:
+
+- OpenWrt wireless telemetry turns some host observations straight into
+  legacy Omada inform keys.
+- The client payload is still built next to the client observation adapter.
+
+A later change, with no change in behavior, should add typed wireless
+observations and move both into `projections.inform`. New platform adapters
+should not copy this pattern.
