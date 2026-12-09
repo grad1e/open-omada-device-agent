@@ -442,3 +442,31 @@ def test_management_vlan_reaches_the_command_ports():
 
     assert len(commands.calls) == 1
     assert platform.calls == []
+
+
+def test_apply_configuration_runs_platform_ports_for_portal_config_only():
+    # A SET with only portalConfigList (an edit to the portal page) must reach
+    # the portal runtime, not be acknowledged without being applied.
+    from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+
+    platform = RecordingPort(Result(changed=True))
+    commands = RecordingPort()
+    use_case = ApplyDeviceConfiguration(
+        capability_detector=object,
+        platform_ports=(platform,),
+        command_ports=(commands,),
+    )
+
+    result = use_case.execute(
+        parse_config_body(
+            {
+                "sequenceId": 1,
+                "configVersionInc": 1,
+                "portalConfigList": [{"externalPortalServer": "https://portal.example.com/login"}],
+            }
+        )
+    )
+
+    assert result.applied is True
+    assert len(platform.calls) == 1
+    assert commands.calls == []
