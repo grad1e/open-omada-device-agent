@@ -11,6 +11,7 @@ def test_runtime_uses_injected_settings_for_profile_and_repository(tmp_path):
         AgentSettings.from_environment(),
         mac="02:00:00:00:12:34",
         device_name="injected-ap",
+        model="EAP110",  # a fixed model: "auto" makes a new settings object
         state_file=tmp_path / "managed.json",
     )
 

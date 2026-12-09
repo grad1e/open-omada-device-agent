@@ -1,7 +1,12 @@
 # Configuration Reference
 
 The agent reads its settings from `OMADA_*` environment variables. It also
-loads a local `.env` file with `python-dotenv`. To start, copy the template:
+loads a local `.env` file with `python-dotenv`.
+
+Every setting is optional. The defaults suit an OpenWrt AP on the same network
+(LAN) as the controller: the agent picks the Omada model and the radio bands
+from the AP itself, and finds its status LED. To change a setting, copy the
+template, where every line is commented out, and uncomment only what you need:
 
 ```bash
 cp .env.example .env
@@ -41,7 +46,7 @@ characters and Site IDs 24 characters.
 | `OMADA_DEVICE_MAC` | MAC of `OMADA_OPENWRT_LAN_BRIDGE` (`br-lan`) at first start, then the value saved in `OMADA_DEVICE_MAC_FILE`; `02:00:00:00:00:01` when that interface is missing. A set value may use `:`, `-` or no separator; an invalid one stops the agent |
 | `OMADA_DEVICE_MAC_FILE` | `.omada-device-mac` (in the agent directory). Delete it to pick up a new bridge MAC |
 | `OMADA_DEVICE_NAME` | `OpenOmada-AP`. Optional. It is sent to the controller in discovery, adoption and informs. Controller 6.3.0.111 and 6.3.0.112 list the AP by its MAC address until you rename it there (Observed). It is also the openNDS gateway name unless `OMADA_OPENNDS_GATEWAY_NAME` is set. Portal clients get the controller's login page, not an openNDS page, so they don't see it (Observed: lab, 6.3.0.112, built-in portal with No Authentication). Whether other controller versions or pages show it is Unknown |
-| `OMADA_DEVICE_MODEL` | `EAP110`. `auto` picks the closest Omada AP model from the radios (see below) |
+| `OMADA_DEVICE_MODEL` | `auto`: the closest Omada AP model from the radios (see below). EAP110 when no radio is found |
 | `OMADA_DEVICE_MODEL_VERSION` | `4.0` |
 | `OMADA_DEVICE_HARDWARE_VERSION` | `4.0` |
 | `OMADA_DEVICE_FIRMWARE_VERSION` | `5.0.4` |
@@ -172,7 +177,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | Variable | Default | Description |
 | --- | --- | --- |
 | `OMADA_PLATFORM` | `auto` | `auto`, `openwrt`, or `generic` capability detection |
-| `OMADA_RADIO_BANDS` | `2g` | Comma-separated supported AP bands: `2g,5g,5g2,6g` |
+| `OMADA_RADIO_BANDS` | from uci | Comma-separated supported AP bands: `2g,5g,5g2,6g`. Unset: the `band` of each radio in `/etc/config/wireless`, in order, with a second 5 GHz radio as `5g2`; `2g` if there is none |
 | `OMADA_MAX_SSIDS` | `4` | Manual upper bound for SSIDs the platform adapter will accept on each radio. On OpenWrt, `iw list` can reduce this automatically when the radio does not support multiple AP interfaces. |
 | `OMADA_CAP_WLAN` | auto on OpenWrt with `uci` | Enable WLAN/radio UCI reconciliation |
 | `OMADA_CAP_WPA2_PSK` | auto on OpenWrt with `uci` | Accept WPA-Personal WLANs: WPA-PSK, WPA2-PSK and WPA/WPA2-PSK, with Auto (TKIP+AES) or AES |
