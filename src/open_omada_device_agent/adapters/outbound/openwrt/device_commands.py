@@ -109,7 +109,7 @@ class SysfsLedAdapter:
             if update.led.enabled is not None:
                 log.warning(
                     "Ignoring led.enable=%s: LED control capability is disabled "
-                    "(set OMADA_LED_BRIGHTNESS_PATH to enable it)",
+                    "(no status LED found; set OMADA_LED_BRIGHTNESS_PATH)",
                     update.led.enabled,
                 )
             return DeviceCommandResult(applied=True, changed=False)

@@ -23,7 +23,6 @@ COUNTRY=
 FREE_KB=106000
 NO_ROOT_PASSWORD=1
 FLASH_MAC=
-LED=red:status
 """
 
 GENERIC_DETECT = """RELEASE=24.10.4
@@ -235,7 +234,8 @@ def test_jio_fresh_install_end_to_end(fake):
     assert first["OMADA_WIFI_COUNTRY"] == "IN"
     assert "OMADA_DEVICE_NAME" not in first
     assert "named by its MAC address" in result.stdout
-    assert first["OMADA_LED_BRIGHTNESS_PATH"] == "/sys/class/leds/red:status/brightness"
+    # The agent finds the status LED itself, so setup writes no LED lines.
+    assert "OMADA_LED_BRIGHTNESS_PATH" not in first
 
     final = env_of(fake / ".env.ap")
     assert final["OMADA_DEVICE_PASSWORD"] == "admin"

@@ -263,9 +263,6 @@ EOF
     if [ -n "$LABEL_MAC" ]; then
         printf '\n# MAC from the label (this unit has none in flash).\nOMADA_DEVICE_MAC=%s\n' "$LABEL_MAC"
     fi
-    if [ -n "$LED" ]; then
-        printf '\n# LED used for Locate.\nOMADA_LED_BRIGHTNESS_PATH=/sys/class/leds/%s/brightness\nOMADA_LED_TRIGGER_PATH=/sys/class/leds/%s/trigger\n' "$LED" "$LED"
-    fi
 }
 
 write_env() {
@@ -358,7 +355,6 @@ if grep -q u-boot-env /proc/mtd 2>/dev/null && [ -f /lib/functions/system.sh ]; 
     . /lib/functions/system.sh
     echo "FLASH_MAC=$(mtd_get_mac_ascii u-boot-env mac 2>/dev/null)"
 fi
-[ -e /sys/class/leds/red:status/brightness ] && echo "LED=red:status"
 true
 '
 
@@ -390,7 +386,7 @@ connect() {
         die "$AP is not running OpenWrt. Install OpenWrt first."
     fi
     RELEASE=""; BOARD=""; MODEL=""; LAN_PROTO=""; LAN_IP=""; AP_BANDS=""
-    AP_COUNTRY=""; FREE_KB=""; NO_ROOT_PASSWORD=""; FLASH_MAC="unknown"; LED=""
+    AP_COUNTRY=""; FREE_KB=""; NO_ROOT_PASSWORD=""; FLASH_MAC="unknown"
     local line key value
     while IFS= read -r line; do
         key="${line%%=*}"; value="${line#*=}"
@@ -405,7 +401,6 @@ connect() {
             FREE_KB) FREE_KB="$value" ;;
             NO_ROOT_PASSWORD) NO_ROOT_PASSWORD=1 ;;
             FLASH_MAC) FLASH_MAC="$value" ;;
-            LED) LED="$value" ;;
         esac
     done <<EOF
 $out
@@ -678,7 +673,6 @@ review_and_write() {
     echo "  Radios            $BANDS"
     echo "  Wi-Fi country     $COUNTRY"
     [ -n "$LABEL_MAC" ] && echo "  MAC for Omada     $(upper "$LABEL_MAC")"
-    [ -n "$LED" ] && echo "  Locate LED        $LED"
     echo
     confirm "Save these settings to $ENV_FILE and install the agent?" Y || die "Stopped. Nothing was installed."
     write_env

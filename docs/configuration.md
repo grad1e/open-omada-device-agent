@@ -447,22 +447,26 @@ clients don't linger as active clients in Omada.
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `OMADA_LED_BRIGHTNESS_PATH` | empty | sysfs brightness file for `led.enable` |
+| `OMADA_LED_BRIGHTNESS_PATH` | found | sysfs brightness file for `led.enable` |
 | `OMADA_LED_ON_VALUE` | `1` | Value written when Controller enables the LED |
 | `OMADA_LED_OFF_VALUE` | `0` | Value written when Controller disables the LED |
-| `OMADA_LED_TRIGGER_PATH` | empty | sysfs trigger file for `led.locate` |
+| `OMADA_LED_TRIGGER_PATH` | found | sysfs trigger file for `led.locate` |
 | `OMADA_LED_LOCATE_TRIGGER` | `timer` | Trigger value while locate is active |
 | `OMADA_LED_DEFAULT_TRIGGER` | `none` | Trigger value restored when locate stops |
 
-On OpenWrt, use the LED the image marks as its running status light. The
-device-tree alias names it: `cat /proc/device-tree/aliases/led-running` gives a
-node such as `/leds/led-0`, and `/sys/class/leds/` lists it by color, for
-example on a JioRouter AX6000 (Observed):
+Leave both paths unset on OpenWrt. The agent then uses the LED the image
+marks as its running status light. It follows the device-tree alias
+`led-running` (or `led-boot`) to a node such as `/leds/led-0`, and finds the
+LED in `/sys/class/leds/` by the node's `label`, or by its color and function.
+On a JioRouter AX6000 that is `red:status` (Observed). The agent logs
+`Status LED: <name>` at start. Set the paths only to use another LED:
 
 ```sh
-OMADA_LED_BRIGHTNESS_PATH=/sys/class/leds/red:status/brightness
-OMADA_LED_TRIGGER_PATH=/sys/class/leds/red:status/trigger
+OMADA_LED_BRIGHTNESS_PATH=/sys/class/leds/green:status/brightness
+OMADA_LED_TRIGGER_PATH=/sys/class/leds/green:status/trigger
 ```
+
+If neither is set and the board names no status LED, LED control is off.
 
 When Locate stops, the trigger is restored first and then the last On/Off
 setting, because Linux turns an LED off when its trigger is set to `none`.

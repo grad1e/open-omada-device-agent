@@ -18,6 +18,7 @@ from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
+from ..adapters.outbound.openwrt.status_led import find_status_led
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from ..adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
@@ -218,8 +219,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             ),
             command_ports=(
                 SysfsLedAdapter(
-                    brightness_path=settings.led_brightness_path,
-                    trigger_path=settings.led_trigger_path,
+                    **_led_paths(settings),
                     on_value=settings.led_on_value,
                     off_value=settings.led_off_value,
                     locate_trigger=settings.led_locate_trigger,
@@ -279,3 +279,14 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         notifications=notifications,
         session_reset=session_reset,
     )
+
+
+def _led_paths(settings: AgentSettings) -> dict[str, str]:
+    """The LED files from .env, or the status LED the device tree names."""
+    if settings.led_brightness_path or settings.led_trigger_path:
+        return {"brightness_path": settings.led_brightness_path, "trigger_path": settings.led_trigger_path}
+    led = find_status_led()
+    if led is None:
+        return {"brightness_path": "", "trigger_path": ""}
+    log.info("Status LED: %s (from the device tree)", led.name)
+    return {"brightness_path": led.brightness_path, "trigger_path": led.trigger_path}
