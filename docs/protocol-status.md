@@ -118,7 +118,7 @@ identifiers are known.
 
 Status: ✅
 
-- Site-scoped UDP discovery implemented.
+- Site-scoped UDP discovery is implemented.
 - Broadcast discovery: DISCOVERY goes to `255.255.255.255:29810` with `SO_BROADCAST`, as a real EAP finds its controller. There is no controller address setting. `OMADA_CONTROLLER_HOST` from older versions is ignored with a warning.
   - The agent adopts with the host that sent the `PRE_ADOPT_REQUEST` (the UDP source address), and asks that host for `/api/info` when `header.dest` is missing.
   - The adopting controller's address goes into the state file. A restart reconnects to it over TCP, without a broadcast.
@@ -129,14 +129,15 @@ Status: ✅
   - Validated (same lab, the Jio on OpenWrt 25.12, on the same LAN as the Mac): after a Forget the Jio broadcast as a factory device, the controller in Docker on the Mac listed it as Pending, and it adopted on the first click. So a LAN broadcast from another host reaches a controller in Docker on a Mac (its UDP 29810 is published on the host).
   - Observed: the home controller (6.3.14.2, a gateway on the same LAN) also listed a broadcasting test AP as Pending. Any controller on the LAN sees the AP, as with an EAP.
   - Not tested: on OpenWrt, and with two controllers that both send PRE_ADOPT (the agent takes the first; the other is not answered while the first session runs, Inferred from the code).
-  - The AP's own address in DISCOVERY and INFORM is the source address the kernel picks for the controller (or the broadcast address). It is cached for 60 s. If no address can be found, the agent sends 0.0.0.0 and tries again after 5 s. Before, it kept 0.0.0.0 for the full 60 s, so a new AP whose first discovery ran before its network was up showed 0.0.0.0 in the Pending list for up to a minute (Observed: JioRouter AX6000 after a wpad swap, lab 6.3.0.112). Tested: unit tests only.
+  - The AP's own address in DISCOVERY and INFORM is the source address the kernel picks for the controller (or the broadcast address). It is cached for 60 s. If no address can be found, the agent sends 0.0.0.0 and tries again after 5 s. Tested: unit tests only.
+    - Before, it kept 0.0.0.0 for the full 60 s. So a new AP whose first discovery ran before its network was up showed 0.0.0.0 in the Pending list for up to a minute (Observed: JioRouter AX6000 after a wpad swap, lab 6.3.0.112).
   - Limit: a broadcast does not cross a router. A controller in another subnet or the cloud cannot find the AP until the agent reads DHCP option 138 (see [Controller in another subnet](#controller-in-another-subnet)).
 
 ### Pre-adopt
 
 Status: ✅
 
-- `adoptPort` honored.
+- The agent uses the `adoptPort` the controller sends.
 - The controller ID comes from `header.dest`. The PRE_ADOPT_REQUEST body has only `mac`, `ip` and `adoptPort` (Inferred from the controller's message class).
 - Controller 6.3.14.2 left `header.dest` out (Observed: JioRouter AX6000, a fresh adopt after Forget). With no `header.dest` and no `OMADA_CONTROLLER_ID`, the agent reads `result.omadacId` from `https://<controller>/api/info`, trying port 443 and then 8043. That page answers without a sign-in. It follows `OMADA_TLS_VERIFY` and `OMADA_TLS_CA_FILE`.
   - Validated: `omadacId` from `/api/info` equals the `header.dest` that Controller 6.3.0.112 sends (lab, port 8043). 6.3.14.2 answers on port 443 (home controller).
@@ -155,7 +156,7 @@ Status: ✅
 
 Status: ✅
 
-- First adoption and `rebuild=1` managed reconnect.
+- Handles the first adoption and the `rebuild=1` managed reconnect.
 
 ### Device verification
 
@@ -176,13 +177,13 @@ Status: ✅
 
 Status: ✅
 
-- Mutual auth checked before success.
+- The agent checks mutual authentication before it reports success.
 
 ### Device negotiation
 
 Status: ✅
 
-- Conservative AP component map.
+- The agent reports a conservative AP component map.
 - `devCap` (mimo, supportRadioMode, supportOFDMA), `radioCap` (mimo, ofdma, mcsLevel, `maxPow` = highest usable channel `mPow` from `iw phy`; the controller's Tx Power range and High/Auto use it) and `channelInfo` (channels, width/band/DFS flags, max power) are built from `iw list` and `iw reg get`.
 - Values follow real EAPs of the same Wi-Fi generation (Observed: EAP650 adopt data; Validated: lab adoption as EAP683 UR on Controller 6.3.0.111).
 
@@ -190,7 +191,7 @@ Status: ✅
 
 Status: ✅
 
-- Config/version metadata consumed.
+- The agent reads the config and version metadata.
 
 ### Initial sync result
 
@@ -206,29 +207,99 @@ Status: 🟡
 - Clients without `rssi` are left out until hostapd reports one.
 - Client fields for the controller's client health score (controller 6.3.0.112 health code read with `javap`, Observed):
   - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
-  - `rxR`, `txR`: kbit/s. hostapd's `get_clients` reports units of 10 bit/s, so the agent divides by 100. Validated: hostapd 120090000 and 1800000 matched `iw station dump` 1200.9 and 18.0 Mbit/s for the same clients. Before the fix the controller showed a phone's rate as 72060 Mbps. hostapd's rate is the last one used, so an idle phone can show a low rate (18 Mbit/s seen). Observed: the EAP225 also sends its current rate, not a fixed maximum. An idle iPhone 1 m from it, at a steady -28 dBm, showed `txR` 650000, then 702000, 780000 and 866000 kbit/s over 4 minutes in the lab client list. With the phone locked to the EAP225 and moved to a far room (-71 to -78 dBm), the same values fell to 108000 to 390000 kbit/s.
-  - `aTime`: how long the association took, in ms. The score is 10 under 2000 ms and drops to 1 at 11000 ms (Observed: controller 6.3.0.112 health code). hostapd's `get_clients` does not report it. The agent subscribes to hostapd's ubus events on each interface and times each client from its first `auth` or `assoc` request to `sta-authorized` (the end of the WPA handshake). It keeps that value while the client stays connected. Observed: an EAP225 in the lab reported 10 to 90 ms (lab controller health records, 2026-12-05 to 2026-12-07). Inferred: an EAP measures the same span, without DHCP. A client that joined before the agent started, or whose join spans the watcher's 1-minute renewal, has no `aTime` until it joins again. Validated (lab, 2026-12-08, lab Jio, 6.3.0.112): the agent timed three joins at 93, 107 and 2451 ms (the slow one finished its WPA handshake 2 s after associating, while moving between bands). In the next 10-minute health slot both phones on the Jio got `associationTimeScore` 10, with `avgAssociationTime` 515 and 77. In every earlier slot it was -1. Unknown: how the controller turns the sent values into its average.
-  - `pm` and `txT`: the client's Wi-Fi mode and activity. The controller stores `pm` as `wifiMode` and `txT` as `activity` (Observed: controller 6.3.0.112 client code read with `javap`). The `wifiMode` numbers are 0 11a, 1 11b, 2 11g, 3 11na, 4 11ng, 5 11ac, 6 11axa, 7 11axg, 8 11beg, 9 11bea (Observed: the controller's enum). The agent takes `pm` from the band and hostapd's `get_clients` flags `ht`, `vht`, `he` and `eht`. hostapd does not tell 11b from 11g, so a 2.4 GHz client without HT is sent as 11g. `txT` is the bytes per second sent to the client since the previous read, from the same counter as `down`. The EAP225 sent `pm` 5 for an 11ac phone on 5 GHz (Observed, 140 samples). Its `txT` did not follow the 30-second average of its own byte counters, so it is likely a short-term rate (Inferred). A client gets no `txT` on its first read or when its counter went down. Validated (lab Jio, 2026-12-09, 6.3.0.112): four clients got `pm` 5, 6, 4 and 7 (11ac and 11ax on 5 GHz, an 11n smart plug and an 11ax phone on 2.4 GHz), `txT` was 0 to 54 bytes/s for idle clients, and the controller logged no errors. Not tested: how the controller shows them. The client VLAN is now sent as `vlan`, the key the controller reads. It was sent as `vid`, which the controller ignores, but no source fills it yet (Observed: controller DTO; the EAP225 sent `vlan` 0). See [Other client keys](#other-client-keys) for the keys the agent does not send.
-  - `connRec`: one record per finished join, sent once in the next INFORM, as an EAP does (Observed: the EAP225-Outdoor's INFORMs read on the lab controller, 2026-12-08). Shape: `{ssidTbl: [{index, ssid}], bssidTbl: [], record: [{mac, items: [{rid, ssidIndex, bssidIndex, step, totalDur, errItems}]}]}`. Each `errItems` entry is `{errCode, t, dur, srvDelay, rssi, srvIp}`, with `t` the step's start in epoch ms and `dur` in ms. The top 4 bits of `errCode` name the step and the low bits the result, 1 for success (Observed: controller 6.3.0.112 anomaly code read with `javap`): `0x10000001` authentication, `0x20000001` association, `0x50000001` 4-way handshake. The EAP225 sends all three for an open SSID too, with `bssidIndex` 0, an empty `bssidTbl`, `step` 1 and 0 in `srvDelay`, `rssi` and `srvIp`. The agent copies that. Its steps come from the same hostapd events as `aTime`: authentication takes 0 ms, the association runs from the first `auth` to the first `assoc`, and the handshake from there to `sta-authorized`. A join without an `auth` event has no authentication step. Up to 64 joins wait for the next INFORM, and a lost INFORM loses its records. `step` is the kind of record: 1 a Wi-Fi join, 2 DHCP, 3 the client leaving (Observed: EAP225, 2026-12-09; it matches the order of the controller's step names). A wrong Wi-Fi password is sent too. Observed (EAP225, three wrong tries on a WPA2 SSID): one `step` 1 record per try, with the handshake step `0x50000072` and `dur` about 4040 ms. The low bits 0x72 = 114 are `INCORRECT_PASSWORD` in the controller's code. hostapd sends a `key-mismatch` event for each handshake try with a wrong key (Observed: OpenWrt 25.12 `wpad`, up to 4 per try about 1 s apart, then nothing or `local-deauth`). The agent ends the try at the client's next `auth` or `assoc`, at `deauth`, `disassoc` or `local-deauth`, or after 30 s. Its handshake runs from `assoc` to the last `key-mismatch`, so it is about 1 s shorter than the EAP's (Inferred: the EAP's includes its last retry timeout). A try with a wrong key gives no `aTime`, and the next try starts a new timer. Validated (lab Jio, 2026-12-09, 6.3.0.112): three wrong tries from a phone gave three records with `0x50000072` and a handshake of about 3010 ms, then the right try gave a normal record. The controller logged no errors. Unknown: where the controller shows failed joins. For the EAP225's wrong tries as for the agent's, the client health slot kept `connectScore` 0 and `onboardingTimeScore` 10, and the lab's anomaly log had no new events. Not sent yet (see [Other `connRec` records](#other-connrec-records)): DHCP, the client leaving, and other failures. Validated (lab, 2026-12-08, lab Jio and EAP225, 6.3.0.112): a phone rejoined the EAP225 (record 0, 11 and 47 ms) and 2 minutes later the Jio (record 0, 8 and 87 ms, sent 1 s after the join). Both records have the same shape, and the controller logged no errors. In the phone's next 10-minute health slot the controller changed `assocTime` and `authTime` from 5 and 47 (an older EAP join) to 9 and 71, between the EAP's and the Jio's values. So it uses the agent's record. Unknown: how it combines two records in one slot.
-  - `radioAccess`: one entry per radio, `{rid, devNum, probeReqNum, authNum}`, counted since the last INFORM (Observed: EAP225-Outdoor INFORMs on the lab controller, 2026-12-09; the counts start again each INFORM, both radios are listed with zeros when nothing was heard). The controller reads `devNum` as the number of devices around the AP and `authNum` in its client association and connection anomaly checks; `probeReqNum` goes only to TP-Link's usage statistics upload (Observed: controller 6.3.0.112 code). The agent counts hostapd `probe` events for `probeReqNum` and `auth` events for `authNum`. `devNum` is the number of MACs that sent a probe and are not connected to the AP (Inferred: the EAP225 kept `devNum` 0 on its 5 GHz radio while it heard 0 to 40 probes there, which fits probes from its own connected client). A broadcast probe reaches every SSID of a radio, so the agent counts probes on one interface per radio. Only the sender of a probe is read, without parsing the rest of its line. At most 1024 senders per radio are kept between INFORMs. Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio sent `radioAccess` with both radios, and the controller logged no errors. Its counts are lower than the EAP225's in the same room: about 1 probe and 1 device per 3-second INFORM on 2.4 GHz, against about 80 probes and 3 to 4 devices per 30-second INFORM on the EAP. Known limit: hostapd sends a `probe` event only for a probe it answers, so probes that name another network are not counted. Observed (lab Jio, channel 1, 60 s, a monitor interface next to `ubus subscribe`): 104 probe frames in the air, of which 10 asked for any network and 93 named another network (91 of those from one device). hostapd sent 10 `probe` events, from 6 senders against 8 in the air. So `probeReqNum` can be much lower than an EAP's, and `devNum` a little lower. Counting every frame would need a monitor interface running all the time; the agent does not do that. `probeReqNum` only goes to the usage statistics upload, and `devNum` was close. Not tested: whether the anomaly checks fire from the agent's numbers. Unknown: whether the EAP counts `devNum` the same way.
-  - `lanTraffic`: counters of the AP's wired uplink, `{rxP, txP, rx, tx, rxDP, txDP, rxEP, txEP, uti}` (packets, bytes, dropped and errored packets, each way, and link use). The EAP225-Outdoor sends running totals since boot, `uti` 0 and no `port` (Observed: lab controller log, 2026-12-09). The controller reads all of these keys and `port` (Observed: controller 6.3.0.112 code). The agent reads `/sys/class/net/<port>/statistics` of the uplink port. The uplink is the wired bridge port the default gateway's MAC is learned on (from `/proc/net/route`, `/proc/net/arp` and the bridge's `brforward` table), so a busy PC on another port is not taken for it. This also works with Management VLAN on, where the default route is on `br-ovlan<id>`. Without that (no default route, gateway behind Wi-Fi), the last uplink is kept while it is up, and else the wired port that is up and has moved the most bytes is used. It sends `uti` 0, as the EAP225 did. With no wired port up, `lanTraffic` is left out. Moving the cable to another port moves the counters to that port, so the totals drop. Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio picked `lan1` by its gateway, sent its totals, they matched `/sys`, and the controller logged no errors. Not tested: a cable moved to another port; where the controller shows these numbers.
-  - `lanMCastStat`: broadcast and multicast packets received on the uplink, per kind: `{"ARP", "IPV4": {"IGMP", "MDNS", "SSDP", "DHCP"}, "IPV6": {"MLD", "MDNS", "SSDP", "NS/NA", "RS/RA", "REDIRECT", "DHCPv6"}, "other_bcast", "other_mcast"}`. The EAP225 sends running totals (Observed: lab controller log, 2026-12-09), and the controller reads every key for its statistics (Observed: controller 6.3.0.112 code). Linux has no count per kind, so the agent loads its own nftables table `netdev openomada_lan_mcast` with one counter per kind on the ingress hook of the uplink port. The rules only count and accept; they never drop a frame. A firewall reload leaves the table alone (Observed: OpenWrt 25.12). The table is loaded again when the uplink port changes or the agent restarts, which starts the totals from 0. Each frame is counted once, in the first matching kind. Which frames the EAP counts is Inferred: the agent counts frames received from the uplink. Needs `nft`; without it the key is left out. Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio sent the counts, the controller logged no errors, and the rates were close to the EAP225's in the same LAN (about 1 other broadcast per second on both).
-  - `deviceInfo.nf`: noise floor in dBm per radio, in the order 2.4 GHz, 5 GHz, second 5 GHz, 6 GHz, with 0 for a radio the AP lacks. The EAP225 sends `[-109, -101, 0, 0]` (Observed: lab controller log, 2026-12-09). The controller stores the four entries as the noise floor of those bands for its AP statistics (Observed: controller 6.3.0.112 code). The agent reads the noise of the channel in use from `iw dev <if> survey dump`, which it already reads for channel use. A radio with no noise value sends 0. Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio sent `[-92, -92, 0, 0]` and the controller logged no errors. The controller UI has a "Noise Floor" metric next to CPU, memory and channel use, an "Average Noise Floor" report, and a noise floor chart in one Intelligent O&M incident (Observed: controller 6.3.0.112 UI code). It is not in the device Statistics tab. The Jio's values have not been seen in those views yet.
-  - `deviceInfo.temp`: temperatures in whole degrees C, 0 where there is no sensor. The EAP225 sends `[0, 0, 72]` (Observed: lab controller log, 2026-12-09). Its CPU and 2.4 GHz radio share a chip with no sensor, and its 5 GHz radio chip has one, so the agent takes the order to be CPU, 2.4 GHz, 5 GHz (Inferred). The agent reads the CPU from the `thermal_zone` whose type has "cpu" in it, and each radio from `phy80211/hwmon*/temp1_input` of its interface. The controller only passes it to its usage analytics (Observed: controller 6.3.0.112 code). Validated (lab Jio, 2026-12-09): `[55, 69, 58]`, no controller errors.
+  - `rxR`, `txR`: kbit/s. hostapd's `get_clients` reports units of 10 bit/s, so the agent divides by 100.
+    - Validated: hostapd 120090000 and 1800000 matched `iw station dump` 1200.9 and 18.0 Mbit/s for the same clients. Before the fix the controller showed a phone's rate as 72060 Mbps.
+    - hostapd's rate is the last one used, so an idle phone can show a low rate (18 Mbit/s seen).
+    - Observed: the EAP225 also sends its current rate, not a fixed maximum. An idle iPhone 1 m from it, at a steady -28 dBm, showed `txR` 650000, then 702000, 780000 and 866000 kbit/s over 4 minutes in the lab client list. With the phone locked to the EAP225 and moved to a far room (-71 to -78 dBm), the same values fell to 108000 to 390000 kbit/s.
+  - `aTime`: how long the association took, in ms. The score is 10 under 2000 ms and drops to 1 at 11000 ms (Observed: controller 6.3.0.112 health code).
+    - hostapd's `get_clients` does not report it. So the agent subscribes to hostapd's ubus events on each interface and times each client from its first `auth` or `assoc` request to `sta-authorized` (the end of the WPA handshake). It keeps that value while the client stays connected.
+    - Observed: an EAP225 in the lab reported 10 to 90 ms (lab controller health records, 2026-12-05 to 2026-12-07). Inferred: an EAP measures the same span, without DHCP.
+    - A client that joined before the agent started, or whose join spans the watcher's 1-minute renewal, has no `aTime` until it joins again.
+    - Validated (lab, 2026-12-08, lab Jio, 6.3.0.112): the agent timed three joins at 93, 107 and 2451 ms (the slow one finished its WPA handshake 2 s after associating, while moving between bands). In the next 10-minute health slot both phones on the Jio got `associationTimeScore` 10, with `avgAssociationTime` 515 and 77. In every earlier slot it was -1.
+    - Unknown: how the controller turns the sent values into its average.
+  - `pm` and `txT`: the client's Wi-Fi mode and activity. The controller stores `pm` as `wifiMode` and `txT` as `activity` (Observed: controller 6.3.0.112 client code read with `javap`).
+    - The `wifiMode` numbers are 0 11a, 1 11b, 2 11g, 3 11na, 4 11ng, 5 11ac, 6 11axa, 7 11axg, 8 11beg, 9 11bea (Observed: the controller's enum).
+    - The agent takes `pm` from the band and hostapd's `get_clients` flags `ht`, `vht`, `he` and `eht`. hostapd does not tell 11b from 11g, so a 2.4 GHz client without HT is sent as 11g.
+    - `txT` is the bytes per second sent to the client since the previous read, from the same counter as `down`. A client gets no `txT` on its first read or when its counter went down.
+    - The EAP225 sent `pm` 5 for an 11ac phone on 5 GHz (Observed, 140 samples). Its `txT` did not follow the 30-second average of its own byte counters, so it is likely a short-term rate (Inferred).
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): four clients got `pm` 5, 6, 4 and 7 (11ac and 11ax on 5 GHz, an 11n smart plug and an 11ax phone on 2.4 GHz), `txT` was 0 to 54 bytes/s for idle clients, and the controller logged no errors.
+    - Not tested: how the controller shows them.
+  - `vlan`: the client VLAN is now sent as `vlan`, the key the controller reads. It was sent as `vid`, which the controller ignores, but no source fills it yet (Observed: controller DTO; the EAP225 sent `vlan` 0). See [Other client keys](#other-client-keys) for the keys the agent does not send.
+  - `connRec`: one record per finished join, sent once in the next INFORM, as an EAP does (Observed: the EAP225-Outdoor's INFORMs read on the lab controller, 2026-12-08).
+    - Shape: `{ssidTbl: [{index, ssid}], bssidTbl: [], record: [{mac, items: [{rid, ssidIndex, bssidIndex, step, totalDur, errItems}]}]}`. Each `errItems` entry is `{errCode, t, dur, srvDelay, rssi, srvIp}`, with `t` the step's start in epoch ms and `dur` in ms.
+    - The top 4 bits of `errCode` name the step and the low bits the result, 1 for success (Observed: controller 6.3.0.112 anomaly code read with `javap`): `0x10000001` authentication, `0x20000001` association, `0x50000001` 4-way handshake.
+    - The EAP225 sends all three for an open SSID too, with `bssidIndex` 0, an empty `bssidTbl`, `step` 1 and 0 in `srvDelay`, `rssi` and `srvIp`. The agent copies that.
+    - The agent's steps come from the same hostapd events as `aTime`. Authentication takes 0 ms, the association runs from the first `auth` to the first `assoc`, and the handshake from there to `sta-authorized`. A join without an `auth` event has no authentication step.
+    - Up to 64 joins wait for the next INFORM, and a lost INFORM loses its records.
+    - `step` is the kind of record: 1 a Wi-Fi join, 2 DHCP, 3 the client leaving (Observed: EAP225, 2026-12-09; it matches the order of the controller's step names).
+    - Validated (lab, 2026-12-08, lab Jio and EAP225, 6.3.0.112): a phone rejoined the EAP225 (record 0, 11 and 47 ms) and 2 minutes later the Jio (record 0, 8 and 87 ms, sent 1 s after the join). Both records have the same shape, and the controller logged no errors. In the phone's next 10-minute health slot the controller changed `assocTime` and `authTime` from 5 and 47 (an older EAP join) to 9 and 71, between the EAP's and the Jio's values. So it uses the agent's record.
+    - Unknown: how it combines two records in one slot.
+  - `connRec` for a wrong Wi-Fi password: this is sent too.
+    - Observed (EAP225, three wrong tries on a WPA2 SSID): one `step` 1 record per try, with the handshake step `0x50000072` and `dur` about 4040 ms. The low bits 0x72 = 114 are `INCORRECT_PASSWORD` in the controller's code.
+    - hostapd sends a `key-mismatch` event for each handshake try with a wrong key (Observed: OpenWrt 25.12 `wpad`, up to 4 per try about 1 s apart, then nothing or `local-deauth`).
+    - The agent ends the try at the client's next `auth` or `assoc`, at `deauth`, `disassoc` or `local-deauth`, or after 30 s. Its handshake runs from `assoc` to the last `key-mismatch`, so it is about 1 s shorter than the EAP's (Inferred: the EAP's includes its last retry timeout).
+    - A try with a wrong key gives no `aTime`, and the next try starts a new timer.
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): three wrong tries from a phone gave three records with `0x50000072` and a handshake of about 3010 ms, then the right try gave a normal record. The controller logged no errors.
+    - Unknown: where the controller shows failed joins. For the EAP225's wrong tries as for the agent's, the client health slot kept `connectScore` 0 and `onboardingTimeScore` 10, and the lab's anomaly log had no new events.
+  - `connRec` records not sent yet (see [Other `connRec` records](#other-connrec-records)): DHCP, the client leaving, and other failures.
+  - `radioAccess`: one entry per radio, `{rid, devNum, probeReqNum, authNum}`, counted since the last INFORM (Observed: EAP225-Outdoor INFORMs on the lab controller, 2026-12-09; the counts start again each INFORM, both radios are listed with zeros when nothing was heard).
+    - The controller reads `devNum` as the number of devices around the AP and `authNum` in its client association and connection anomaly checks. `probeReqNum` goes only to TP-Link's usage statistics upload (Observed: controller 6.3.0.112 code).
+    - The agent counts hostapd `probe` events for `probeReqNum` and `auth` events for `authNum`.
+    - `devNum` is the number of MACs that sent a probe and are not connected to the AP (Inferred: the EAP225 kept `devNum` 0 on its 5 GHz radio while it heard 0 to 40 probes there, which fits probes from its own connected client).
+    - A broadcast probe reaches every SSID of a radio, so the agent counts probes on one interface per radio. Only the sender of a probe is read, without parsing the rest of its line. At most 1024 senders per radio are kept between INFORMs.
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio sent `radioAccess` with both radios, and the controller logged no errors. Its counts are lower than the EAP225's in the same room: about 1 probe and 1 device per 3-second INFORM on 2.4 GHz, against about 80 probes and 3 to 4 devices per 30-second INFORM on the EAP.
+    - Known limit: hostapd sends a `probe` event only for a probe it answers, so probes that name another network are not counted.
+      - Observed (lab Jio, channel 1, 60 s, a monitor interface next to `ubus subscribe`): 104 probe frames in the air, of which 10 asked for any network and 93 named another network (91 of those from one device). hostapd sent 10 `probe` events, from 6 senders against 8 in the air.
+      - So `probeReqNum` can be much lower than an EAP's, and `devNum` a little lower. Counting every frame would need a monitor interface running all the time, and the agent does not do that. `probeReqNum` only goes to the usage statistics upload, and `devNum` was close.
+    - Not tested: whether the anomaly checks fire from the agent's numbers.
+    - Unknown: whether the EAP counts `devNum` the same way.
+  - `lanTraffic`: counters of the AP's wired uplink, `{rxP, txP, rx, tx, rxDP, txDP, rxEP, txEP, uti}` (packets, bytes, dropped and errored packets, each way, and link use).
+    - The EAP225-Outdoor sends running totals since boot, `uti` 0 and no `port` (Observed: lab controller log, 2026-12-09). The controller reads all of these keys and `port` (Observed: controller 6.3.0.112 code).
+    - The agent reads `/sys/class/net/<port>/statistics` of the uplink port. It sends `uti` 0, as the EAP225 did.
+    - The uplink is the wired bridge port the default gateway's MAC is learned on (from `/proc/net/route`, `/proc/net/arp` and the bridge's `brforward` table), so a busy PC on another port is not taken for it. This also works with Management VLAN on, where the default route is on `br-ovlan<id>`.
+    - Without that (no default route, gateway behind Wi-Fi), the last uplink is kept while it is up. Else the wired port that is up and has moved the most bytes is used.
+    - With no wired port up, `lanTraffic` is left out. Moving the cable to another port moves the counters to that port, so the totals drop.
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio picked `lan1` by its gateway, sent its totals, they matched `/sys`, and the controller logged no errors.
+    - Not tested: a cable moved to another port; where the controller shows these numbers.
+  - `lanMCastStat`: broadcast and multicast packets received on the uplink, per kind: `{"ARP", "IPV4": {"IGMP", "MDNS", "SSDP", "DHCP"}, "IPV6": {"MLD", "MDNS", "SSDP", "NS/NA", "RS/RA", "REDIRECT", "DHCPv6"}, "other_bcast", "other_mcast"}`.
+    - The EAP225 sends running totals (Observed: lab controller log, 2026-12-09), and the controller reads every key for its statistics (Observed: controller 6.3.0.112 code).
+    - Linux has no count per kind, so the agent loads its own nftables table `netdev openomada_lan_mcast` with one counter per kind on the ingress hook of the uplink port. The rules only count and accept. They never drop a frame.
+    - A firewall reload leaves the table alone (Observed: OpenWrt 25.12). The table is loaded again when the uplink port changes or the agent restarts, which starts the totals from 0.
+    - Each frame is counted once, in the first matching kind. Which frames the EAP counts is Inferred: the agent counts frames received from the uplink.
+    - Needs `nft`. Without it the key is left out.
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio sent the counts, the controller logged no errors, and the rates were close to the EAP225's in the same LAN (about 1 other broadcast per second on both).
+  - `deviceInfo.nf`: noise floor in dBm per radio, in the order 2.4 GHz, 5 GHz, second 5 GHz, 6 GHz, with 0 for a radio the AP lacks.
+    - The EAP225 sends `[-109, -101, 0, 0]` (Observed: lab controller log, 2026-12-09). The controller stores the four entries as the noise floor of those bands for its AP statistics (Observed: controller 6.3.0.112 code).
+    - The agent reads the noise of the channel in use from `iw dev <if> survey dump`, which it already reads for channel use. A radio with no noise value sends 0.
+    - Validated (lab Jio, 2026-12-09, 6.3.0.112): the Jio sent `[-92, -92, 0, 0]` and the controller logged no errors.
+    - The controller UI has a "Noise Floor" metric next to CPU, memory and channel use, an "Average Noise Floor" report, and a noise floor chart in one Intelligent O&M incident (Observed: controller 6.3.0.112 UI code). It is not in the device Statistics tab. The Jio's values have not been seen in those views yet.
+  - `deviceInfo.temp`: temperatures in whole degrees C, 0 where there is no sensor.
+    - The EAP225 sends `[0, 0, 72]` (Observed: lab controller log, 2026-12-09). Its CPU and 2.4 GHz radio share a chip with no sensor, and its 5 GHz radio chip has one, so the agent takes the order to be CPU, 2.4 GHz, 5 GHz (Inferred).
+    - The agent reads the CPU from the `thermal_zone` whose type has "cpu" in it, and each radio from `phy80211/hwmon*/temp1_input` of its interface.
+    - The controller only passes it to its usage analytics (Observed: controller 6.3.0.112 code).
+    - Validated (lab Jio, 2026-12-09): `[55, 69, 58]`, no controller errors.
   - `deviceInfo.cpuDetail`: `{"cpuNum": N, "cpuUtiArray": [...]}`, use per core in whole percent, as the EAP225 sends (`{"cpuNum": 1, "cpuUtiArray": [2]}`, Observed). Read with psutil. Analytics only, like `temp`. Validated (lab Jio, 2026-12-09): 4 cores sent.
-  - `deviceInfo.txRate` and `rxRate`: Wi-Fi bytes per second sent and received since the last INFORM, all radios together. On an idle EAP225 they track its `radioTraffic` byte counters: `rxRate` about 3200 to 3800 against 3100 to 3500 B/s from the counters, `txRate` about 700 against 800 (Observed: lab controller log, 2026-12-09, 2.5-minute samples). Busy values jump more than the counters, which fits a rate over each INFORM. So the unit is taken to be bytes per second (Inferred). The controller stores them with the device and uses them for mesh links. The first INFORM after a start, and one after the counters go back, leave them out. Validated (lab Jio, 2026-12-09): 19 and 126 B/s while idle, no controller errors.
-  - `radioTraffic_*` `badfcs`: frames with a bad checksum the radio received since the last INFORM. The EAP225's values rise and fall between INFORMs, so it is a count per INFORM, not a total (Observed: lab controller log, 2026-12-09). The agent reads mac80211's total `dot11FCSErrorCount` in debugfs and sends the change since the last INFORM. The first reading after a start is not sent. Validated (lab Jio, 2026-12-09): about 730 per 3-second INFORM on 2.4 GHz, against about 8000 per 30-second INFORM on the EAP225 in the same room. Not sent: `cckphyerror` and `ofdmphyerror` (the Jio's mt76 driver has no PHY error counter; the EAP225 sends real values on 2.4 GHz and 0 on 5 GHz) and `txMulP`/`txMulB` (see Parked work).
+  - `deviceInfo.txRate` and `rxRate`: Wi-Fi bytes per second sent and received since the last INFORM, all radios together.
+    - On an idle EAP225 they track its `radioTraffic` byte counters: `rxRate` about 3200 to 3800 against 3100 to 3500 B/s from the counters, `txRate` about 700 against 800 (Observed: lab controller log, 2026-12-09, 2.5-minute samples). Busy values jump more than the counters, which fits a rate over each INFORM. So the unit is taken to be bytes per second (Inferred).
+    - The controller stores them with the device and uses them for mesh links.
+    - The first INFORM after a start, and one after the counters go back, leave them out.
+    - Validated (lab Jio, 2026-12-09): 19 and 126 B/s while idle, no controller errors.
+  - `radioTraffic_*` `badfcs`: frames with a bad checksum the radio received since the last INFORM.
+    - The EAP225's values rise and fall between INFORMs, so it is a count per INFORM, not a total (Observed: lab controller log, 2026-12-09).
+    - The agent reads mac80211's total `dot11FCSErrorCount` in debugfs and sends the change since the last INFORM. The first reading after a start is not sent.
+    - Validated (lab Jio, 2026-12-09): about 730 per 3-second INFORM on 2.4 GHz, against about 8000 per 30-second INFORM on the EAP225 in the same room.
+    - Not sent: `cckphyerror` and `ofdmphyerror` (the Jio's mt76 driver has no PHY error counter; the EAP225 sends real values on 2.4 GHz and 0 on 5 GHz) and `txMulP`/`txMulB` (see Parked work).
   - Unknown: which of `rxR` and `txR` the controller shows as upload and which as download. The agent sends hostapd's `rate.rx` (client to AP) as `rxR`. The UI showed that value as Download, so the direction may be swapped.
   - Lab result (Validated, 2026-12-07, lab Jio, 10-minute slot from 15:10 UTC): both phones on the Jio got `avgSnr` 38 and 25 and `snrScore` 9 and 6. Before, `snrScore` was -1 with no `avgSnr`. `associationTimeScore` stays -1 as expected.
-- Device, wired LAN, active hostapd clients enriched with DHCP/openNDS metadata, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*`, and aggregate `radioTraffic_*` when `ubus` is available.
+- INFORM also carries the device, the wired LAN, active hostapd clients with DHCP and openNDS details, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*` and the summed `radioTraffic_*`, when `ubus` is available.
 
 ### SET
 
 Status: 🟡
 
-- Envelope/version ACKs plus parsed AP domains.
+- The agent ACKs the envelope and version, and parses the AP domains.
 - One-off commands without a version (`rogueApScan`) keep the current version.
-- Unsupported keys return local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged).
+- Unsupported keys return a local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged).
 - A failed full sync (`configVersion`) is retried.
   - Observed (lab, 6.3.0.112): the Jio refused a full sync because of a WPA-Enterprise SSID it could not run. The controller did not resend it. The next incremental SET (`configVersionInc` 1) was answered with the old version plus 1, so the controller treated the AP as in sync. An SSID from the failed sync only arrived after Force Provision.
   - Now the agent saves version 0 after a failed full sync, so a restart asks for a full sync. After the next incremental SET that applies, it reconnects and asks for a full sync again. Reporting version 0 at reconnect brings a full sync (Observed, see [Site roaming settings](#site-roaming-settings-wireless-features)).
@@ -247,7 +318,7 @@ Status: 🟡
 
 Status: 🟡
 
-- OpenWrt UCI adapter for basic radios and PSK SSIDs.
+- An OpenWrt UCI adapter applies basic radio settings and PSK SSIDs.
 
 #### Radio matching
 
@@ -265,7 +336,9 @@ Status: 🟡
 
 #### WPA mode, PMF and Security
 
-- WPA Mode, PMF and 802.11r from the SSID editor (Configuration Result still lists PMF as not supported: Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support; Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied) (Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}) map to `encryption` (`psk`/`psk2`/`psk-mixed` + `+tkip+ccmp` or `+ccmp`, `sae-mixed`), `ieee80211w` and `ieee80211r`.
+- WPA Mode, PMF and 802.11r from the SSID editor map to `encryption` (`psk`/`psk2`/`psk-mixed` + `+tkip+ccmp` or `+ccmp`, `sae-mixed`), `ieee80211w` and `ieee80211r`.
+  - Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}.
+  - Configuration Result still lists PMF as not supported. Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support. Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied.
 - The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, WPA-Enterprise (2, Observed) needs a RADIUS server (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)), and PPSK (4, 5) is refused rather than created open (PPSK codes Inferred from the controller's Security list).
 
 #### WPA-Enterprise and RADIUS
@@ -314,21 +387,17 @@ Status: 🟡
 
 #### OWE
 
-- OWE (Enhanced Open) is Security None with OWE ticked.
-- The controller sends it only to an AP whose adoption `devCap` has `supportOwe: true`.
-- Otherwise it sends plain None (Observed: lab, Controller 6.3.0.112).
+- OWE (Enhanced Open) is Security None with OWE ticked. The controller sends it only to an AP whose adoption `devCap` has `supportOwe: true`. Otherwise it sends plain None (Observed: lab, Controller 6.3.0.112).
 - The agent reports `supportOwe` when `OMADA_CAP_OWE` is on (auto when `hostapd -vowe` succeeds and OpenWrt's `ap.uc` has `owe-transition`).
 - On 2.4 and 5 GHz the SSID then arrives as `securityMode` 9 with `oweSsidName` `_owe2_<name>` and no `oweEnable` (Observed: lab).
-- The SSID config also has `oweEnable`, which the controller may send with `securityMode` 0 on 6 GHz (Inferred).
-- The agent takes either as OWE.
-- It is written as `encryption owe` plus `owe_transition 1`.
-- OpenWrt then runs an open SSID with the name and a hidden OWE SSID named `<name>OWE`, and forces PMF on the OWE one (Observed: OpenWrt 25.12 `ap.uc` and `hostapd.uc`).
+- The SSID config also has `oweEnable`, which the controller may send with `securityMode` 0 on 6 GHz (Inferred). The agent takes either as OWE.
+- It is written as `encryption owe` plus `owe_transition 1`. OpenWrt then runs an open SSID with the name and a hidden OWE SSID named `<name>OWE`, and forces PMF on the OWE one (Observed: OpenWrt 25.12 `ap.uc` and `hostapd.uc`).
 - This matches the controller's help text, which says an OWE SSID counts as two SSIDs and stays open on firmware without OWE (Observed).
-- So an OWE SSID uses two of `OMADA_MAX_SSIDS`.
-- One that does not fit is left out like any other extra SSID.
-- The name must be 29 bytes or less, so `<name>OWE` fits in 32, and Hide SSID is refused, since OpenWrt always broadcasts the open SSID.
+- So an OWE SSID uses two of `OMADA_MAX_SSIDS`. One that does not fit is left out like any other extra SSID.
+- The name must be 29 bytes or less, so `<name>OWE` fits in 32.
+- Hide SSID is refused, since OpenWrt always broadcasts the open SSID.
 - On 6 GHz it gets OWE only, with no open SSID (Inferred: 6 GHz allows no open networks).
-- `oweSsidName` is logged but not used: OpenWrt picks the OWE SSID's name itself (Inferred: a real EAP uses the controller's `_owe2_<name>`).
+- `oweSsidName` is logged but not used, because OpenWrt picks the OWE SSID's name itself (Inferred: a real EAP uses the controller's `_owe2_<name>`).
 - The SSID limit (`OMADA_MAX_SSIDS`, reported as `supportSsidNum`) counts per radio.
   - Validated: lab AP (OpenWrt 25.12.6, wpad-basic-mbedtls), Controller 6.3.0.112: each band runs the open SSID and the hidden `<name>OWE` SSID (OWE, `ieee80211w=2`) linked to each other, a phone joined the OWE SSID with PMF, the agent reported the phone under the SSID's name, and the controller logged no errors.
 - netifd does not list the open SSID's interface, so the agent finds it among hostapd's ubus objects (`ubus list hostapd.*`) by SSID name, and adds its clients to the client list and SSID stats (Validated: lab, a laptop joined the open SSID and the agent reported it under the SSID's name with a count of 1).
@@ -444,20 +513,17 @@ Status: 🟡
   - Validated: lab (Jio plus a second test agent on a Mac, controller 6.3.0.112), locking the phone to the second AP sent `clientOperation` `[6]` to the Jio, which banned the phone on all 4 interfaces and dropped it.
   - Ending the lock sent `[7]` and the bans were lifted.
 - The controller also puts the current lock (operation 6) in an AP's full config sync, so it comes back after an agent restart or Force Provision (Observed).
-- A full sync (`configVersion`) lists every current lock for this AP as operation 6 and never sends operation 7.
-- With no lock it has no `clientOperation` key (Inferred: controller 6.3.0.112 code; Observed: lab).
-- So on a full sync the agent lifts every Lock to AP ban it does not list.
-- Block entries are left alone.
+- A full sync (`configVersion`) lists every current lock for this AP as operation 6 and never sends operation 7. With no lock it has no `clientOperation` key (Inferred: controller 6.3.0.112 code; Observed: lab).
+- So on a full sync the agent lifts every Lock to AP ban it does not list. Block entries are left alone.
   - Validated: lab (Jio plus the second test agent, 6.3.0.112).
   - With the phone locked to the second AP, a forced full sync carried `[6]` and the ban stayed.
   - With the Jio agent stopped (controller showed Heartbeat Missed), ending the lock sent nothing to the Jio.
   - When the agent came back, the controller sent a full sync with a new config version and no `clientOperation`, and the agent dropped the ban from its file and from every interface.
   - Before this change the ban stayed.
 - Operation 10 (LOCK_ALLOW) lifts a Lock to AP ban on this AP.
-- The controller code has a path that sends it to the AP a client is locked to, but the lab never saw it: with the phone locked to the Jio, a forced full sync and a Force Provision had no `clientOperation` (Observed).
-- The same was true with the phone connected to the Jio when it was locked and during the Force Provision (Observed: lab, 6.3.0.112).
-- So what makes the controller send operation 10 is Unknown.
-- Ending that lock sent `[7]` to the Jio itself (Observed).
+  - The controller code has a path that sends it to the AP a client is locked to, but the lab never saw it. With the phone locked to the Jio, a forced full sync and a Force Provision had no `clientOperation` (Observed). The same was true with the phone connected to the Jio when it was locked and during the Force Provision (Observed: lab, 6.3.0.112).
+  - So what makes the controller send operation 10 is Unknown.
+  - Ending that lock sent `[7]` to the Jio itself (Observed).
 - A full sync does not list a lock whose target AP is offline (Observed: home test, lab controller 6.3.0.112).
   - The phone was locked to an EAP225, and the Jio got `[6]` and banned it.
   - With the EAP225 unplugged and shown disconnected, a Force Provision on the Jio sent a full sync with no `clientOperation`. The agent logged "full sync: dropped 1 Lock to AP ban(s)", and the phone joined the Jio 10 s later.
@@ -491,34 +557,34 @@ Status: 🟡
 
 Status: 🟡
 
-- Optional sysfs brightness adapter for `led.enable`.
-- Optional trigger adapter for `led.locate`, written in the order Linux LED rules need so the LED keeps its On/Off state after Locate (Validated: lab, Controller 6.3.0.111).
-- `wifiControlLed` remains rejected.
+- An optional sysfs brightness adapter applies `led.enable`.
+- An optional trigger adapter applies `led.locate`, written in the order Linux LED rules need so the LED keeps its On/Off state after Locate (Validated: lab, Controller 6.3.0.111).
+- `wifiControlLed` is still rejected.
 
 ### FORGET
 
 Status: ✅
 
-- `FORGET_REQUEST` and no-reset variant are ACKed and clear local reconnect state.
+- `FORGET_REQUEST` and its no-reset variant are ACKed, and both clear the local reconnect state.
 
 ### GET
 
 Status: 🟡
 
-- Handler replies with correlated `GET_RESPONSE` and unsupported-key metadata.
+- The handler replies with a correlated `GET_RESPONSE` and unsupported-key metadata.
 
 ### NOTIFY
 
 Status: 🟡
 
-- Handler replies to v1/v2 notify requests unless `nre=1`.
-- Payload-specific handlers are not implemented.
+- The handler replies to v1/v2 notify requests unless `nre=1`.
+- There are no handlers for specific payloads yet.
 
 ### REPORT
 
 Status: 🚧
 
-- ECSP identifier and `Report.reportData` envelope are known.
+- The ECSP identifier and the `Report.reportData` envelope are known.
 - AP client report protobuf DTOs were identified (`MonitorMessageDTO`, `ComponentDTO`, `ApClientReportDTO`, `WirelessClientDTO`), but the exact `reportData` string serializer used by device-side REPORT is not implemented yet.
 
 ### Upgrade
@@ -544,26 +610,29 @@ Status: 🚧
 Status: 🟡
 
 - `wSettings_*` with the operating `ch`/`bw` from `iw dev <if> info`, `rdMode` (e.g. `a/n/ac/ax mixed`), `txPower` as `"<n>dBm"`, and `busyUti`/`txUti`/`rxUti`/`interUti` from `iw survey dump` between informs (Validated: lab UI shows mode/channel/width).
-- Aggregate `radioTraffic_*` from hostapd bytes/packet counters where available.
+- `radioTraffic_*` adds up hostapd's byte and packet counters where they are available.
 
 ### SSID telemetry
 
 Status: 🟡
 
 - `ssidStats_*.id` is the controller SSID id (uci `openomada_ssid_id`), `-1` for SSIDs it does not manage (Validated: lab).
-- OpenWrt SSID/client counts, BSSID in Omada MAC format, optional interface counters, and hostapd traffic counters.
+- Also sent: OpenWrt SSID and client counts, the BSSID in Omada MAC format, optional interface counters and hostapd traffic counters.
 
 ### Client telemetry
 
 Status: 🟡
 
-- Active hostapd station RSSI/SNR/rate/traffic enriched with DHCP IP/hostname and openNDS portal state.
-- Stale DHCP/openNDS-only clients are filtered out.
+- Active hostapd stations are reported with RSSI, SNR, rate and traffic, plus the IP and host name from DHCP and the portal state from openNDS.
+- Stale clients that only DHCP or openNDS still list are filtered out.
 
 #### Client names
 
 - The agent learns names from DHCP only (option 12), as OpenWrt does. mDNS and ARP packets give only addresses.
-- The controller takes `name` from each AP's INFORM and keeps one host name per client. A non-blank `name` from any AP replaces it. With a missing or blank `name`, the name the controller shows stays as it was, but the stored `hostname` field is removed (Observed: lab, 2026-12-08). A user alias set in the controller is never replaced by an INFORM (Observed: controller 6.3.0.112 client code; `name` is `ClientStats.deviceName`). So when the agent has no good name it leaves `name` out.
+- The controller takes `name` from each AP's INFORM and keeps one host name per client. A non-blank `name` from any AP replaces it.
+  - With a missing or blank `name`, the name the controller shows stays as it was, but the stored `hostname` field is removed (Observed: lab, 2026-12-08).
+  - A user alias set in the controller is never replaced by an INFORM (Observed: controller 6.3.0.112 client code; `name` is `ClientStats.deviceName`).
+  - So when the agent has no good name it leaves `name` out.
 - Before this fix the name changed as a phone roamed between the AP and an EAP. A vivo phone showed as "V2514", "Android_<random>" and "JMDNS-192-0-2-122" (Observed: lab walk tests, 2026-12-06). Two causes (Validated in the agent's code):
   - An mDNS name replaced a DHCP name five minutes after the DHCP packet, the same rule used for addresses. A phone renews its lease only hours apart, so the mDNS name won after each renewal.
   - An Android app using the JmDNS library announces `JMDNS-<ip with dashes>`. After a roam the phone keeps its address and sends no DHCP to the new AP, so that name was often the only one the AP heard.
@@ -583,16 +652,24 @@ Status: 🟡
 
 #### Guest network
 
-- Guest network: with `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` the agent builds `br-guest`, network `guest`, DHCP, a firewall zone that allows only DHCP, DNS and the openNDS port to the AP, forwarding to the `lan` zone and a `nat` section (MASQUERADE for the guest subnet, the `lan` zone is not changed).
+- With `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` the agent builds `br-guest`, network `guest` and its DHCP. It also adds a firewall zone that allows only DHCP, DNS and the openNDS port to the AP, forwarding to the `lan` zone, and a `nat` section (MASQUERADE for the guest subnet; the `lan` zone is not changed).
 - Existing guest sections are only added to.
-- It refuses when the uplink is unknown, the subnet is narrower than /24, overlaps an address on the AP or holds the controller, `guest` already exists on another device, or no zone holds `lan`.
+- It refuses to build it when:
+  - the uplink is unknown;
+  - the subnet is narrower than /24, overlaps an address on the AP or holds the controller;
+  - `guest` already exists on another device;
+  - or no zone holds `lan`.
 - It removes what it created if a step fails or the uplink or the route to the controller changes afterwards.
 - Portal SSIDs use `guest` only once it exists.
   - Validated: lab Jio (OpenWrt 25.12, fw4), Controller 6.3.0.112, starting from no guest network.
   - The agent built every section, openNDS ran on `br-guest`, a phone on the portal SSID got a `10.77.0.x` lease, was Authenticated and its traffic went through the NAT rule.
   - Validated (lab Jio, 2026-12-09): the refusals for a bridge that is the LAN, a subnet narrower than /24, a subnet that overlaps the LAN, and a network name already on another device. Each logged its warning and left `network`, `dhcp` and `firewall` byte for byte the same.
-  - The agent's guest sections have fixed names, so a guest network built earlier for another name, bridge or subnet owns them. The agent now refuses to build a second one instead of rewriting them. Observed before the fix (lab Jio, 2026-12-09): with `OMADA_PORTAL_NETWORK=guest2`, the old bridge lost its device section and openNDS could not start. Validated after the fix: the agent refused and changed nothing.
-  - Rollback after a failed step: Validated (lab Jio, 2026-12-09) only after a fix. `uci batch` exits 0 even when a commit inside it cannot write the file (it prints `uci: I/O error` and leaves the changes staged), so with `/etc/config/firewall` mounted read-only the agent logged the guest network as ready and kept the new network and DHCP sections. Every `uci batch` the agent runs now checks `uci changes` for each committed config and reverts and fails when some are left (unit tests for the guest rollback; on the lab Jio a read-only `/etc/config/wireless` made an SSID SET fail with "uci commit failed for wireless; staged changes reverted" and nothing staged).
+  - The agent's guest sections have fixed names, so a guest network built earlier for another name, bridge or subnet owns them. The agent now refuses to build a second one instead of rewriting them.
+    - Observed before the fix (lab Jio, 2026-12-09): with `OMADA_PORTAL_NETWORK=guest2`, the old bridge lost its device section and openNDS could not start.
+    - Validated after the fix: the agent refused and changed nothing.
+  - Rollback after a failed step: Validated (lab Jio, 2026-12-09) only after a fix.
+    - `uci batch` exits 0 even when a commit inside it cannot write the file (it prints `uci: I/O error` and leaves the changes staged). So with `/etc/config/firewall` mounted read-only, the agent logged the guest network as ready and kept the new network and DHCP sections.
+    - Every `uci batch` the agent runs now checks `uci changes` for each committed config, and reverts and fails when some are left (unit tests for the guest rollback; on the lab Jio a read-only `/etc/config/wireless` made an SSID SET fail with "uci commit failed for wireless; staged changes reverted" and nothing staged).
   - Not tested on hardware: the rollback when the uplink or the route to the controller changes in the 3 s after the build.
 
 ### MAC filtering
@@ -600,9 +677,10 @@ Status: 🟡
 Status: 🟡
 
 - SSID editor → MAC Filtering with a MAC group.
-- Three SET keys (Observed: lab, 6.3.0.111): `macFilterGlobal` {`enable`}.
-- `macFilterList` rules {`operation`, `listId`, `ruleId`, `mac`} (a rule without `ruleId` is the group itself).
-- `macFilterAssoc` rules {`operation`, `ssidId`, `band` 0 = 2.4 GHz / 1 = 5 GHz, `listId`, `action` 0 = Deny / 1 = Allow, `type` 0 = MAC group}.
+- Three SET keys (Observed: lab, 6.3.0.111):
+  - `macFilterGlobal` {`enable`}.
+  - `macFilterList` rules {`operation`, `listId`, `ruleId`, `mac`} (a rule without `ruleId` is the group itself).
+  - `macFilterAssoc` rules {`operation`, `ssidId`, `band` 0 = 2.4 GHz / 1 = 5 GHz, `listId`, `action` 0 = Deny / 1 = Allow, `type` 0 = MAC group}.
 - `operation` 1 = add, 2 = delete, 3 = update (unchanged members are resent as 3).
 - A delete with `listId` -1 removes every list from that SSID and band.
 - An add or update rule with no `listId` means no list on that SSID and band. The agent clears that SSID and band.
@@ -661,11 +739,15 @@ Status: 🟡
 Status: 🟡
 
 - Profiles → Time Range, linked in the SSID editor (WLAN Schedule).
-- Three SET keys (Observed: lab, 6.3.0.111): `schedulerGlobal` {`enable`, `mode` 0 (meaning Unknown)}.
-- `schedulerList` rules {`operation`, `profileId`, `ruleId`, `type`, `day`, `startH`, `startM`, `endH`, `endM`} (a rule without `ruleId` is the time range itself; `type` "Everyday", "Weekday", "Weekend" with `day` 0, or "Select Days" with `day` 1 = Monday … 7 = Sunday; Customized sends one "Select Days" rule per ticked day; an edit arrives as `operation` 2 for the old rules plus 1 for the new ones; deleting a range sends one `operation` 2 rule for the range alone).
-- `schedulerAssoc` rules {`ssidId`, `band` 0/1, `profileId`, `action` 0 = radio off during the range / 1 = radio on during the range}, with no `operation`: each rule is the SSID's whole schedule, and no `profileId` means none.
+- Three SET keys (Observed: lab, 6.3.0.111):
+  - `schedulerGlobal` {`enable`, `mode` 0 (meaning Unknown)}.
+  - `schedulerList` rules {`operation`, `profileId`, `ruleId`, `type`, `day`, `startH`, `startM`, `endH`, `endM`}. A rule without `ruleId` is the time range itself.
+    - `type` is "Everyday", "Weekday" or "Weekend" with `day` 0, or "Select Days" with `day` 1 = Monday … 7 = Sunday. Customized sends one "Select Days" rule per ticked day.
+    - An edit arrives as `operation` 2 for the old rules plus 1 for the new ones. Deleting a range sends one `operation` 2 rule for the range alone.
+  - `schedulerAssoc` rules {`ssidId`, `band` 0/1, `profileId`, `action` 0 = radio off during the range / 1 = radio on during the range}, with no `operation`. Each rule is the SSID's whole schedule, and no `profileId` means none.
   - Inferred: `operation` 3 = update as for the MAC filter, Weekday = Mon–Fri, Weekend = Sat–Sun, an end before the start runs past midnight, start = end means the whole day.
-- The agent keeps the state (saved with the MAC filter state) and, once a minute while connected to the controller, sets `disabled` on agent SSIDs in the site's local time (the running agent follows a site time zone change: OpenWrt's libc re-reads `/etc/TZ`, Observed) (marked `openomada_schedule_off`, so it only turns back on what it turned off).
+- The agent keeps the state, saved with the MAC filter state. Once a minute while connected to the controller, it sets `disabled` on agent SSIDs in the site's local time. It marks them `openomada_schedule_off`, so it only turns back on what it turned off.
+  - The running agent follows a site time zone change, because OpenWrt's libc re-reads `/etc/TZ` (Observed).
 - Changes happen up to a minute after the range edge.
   - Unknown: whether an EAP keeps its schedule while the controller is down (the agent checks only while connected).
 - Refused: other `type`/`day` codes, times outside 00:00–24:00, other bands and actions.
@@ -678,8 +760,7 @@ Status: 🟡
 Status: 🟡
 
 - SSID editor → 802.11 Rate Control.
-- Each SSID item carries `rateCtl` and `manageRateCtl` (Observed: lab, 6.3.0.111).
-- 0 = off.
+- Each SSID item carries `rateCtl` and `manageRateCtl` (Observed: lab, 6.3.0.111). 0 = off.
 - Bits 0–11 are the allowed legacy rates (1, 2, 5.5, 6, 9, 11, 12, 18, 24, 36, 48, 54 Mbps, slowest first), bit 16 = on.
 - `rateCtl` bit 17 = "Require Clients to Use Rates at or Above the Minimum Rate", bit 18 = "Send Beacons at 1 Mbps" on 2.4 GHz and "Send Beacons at 6 Mbps" on 5 GHz.
 - `manageRateCtl` carries one rate bit, the management rate (samples: 24 Mbps minimum with CCK off and require = `0x30F00`, management 18 Mbps = `0x10080`, 5 GHz 36 Mbps = `0x10E00`).
@@ -691,7 +772,8 @@ Status: 🟡
 - OpenWrt sets rates per radio, not per SSID: the agent writes `supported_rates` (allowed rates plus the management rate), `basic_rate` (the management rate, else the lowest allowed rate; with require, every allowed rate too) and `beacon_rate` (`10` on 2.4 GHz, `60` on 5 GHz) on the `wifi-device`, marked `openomada_rates`, and removes only its own options when the control is off.
 - When SSIDs on one radio ask for different settings, the radio keeps its defaults and the agent logs a warning.
 - Each agent SSID stores its own setting as `openomada_rate_ctl` (`rateCtl,manageRateCtl`), so an incremental SET that carries only one SSID still counts the others on the radio.
-- An SSID built by an older agent version has no stored setting: then the radio keeps its rates until the next full sync. Validated (lab Jio, 6.3.0.112, 2026-12-09): with a disabled agent SSID on radio0 that had no `openomada_rate_ctl`, an SSID edit that changed the 2.4 GHz minimum rate left radio0's rates as they were and logged the warning. Force Provision then removed that SSID, applied the new rates and stored the setting on every SSID.
+- An SSID built by an older agent version has no stored setting. Then the radio keeps its rates until the next full sync.
+  - Validated (lab Jio, 6.3.0.112, 2026-12-09): with a disabled agent SSID on radio0 that had no `openomada_rate_ctl`, an SSID edit that changed the 2.4 GHz minimum rate left radio0's rates as they were and logged the warning. Force Provision then removed that SSID, applied the new rates and stored the setting on every SSID.
   - Validated (lab, 6.3.0.112): Force Provision stores the setting on every SSID.
   - Two SSIDs at a 36 Mbps minimum with a third off leave the radio on defaults with the warning.
   - Switching the third off for the AP (an incremental SET with only that SSID) gives hostapd `supported_rates=360 480 540`.
@@ -757,9 +839,16 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Every 5 s the agent reads each hostapd interface's clients (`ubus call hostapd.<iface> get_clients`). A client whose `signal` stays below -72 dBm for three reads in a row (about 10 s) gets `bss_transition_request` with `disassociation_imminent` false. A client gets a minute after joining first, and at most one request a minute.
   - Only clients that are authorized, not WDS, and announce BSS Transition (extended capability bit 19) are asked.
   - Before each read the agent calls `bss_mgmt_enable` with `bss_transition` true on each interface, as usteer does, so the beacons announce BSS Transition. OpenWrt sets `bss_transition` only on SSIDs with Load Balance, and a client may ignore a request from an AP that does not announce it (Inferred). The call drops no clients and does nothing when it is already on. It stays on until hostapd restarts, also after Non-Stick is turned off.
-  - The request carries up to 4 candidates in `neighbors`: other APs with the same SSID (the interface's `ssid` from `get_status`), strongest first, with preference 255, 254 and so on. Each is a Neighbor Report element body in hex (BSSID, BSSID info with reachable, security and the HT/VHT/HE bits, operating class, channel, PHY type, and subelement 3 with the preference). hostapd adds the element header and sets the "preferred candidate list included" bit. The format follows hostapd's `ubus.c` and usteer. Validated (lab, see below): a phone accepted such a request and moved to the first candidate.
-  - A request with candidates also sets `abridged`, so the client treats APs not in the list as not preferred. Observed (lab Jio, 2026-12-08, before this flag): clients accepted requests whose only candidates were the EAP225's radios, then moved to the Jio's own 2.4 GHz radio. About 2 minutes later Band Steering (usteer) moved them back to 5 GHz, so one client switched bands every 2 to 4 minutes. The Jio's scans never listed its own radios, so the client chose that BSS itself. Observed (lab Jio, 2026-12-08 22:48 to 23:18 IST, with this flag): the only accepted request moved the client to the EAP225, and no client moved to the Jio's other band. The flag is a hint. A client may still pick another BSS (Unknown per client).
-  - The candidates come from the same scan as the Rogue AP view (`iw dev <if> scan ap-force`). The scan runs in the background when a client first reads weak, at most once every 10 minutes, so it has usually finished when the client is asked about 10 s later. If not, the request goes out with no candidates. A scan that finds nothing, or fails (for example while a Rogue AP scan holds the radio), is retried after 2 minutes.
+  - The request carries up to 4 candidates in `neighbors`: other APs with the same SSID (the interface's `ssid` from `get_status`), strongest first, with preference 255, 254 and so on.
+    - Each is a Neighbor Report element body in hex (BSSID, BSSID info with reachable, security and the HT/VHT/HE bits, operating class, channel, PHY type, and subelement 3 with the preference). hostapd adds the element header and sets the "preferred candidate list included" bit. The format follows hostapd's `ubus.c` and usteer.
+    - Validated (lab, see below): a phone accepted such a request and moved to the first candidate.
+  - A request with candidates also sets `abridged`, so the client treats APs not in the list as not preferred.
+    - Observed (lab Jio, 2026-12-08, before this flag): clients accepted requests whose only candidates were the EAP225's radios, then moved to the Jio's own 2.4 GHz radio. About 2 minutes later Band Steering (usteer) moved them back to 5 GHz, so one client switched bands every 2 to 4 minutes. The Jio's scans never listed its own radios, so the client chose that BSS itself.
+    - Observed (lab Jio, 2026-12-08 22:48 to 23:18 IST, with this flag): the only accepted request moved the client to the EAP225, and no client moved to the Jio's other band.
+    - The flag is a hint. A client may still pick another BSS (Unknown per client).
+  - The candidates come from the same scan as the Rogue AP view (`iw dev <if> scan ap-force`).
+    - The scan runs in the background when a client first reads weak, at most once every 10 minutes. So it has usually finished when the client is asked about 10 s later. If not, the request goes out with no candidates.
+    - A scan that finds nothing, or fails (for example while a Rogue AP scan holds the radio), is retried after 2 minutes.
   - Order: APs on the client's band first (from the interface's `freq`), then by the signal the AP hears from them. Without the band rule a 5 GHz client would often be sent to 2.4 GHz, which carries farther. Inferred: the AP's signal is only a guess at what the client hears. The client may still pick an AP that is not listed.
   - The Security bit is always set. Inferred: an AP with the same SSID uses the same security. A same-name SSID with other security is listed as a match.
   - Without a candidate list the client scans and picks any AP of the SSID, a real EAP too. Observed: lab, a phone at -63 dBm answered a bare request with status 7 ("no suitable candidate") and stayed connected.
@@ -768,19 +857,35 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Observed (lab walk test with candidates, lab controller 6.3.0.112, Jio and EAP225-Outdoor v3 on one open SSID, usteer running): the Jio's scan found both EAP radios of the SSID (5 GHz channel 44 and 2.4 GHz channel 6, -66 dBm each). With a test level of -30 dBm, a phone at -35 dBm next to the Jio got a request with 2 candidates and answered at once with status 7. So the phone reads requests that carry the list. It rejected them because the EAP was much weaker there.
   - Observed: walking away, the phone first moved to the EAP by itself about 20 s after joining, before any request, and without telling the Jio. The Jio then sent requests to the stale entry, with no answer, until hostapd dropped it.
   - Validated (same setup, test level -60 dBm, rescans every minute): the phone stayed on the Jio's 5 GHz at -64 dBm while standing near the EAP. The agent sent a request with 2 candidates (the EAP's 5 GHz first). The phone answered at once with `BSS-TM-RESP status_code=0 target_bssid=<EAP 5 GHz BSSID>` and stopped sending to the Jio the same second. Before the candidate list, the same phone ignored or rejected every request.
-  - A client that accepts leaves without telling the old AP. hostapd then keeps its entry until it times out (`ap_max_inactivity`, 300 s by default). Observed (lab, 2026-12-06): a phone accepted at 12:19:12 and moved to the EAP. The Jio kept it until 12:24:32 ("disassociated due to inactivity"). In that time the agent still listed it in each INFORM with frozen counters, and Non-Stick asked it to roam twice more on the stale signal. The controller kept showing it on the Jio, with its uptime frozen at the Jio's last report.
+  - A client that accepts leaves without telling the old AP. hostapd then keeps its entry until it times out (`ap_max_inactivity`, 300 s by default).
+    - Observed (lab, 2026-12-06): a phone accepted at 12:19:12 and moved to the EAP. The Jio kept it until 12:24:32 ("disassociated due to inactivity"). In that time the agent still listed it in each INFORM with frozen counters, and Non-Stick asked it to roam twice more on the stale signal. The controller kept showing it on the Jio, with its uptime frozen at the Jio's last report.
   - Fix: the agent subscribes to each hostapd interface (`ubus -t 60 subscribe hostapd.<iface>`, one process per interface). Each run ends after a minute and the agent subscribes again, so a wifi reload cannot leave it attached to an old hostapd object. With no roam answers, a 20 s run printed nothing (Observed: Jio), so other notifications add little load.
   - Inferred: hostapd sends a `bss-transition-response` notification for each answer, with `address`, `status-code` and `target-bssid`. The names are in the `wpad` 25.12 binary, and the same answer shows in the system log as `BSS-TM-RESP ... status_code=0` (Observed). No notification has been seen yet.
   - With `status-code` 0 (accepted), the agent notes the client's `packets.rx` at the next 5 s read. If the count has not changed at the read after that, the client has left: the agent calls `del_client` with reason 12 (BSS Transition), `deauth` false and `ban_time` 0. A client that keeps sending is left alone, and is watched for at most a minute. This runs only while Non-Stick is on.
   - After a disassociation hostapd may keep the entry for a while with `assoc` false. The agent no longer reports such entries to the controller.
   - Lab run (2026-12-06, 13:03 to 13:16, test level -60 dBm): the fix did not run. The phone moved to the EAP by itself at about 13:05:39, before any request, so no client accepted anything. Two requests (13:05:50 and 13:06:50) went to the stale entry and got no answer. hostapd dropped the entry at 13:11:02 (inactivity). Observed. The subscription itself ran (`ubus -t 60 subscribe` processes on both interfaces) with no controller `ERROR` lines.
   - Known limit: a client that roams away by itself is still kept by hostapd for 5 minutes, and the agent reports it and sends it requests until then. In two of three walk tests the phone did this. The removal only covers clients that accept a request. A real EAP drops such a client within seconds (Observed, see [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)).
-  - Fix: every agent SSID now sets `max_inactivity` 30 in UCI (hostapd `ap_max_inactivity`). After 30 silent seconds hostapd sends the client a null frame and drops it when the frame is not acknowledged (`skip_inactivity_poll` stays 0, Observed in the Jio's hostapd config). A client still in range acknowledges it, also in power save, so it stays (Inferred: hostapd and 802.11 behaviour). The option is written with the SSID, so it reaches the AP at the next SSID apply or full sync. Inferred risk: a client at the edge of range that misses the frame and all its retries is dropped, and joins again.
+  - Fix: every agent SSID now sets `max_inactivity` 30 in UCI (hostapd `ap_max_inactivity`).
+    - After 30 silent seconds hostapd sends the client a null frame and drops it when the frame is not acknowledged (`skip_inactivity_poll` stays 0, Observed in the Jio's hostapd config).
+    - A client still in range acknowledges it, also in power save, so it stays (Inferred: hostapd and 802.11 behaviour).
+    - The option is written with the SSID, so it reaches the AP at the next SSID apply or full sync.
+    - Inferred risk: a client at the edge of range that misses the frame and all its retries is dropped, and joins again.
   - Validated (lab, 6.3.0.112, 2026-12-06, after Force Provision put `ap_max_inactivity=30` in both hostapd configs): a phone left locked next to the Jio for 4 minutes stayed connected. Walking to the EAP225, its last frame to the Jio was at about 14:07:59 and the Jio dropped it at 14:08:38 ("disassociated due to inactivity"), 39 s later instead of 5 minutes.
   - Not tested: devices that sleep for long stretches, such as IoT sensors and some smart plugs. Only an idle phone was tested. If such a device misses hostapd's null-frame check, it is dropped after 30 s and has to reconnect (Unknown). To test, leave one on an agent SSID for an hour and look for "disassociated due to inactivity" in `logread`.
-  - Observed: the controller still kept the phone on the Jio until about 14:14 (between 14:13:44 and 14:14:58), about 6 minutes after the Jio dropped it, although the EAP listed it from about 14:08. When the phone left the EAP225 for the Jio, the controller moved it within about 9 s. So a real EAP tells the controller something when a client leaves that the agent does not. The Jio's INFORM then carried no `clients` list, so one guess was that the controller ignored it. That guess is wrong. Observed (lab, 2026-12-06): a second phone stayed on the Jio so its `clients` list was never empty. The first phone was walked to the EAP225, joined it at about 14:36:54, and the Jio dropped it at 14:37:17. The controller still showed it on the Jio at 14:40:10 and showed it on the EAP225 at 14:42:53, so it moved 3 to 5.5 minutes after the drop, the same as before. Inferred: an EAP sends something else when a client leaves, perhaps a record in `connRec`, `clientConnection` or `roamRec` (6.3 INFORM keys the agent never sends). Checked: those keys hold connection-failure and roam-count statistics, not a "client left" record (Observed: controller 6.3.0.112 DTOs).
-  - Cause (Validated by the fix, see the lab test below): the agent sent no `time` for a client. For an INFORM client, the controller sets the connection start to the INFORM time minus `time` in seconds, and a missing `time` counts as 0 (Observed: controller 6.3.0.112 client code read with `javap`; `time` is a string of days, hours, minutes and seconds). So each agent INFORM may tell the controller the client connected "now". The controller has a rule that ignores another AP's report when the current connection started more than 10 s later (Observed: bytecode, log text "current short connection is newer"). But that rule is only on the newer monitor (DMP) channel. The INFORM-side rule that decides between two APs was not found (Unknown). If the INFORM side compares start times the same way, it would explain all four lab runs: the Jio always looks newer, so the EAP's report loses until the Jio entry ages out, and in the other direction the Jio wins at once. Against this: the controller's displayed uptime for an agent client keeps growing (an iPhone on the Jio went from 6m59s to 10m14s), so the displayed uptime does not come from this start time. Lab test of sending `time` (Validated, two runs, 2026-12-06): with `time` sent, the controller moved the phone from the Jio to the EAP225 while the Jio still listed it. Run 1: last frame to the Jio about 14:58:54, shown on the EAP225 at 14:59:42, dropped by the Jio at 14:59:43. Run 2: last frame to the Jio about 15:02:09, shown on the EAP225 at about 15:02:30, still listed by the Jio. In the four earlier runs without `time`, the move came 3 to 10 minutes after the Jio dropped the phone. The controller's Uptime column counts the whole time a client has been on the network, not the time on one AP (Observed: the phone showed 25 minutes 18 s after joining the Jio). The exact INFORM-side rule is still Unknown. The connected time is in `iw dev <iface> station dump` (`connected time: N seconds`). This wpad's `get_clients` has no such field. `aTime` is not uptime: it is the association time (see the `aTime` entry under INFORM).
-  - The controller keeps a client for about 5 minutes after the last AP stops listing it, for a real EAP too. Observed (lab, 6.3.0.112, 2026-12-06): Wi-Fi off on a phone next to the EAP225 at 13:18, gone from the Clients page by 13:23. Wi-Fi off on the same phone on the Jio at 13:24:20 (hostapd dropped it that second), gone by 13:29:56. In the roam test, the Jio dropped its stale entry at 13:11:02 and the controller moved the phone to the EAP at about 13:16, although the EAP listed the phone the whole time. So the second delay is the controller's own, not the agent's. Controller 6.3.0.112 client code (read with `javap`) treats an INFORM with no `clients` key and one with an empty list the same way: neither changes the client records (Inferred). So sending `"clients": []` would not help, and the agent still leaves the key out when nobody is connected. Unknown: whether a real EAP also keeps a client that roamed away from it without telling it.
+  - Observed: the controller still kept the phone on the Jio until about 14:14 (between 14:13:44 and 14:14:58), about 6 minutes after the Jio dropped it, although the EAP listed it from about 14:08. When the phone left the EAP225 for the Jio, the controller moved it within about 9 s. So a real EAP tells the controller something when a client leaves that the agent does not.
+    - The Jio's INFORM then carried no `clients` list, so one guess was that the controller ignored it. That guess is wrong. Observed (lab, 2026-12-06): a second phone stayed on the Jio so its `clients` list was never empty. The first phone was walked to the EAP225, joined it at about 14:36:54, and the Jio dropped it at 14:37:17. The controller still showed it on the Jio at 14:40:10 and showed it on the EAP225 at 14:42:53, so it moved 3 to 5.5 minutes after the drop, the same as before.
+    - Inferred: an EAP sends something else when a client leaves, perhaps a record in `connRec`, `clientConnection` or `roamRec` (6.3 INFORM keys the agent never sends). Checked: those keys hold connection-failure and roam-count statistics, not a "client left" record (Observed: controller 6.3.0.112 DTOs).
+  - Cause (Validated by the fix, see the lab test below): the agent sent no `time` for a client.
+    - For an INFORM client, the controller sets the connection start to the INFORM time minus `time` in seconds, and a missing `time` counts as 0 (Observed: controller 6.3.0.112 client code read with `javap`; `time` is a string of days, hours, minutes and seconds). So each agent INFORM may tell the controller the client connected "now".
+    - The controller has a rule that ignores another AP's report when the current connection started more than 10 s later (Observed: bytecode, log text "current short connection is newer"). But that rule is only on the newer monitor (DMP) channel. The INFORM-side rule that decides between two APs was not found (Unknown). If the INFORM side compares start times the same way, it would explain all four lab runs: the Jio always looks newer, so the EAP's report loses until the Jio entry ages out, and in the other direction the Jio wins at once.
+    - Against this: the controller's displayed uptime for an agent client keeps growing (an iPhone on the Jio went from 6m59s to 10m14s), so the displayed uptime does not come from this start time.
+    - Lab test of sending `time` (Validated, two runs, 2026-12-06): with `time` sent, the controller moved the phone from the Jio to the EAP225 while the Jio still listed it. Run 1: last frame to the Jio about 14:58:54, shown on the EAP225 at 14:59:42, dropped by the Jio at 14:59:43. Run 2: last frame to the Jio about 15:02:09, shown on the EAP225 at about 15:02:30, still listed by the Jio. In the four earlier runs without `time`, the move came 3 to 10 minutes after the Jio dropped the phone.
+    - The controller's Uptime column counts the whole time a client has been on the network, not the time on one AP (Observed: the phone showed 25 minutes 18 s after joining the Jio). The exact INFORM-side rule is still Unknown.
+    - The connected time is in `iw dev <iface> station dump` (`connected time: N seconds`). This wpad's `get_clients` has no such field. `aTime` is not uptime: it is the association time (see the `aTime` entry under INFORM).
+  - The controller keeps a client for about 5 minutes after the last AP stops listing it, for a real EAP too.
+    - Observed (lab, 6.3.0.112, 2026-12-06): Wi-Fi off on a phone next to the EAP225 at 13:18, gone from the Clients page by 13:23. Wi-Fi off on the same phone on the Jio at 13:24:20 (hostapd dropped it that second), gone by 13:29:56. In the roam test, the Jio dropped its stale entry at 13:11:02 and the controller moved the phone to the EAP at about 13:16, although the EAP listed the phone the whole time. So the second delay is the controller's own, not the agent's.
+    - Controller 6.3.0.112 client code (read with `javap`) treats an INFORM with no `clients` key and one with an empty list the same way: neither changes the client records (Inferred). So sending `"clients": []` would not help, and the agent still leaves the key out when nobody is connected.
+    - Unknown: whether a real EAP also keeps a client that roamed away from it without telling it.
   - The controller's `Client:<mac> have no wifiMode property!` warnings for agent clients come from web UI requests (`https-jsse` threads), not from INFORM handling (Observed: `server.log`). The INFORM client entry (`ClientStats` in 6.3.0.112) has no `wifiMode` key. It has keys the agent does not send, among them `pm` (PHY mode), `ps`, `bw`, `rate`, `ccq`, `time`, `duration`, `type` and `guest`. Whether one of them would fill `wifiMode` is Unknown.
   - Observed: three back-to-back neighbour scans (about 5 s each) did not disconnect a phone on the Jio.
   - `disassociation_timer` stays 0, because hostapd disconnects the client itself when a non-zero timer runs out (hostapd `wnm_send_bss_tm_req`). Only Force Disassociation (`forceDisassoc` 1) sets it, to 100 beacon intervals (about 10 s). A client disconnected this way gets only soft requests for the next 5 minutes, so a weak client with nowhere else to go is disconnected at most once every 5 minutes. Inferred: the Force path has not been run on hardware.
@@ -870,13 +975,15 @@ Status: 🟡
   - The record of a rolled-back change stays in `/tmp`, so a reboot forgets it.
   - Validated (lab AP, OpenWrt 25.12.6): a static address on an unreachable subnet was applied, then the AP was rebooted 60 s later. After the boot the agent guarded the change again and the old address came back 180 s later. A leftover note whose controller was reachable was confirmed and cleaned up.
   - Not tested: a power cut in the moment between the copy and the uci commit (unit tests only).
-  - A Management VLAN change also puts the wireless copy back after a reboot. Validated (lab Jio, OpenWrt 25.12.6, 6.3.0.112, 2026-12-09): Management VLAN 30 was turned on where the uplink does not carry it, and the AP was rebooted 75 s later. After the boot the agent guarded the change again, and 180 s later `/etc/config/network` and `/etc/config/wireless` were back, byte for byte the same as before (same md5). The SSIDs were on `lan` again. The controller's later "off" changed nothing.
+  - A Management VLAN change also puts the wireless copy back after a reboot.
+    - Validated (lab Jio, OpenWrt 25.12.6, 6.3.0.112, 2026-12-09): Management VLAN 30 was turned on where the uplink does not carry it, and the AP was rebooted 75 s later. After the boot the agent guarded the change again, and 180 s later `/etc/config/network` and `/etc/config/wireless` were back, byte for byte the same as before (same md5). The SSIDs were on `lan` again. The controller's later "off" changed nothing.
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
-- The 30 s delay is our choice (Inferred: real EAP timing unknown).
+- The 30 s delay is the agent's choice (Inferred: real EAP timing unknown).
 - If `ip addr add` fails, nothing is recorded and the agent tries again after another 30 s (Inferred: unit tests only; it cannot be made to fail safely on an AP).
-- Changing only the fallback address swaps it at once. Validated (lab Jio, 2026-12-09): with DHCP replies blocked, the fallback address came up 30 s after the lease was lost, with a default route through the fallback gateway, and the agent reconnected to the controller. Changing only the fallback address in the controller swapped it 3 s after the SET, and the old address was removed. When DHCP answered again, the fallback address was removed 2 s after the lease arrived.
+- Changing only the fallback address swaps it at once.
+  - Validated (lab Jio, 2026-12-09): with DHCP replies blocked, the fallback address came up 30 s after the lease was lost, with a default route through the fallback gateway, and the agent reconnected to the controller. Changing only the fallback address in the controller swapped it 3 s after the SET, and the old address was removed. When DHCP answered again, the fallback address was removed 2 s after the lease arrived.
 - Writing the fallback options does not restart the LAN interface (Validated: lab AP, OpenWrt 25.12, interface uptime kept counting).
 
 ### Guest Network SSIDs
@@ -887,7 +994,8 @@ Status: ✅
 - On a real EAP it keeps guests off the LAN. A laptop on the EAP225's SSID kept internet access but could not reach the AP, the gateway or the controller host (Observed: lab, 2026-12-09). TP-Link documents it as blocking 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 ([FAQ 1060](https://www.tp-link.com/us/support/faq/1060/)).
 - OpenWrt's `isolate` only stops clients of one AP from reaching each other. So for a guest SSID without a portal the agent also:
   - names the interface `omguest<band><n>` (for example `omguest5g1`) in UCI;
-  - loads the nftables netdev table `openomada_guest`, which drops, on ingress of those interfaces, IPv4 to the three private ranges and IPv6 to fc00::/7. DNS (UDP and TCP 53) and DHCP (UDP 67) are allowed first, so guests still get an address and resolve names through LAN servers. Whether an EAP allows DNS to a LAN server is Unknown.
+  - loads the nftables netdev table `openomada_guest`. On ingress of those interfaces it drops IPv4 to the three private ranges and IPv6 to fc00::/7.
+  - DNS (UDP and TCP 53) and DHCP (UDP 67) are allowed first, so guests still get an address and resolve names through LAN servers. Whether an EAP allows DNS to a LAN server is Unknown.
   - A netdev chain can only name interfaces that exist, and a Wi-Fi reload recreates them. A background check reads `/sys/class/net` every second and rebuilds the table when the guest interfaces (name and ifindex) change.
 - Clients of an `omguest` interface are sent with `guest: 1`, others with `guest: 0`. The controller marks a client as a guest when it is 1 (Observed: controller 6.3.0.112 code).
 - A portal SSID gets no `omguest` name: it is on its own routed network, and its clients must reach the AP for the portal.
@@ -925,7 +1033,10 @@ Status: ✅
   - DEVICE_NEGOTIATION does not report the current IPv6 setting. The controller still sends it on a full sync.
   - The link-local address stays on the bridge while IPv6 is off. An EAP may have none then (Unknown).
 - (Validated: lab, 6.3.0.111, static .2→.3→.2, unreachable subnet rollback, resend after rollback skipped).
-- LAN DHCP server check: at startup the agent logs a warning if the AP still serves DHCP, DHCPv6 or IPv6 RA on its LAN (`dhcp.<lan>` without `ignore` set to true, and `dnsmasq` or `odhcpd` enabled). DHCP counts only if `dhcpv4` is not `disabled` for dnsmasq, or is `server` for odhcpd. The check also runs when the startup bootstrap is off. The warning gives the commands to turn it off, for the services that are enabled. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
+- LAN DHCP server check: at startup the agent logs a warning if the AP still serves DHCP, DHCPv6 or IPv6 RA on its LAN (`dhcp.<lan>` without `ignore` set to true, and `dnsmasq` or `odhcpd` enabled).
+  - DHCP counts only if `dhcpv4` is not `disabled` for dnsmasq, or is `server` for odhcpd.
+  - The check also runs when the startup bootstrap is off.
+  - The warning gives the commands to turn it off, for the services that are enabled. The agent never changes the DHCP settings itself, because on a device still used as a router that would cut off its clients.
   - Validated (lab AP, OpenWrt 25.12.6): no warning with `ignore='1'`. The warning appeared with `ignore='0'` and `ra='server'` staged in uci (not committed, so nothing was served).
   - Not tested: other DHCP servers (for example `odhcpd` serving DHCPv4 with `dnsmasq` removed) beyond unit tests.
 
@@ -1009,7 +1120,7 @@ Status: 🚧
 
 ## Parked work
 
-Known gaps deliberately not being worked on now, and why.
+Known gaps that are not being worked on now, and why.
 
 - [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
 - [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance)
@@ -1144,9 +1255,7 @@ What would unblock it:
 
 Why it is parked:
 
-- The agent reports itself as an AP in several places (`device: "ap"`).
-- A device-neutral refactor is the groundwork for switch profiles.
-- It changes nothing visible for an AP.
+- The agent reports itself as an AP in several places (`device: "ap"`). A device-neutral refactor is the groundwork for switch profiles, but it changes nothing visible for an AP.
 
 What would unblock it:
 
@@ -1168,8 +1277,7 @@ What would unblock it:
 
 Why it is parked:
 
-- Controller 6.3.0.111 stores an unsolicited `rogueApList` as rogue APs only on cloud-based controllers.
-- Software and hardware controllers ignore it (Observed).
+- Controller 6.3.0.111 stores an unsolicited `rogueApList` as rogue APs only on cloud-based controllers. Software and hardware controllers ignore it (Observed).
 - Scanning also costs off-channel time.
 
 What would unblock it:
@@ -1178,16 +1286,20 @@ What would unblock it:
 
 ### WLAN Optimization background scan and Adaptive mode
 
-- What: the controller sends one `scanChannel` with `type` 1 to an AP that reports `supportBackground`, and the AP scans every channel at once. Adaptive WLAN Optimization (RRM) uses its own settings and messages.
-- Why parked: the per-channel scan works and is Validated. The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
-- What is known:
-  - A real EAP225-Outdoor on firmware 5.3.1 reports background-scan support (Observed: lab controller database, `device_misc.support_background: 1`).
-  - Whether an EAP650 reports it is Unknown. The flag is not in the device-detail API or the model templates, and was not found in the web app code that was searched (the WLAN Optimization page's own code may not have been loaded). So for now it can only be read from the database of a controller with that AP adopted.
-- To unblock:
-  1. Read `device_misc.support_background` for other EAP models on a self-hosted controller (its database is reachable), to confirm which real EAPs use the background scan.
-  2. Report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body to get the `type` 1 fields.
-  3. For RRM, turn Adaptive on in the lab and watch what the AP receives.
-- Estimate: background scan half a day; Adaptive mode 2 to 3 days of research first.
+The controller sends one `scanChannel` with `type` 1 to an AP that reports `supportBackground`, and the AP scans every channel at once. Adaptive WLAN Optimization (RRM) uses its own settings and messages.
+
+Why it is parked:
+
+- The per-channel scan works and is Validated.
+- The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
+- A real EAP225-Outdoor on firmware 5.3.1 reports background-scan support (Observed: lab controller database, `device_misc.support_background: 1`).
+- Whether an EAP650 reports it is Unknown. The flag is not in the device-detail API or the model templates, and was not found in the web app code that was searched (the WLAN Optimization page's own code may not have been loaded). So for now it can only be read from the database of a controller with that AP adopted.
+
+What would unblock it (est. half a day for the background scan; Adaptive mode needs 2 to 3 days of research first):
+
+1. Read `device_misc.support_background` for other EAP models on a self-hosted controller (its database is reachable), to confirm which real EAPs use the background scan.
+2. Report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body to get the `type` 1 fields.
+3. For RRM, turn Adaptive on in the lab and watch what the AP receives.
 
 ### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
 
@@ -1406,8 +1518,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Done: FT from an EAP225-Outdoor v3 to the Jio on WPA2-PSK (Validated). On WPA2-PSK/WPA3-SAE that EAP offers no SAE, so the phone did a full SAE join (see [802.11r](#80211r)).
 - Left: FT from the Jio to an EAP (needs the EAP's side, for example a capture), and FT-SAE between the Jio and a Wi-Fi 6 EAP. A full handshake between the EAP and the agent means the EAP's key holders differ from ours.
 - Also check plain WPA-PSK and PMF Mandatory.
-- Then, with Load Balance on, walk away from one AP and stand next to the other: does the phone move by itself, or stay on the far AP until the signal drops out?
-- Staying means a steering daemon (`usteer`, see Parked work) is needed (est. 40 min).
+- Then, with Load Balance on, walk away from one AP and stand next to the other: does the phone move by itself, or stay on the far AP until the signal drops out? Staying means a steering daemon (`usteer`, see Parked work) is needed (est. 40 min).
 
 ### LLDP neighbours
 
@@ -1415,20 +1526,18 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### WLAN schedule while the controller is down
 
-- Link a time range to an SSID on a real EAP, stop the controller, and cross a range edge: does the EAP still turn the SSID off or on?
-- The agent checks the schedule only while connected (est. 20 min).
+- The agent checks the schedule only while connected.
+- Link a time range to an SSID on a real EAP, stop the controller, and cross a range edge: does the EAP still turn the SSID off or on? (est. 20 min).
 
 ### 802.11 Rate Control on the air
 
-- With a Wi-Fi sniffer (monitor mode), check that beacons and data stay at or above the minimum rate, that "Send Beacons at 1 Mbps" (2.4 GHz) and "Send Beacons at 6 Mbps" (5 GHz) send beacons at that rate, and compare the basic rates with a real EAP using the same settings.
-- The agent's mapping of "require clients" and the management rate to basic rates is Inferred (est. 30 min).
+- The agent's mapping of "require clients" and the management rate to basic rates is Inferred.
+- With a Wi-Fi sniffer (monitor mode), check that beacons and data stay at or above the minimum rate, that "Send Beacons at 1 Mbps" (2.4 GHz) and "Send Beacons at 6 Mbps" (5 GHz) send beacons at that rate, and compare the basic rates with a real EAP using the same settings (est. 30 min).
 
 ### Rate Control with CCK off on a real EAP
 
-- With "Disable CCK Rates" ticked and 2.4 GHz management on, the slider shows 6 Mbps but the controller sends 5.5 Mbps as the management rate (Observed: lab, 6.3.0.112).
-- The agent applies it, so 5.5 Mbps comes back as a basic rate.
-- On a real EAP with the same settings, check its basic rates (sniffer or SSH): does it drop 5.5 Mbps?
-- If so, the agent should too (est. 30 min).
+- With "Disable CCK Rates" ticked and 2.4 GHz management on, the slider shows 6 Mbps but the controller sends 5.5 Mbps as the management rate (Observed: lab, 6.3.0.112). The agent applies it, so 5.5 Mbps comes back as a basic rate.
+- On a real EAP with the same settings, check its basic rates (sniffer or SSH): does it drop 5.5 Mbps? If so, the agent should too (est. 30 min).
 
 ### Prohibit Wi-Fi Sharing
 
@@ -1447,14 +1556,10 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Portal radio id with an 802.11s mesh
 
-- The portal redirect sends `radioId` (0 = 2.4 GHz, 1 = 5 GHz, 3 = 6 GHz), which the splash script reads from `iw dev <clientif> info`.
-- If that gives nothing, the script sends 0.
+- The portal redirect sends `radioId` (0 = 2.4 GHz, 1 = 5 GHz, 3 = 6 GHz), which the splash script reads from `iw dev <clientif> info`. If that gives nothing, the script sends 0.
   - Observed: lab Jio (openNDS 10.3.1, no mesh), `clientif` was `phy1-ap1` and the script's radio id function returned 1 for that 5 GHz interface.
-- With mesh11sd, openNDS may pass `clientif` as the local interface, the mesh node MAC and the mesh interface (Inferred: openNDS `libopennds.sh`).
-- Then `iw` fails and every portal client on a mesh node is reported as 2.4 GHz.
-- Test: two OpenWrt APs with mesh11sd and openNDS on the gateway node.
-- Connect a phone to the far node, open the portal and log `$clientif` in the splash script.
-- If it has more than one word, the script should use the first word.
+- With mesh11sd, openNDS may pass `clientif` as the local interface, the mesh node MAC and the mesh interface (Inferred: openNDS `libopennds.sh`). Then `iw` fails and every portal client on a mesh node is reported as 2.4 GHz.
+- Test: set up two OpenWrt APs with mesh11sd and openNDS on the gateway node. Connect a phone to the far node, open the portal and log `$clientif` in the splash script. If it has more than one word, the script should use the first word.
 - Today this is Unknown (est. 2 h for the setup, 20 min for the fix).
 
 ### Inferred INFORM and sync details: check on an EAP650
