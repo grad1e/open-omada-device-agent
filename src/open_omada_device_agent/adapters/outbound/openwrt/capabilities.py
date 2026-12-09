@@ -234,6 +234,11 @@ def detect_platform_capabilities(
         supports_guest_network=_feature(
             values, "OMADA_CAP_GUEST_NETWORK", openwrt and has_uci and which("nft") is not None
         ),
+        # Network Config -> ACL -> EAP ACL: rules from wireless clients,
+        # applied with an nftables netdev table on the SSID interfaces.
+        supports_acl=_feature(
+            values, "OMADA_CAP_ACL", openwrt and has_uci and which("nft") is not None
+        ),
         supports_ipv6_settings=_feature(
             values, "OMADA_CAP_IPV6", openwrt and has_uci and which("odhcp6c") is not None
         ),
@@ -282,6 +287,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_ip_settings",
         "supports_ipv6_settings",
         "supports_guest_network",
+        "supports_acl",
         "supports_roaming",
     ):
         if getattr(capabilities, field):

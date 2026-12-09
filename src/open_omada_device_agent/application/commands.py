@@ -7,6 +7,7 @@ from ..contexts.device.domain import (
     LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
     WifiControlLedConfig,
 )
+from ..contexts.networking.acl import AclChange
 from ..contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan
 from ..contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ..contexts.wireless.domain import (
@@ -58,6 +59,7 @@ class ApplyDeviceConfigurationCommand:
     radio_advanced: tuple[RadioAdvancedConfig, ...] = ()
     mac_filter: MacFilterChange | None = None
     schedule: ScheduleChange | None = None
+    acl: AclChange | None = None
     passive_keys: tuple[str, ...] = ()
     ack_only_keys: tuple[str, ...] = ()
     unhandled_keys: tuple[str, ...] = ()

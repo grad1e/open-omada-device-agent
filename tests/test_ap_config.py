@@ -239,11 +239,11 @@ def test_parse_initial_controller_defaults_as_passive_config():
     assert update.unhandled_keys == ()
     assert update.ack_only_keys == ()
     assert update.passive_keys == (
-        "ipGroup",
-        "ipv6Group",
         "logSetting",
         "ssh",
     )
+    # Address groups go to the EAP ACL port; items without an id are skipped.
+    assert update.acl is not None and update.acl.groups == ()
     # WLAN schedules are applied by the wireless adapter.
     assert update.schedule is not None and update.schedule.enabled is True
     # MAC filtering is applied by the wireless adapter.

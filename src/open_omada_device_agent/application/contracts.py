@@ -51,6 +51,7 @@ class PlatformCapabilities:
     supports_ip_settings: bool = False
     supports_ipv6_settings: bool = False
     supports_guest_network: bool = False
+    supports_acl: bool = False
     supports_roaming: bool = False
     radio_hardware: tuple[RadioHardware, ...] = ()
 

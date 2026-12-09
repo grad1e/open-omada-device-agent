@@ -196,6 +196,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_80211V` | auto on OpenWrt with `uci` when the hostapd binary has WNM (`wnm_sleep_mode`; full `wpad` builds, not `wpad-basic`) | Also write `bss_transition` for Load Balance. Forcing it on with `wpad-basic` leaves the radio down |
 | `OMADA_CAP_SSID_VLAN` | on with `uci` | Put an SSID with a VLAN on a bridge with `br-lan.<id>`, so its traffic leaves the LAN ports tagged |
 | `OMADA_CAP_REBOOT` | on with OpenWrt | Reboot from the controller (device list Reboot, Reboot Schedule) |
+| `OMADA_CAP_ACL` | on with `uci` and `nft` | EAP ACL rules, applied with an nftables netdev table on the SSID interfaces |
 | `OMADA_CAP_PPSK` | on with `uci` | PPSK without RADIUS: one OpenWrt `wifi-station` per key |
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
@@ -511,6 +512,9 @@ On OpenWrt the agent keeps a few more files, each with its own override:
 - `.omada-client-rates-<mac>.json` (`OMADA_CLIENT_RATE_STATE_FILE`): the
   per-client rate limits. The controller sends only the client that changed,
   and a reconnect sends none, so the agent loads the list again at start.
+- `.omada-acl-<mac>.json` (`OMADA_ACL_STATE_FILE`): the EAP ACL rules and
+  the address groups they use. A reconnect does not send them again and a
+  reboot empties the table, so the agent loads them again at start.
 - `.omada-roaming-<mac>.json` (`OMADA_ROAMING_STATE_FILE`): whether site
   Non-Stick Roaming is on. A reconnect does not send it again, so the agent
   needs it after a restart.

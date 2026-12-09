@@ -22,6 +22,7 @@ from ..adapters.outbound.openwrt.status_led import find_status_led
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from ..adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
+from ..adapters.outbound.openwrt.acl import OpenWrtAcl
 from ..adapters.outbound.openwrt.reboot import OpenWrtReboot
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
@@ -167,6 +168,11 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_guest_network:
         # Keep Guest Network clients off the LAN; follows Wi-Fi reloads.
         GuestNetworkFilter().start()
+    acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
+    if capabilities.supports_acl:
+        # Load the saved rules now and follow Wi-Fi reloads, even while the
+        # controller is away: a reboot empties the kernel table.
+        acl.start(enabled=True)
     client_rates = ClientRateLimits(settings.client_rate_state_file or config.CLIENT_RATE_STATE_FILE)
     if capabilities.supports_client_rate_limits:
         # A reboot empties the kernel table and a reconnect sends no limits.
@@ -242,6 +248,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 ip_settings,
                 ipv6_settings,
                 OpenWrtReboot(),
+                acl,
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
         ),

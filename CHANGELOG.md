@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- EAP ACL: Deny and Permit rules from Network Config → ACL → EAP ACL are
+  applied on the AP with nftables, for SSID, network and IP group sources
+  and network and IP group destinations. Turn it off with
+  `OMADA_CAP_ACL=false`.
 - Reboot from the controller: the device list's Reboot and a Reboot
   Schedule now reboot the AP. Before, the agent refused the request.
   Turn it off with `OMADA_CAP_REBOOT=false`.

@@ -286,6 +286,8 @@ CLIENT_BLOCK_STATE_FILE = os.getenv(
 CLIENT_RATE_STATE_FILE = os.getenv(
     "OMADA_CLIENT_RATE_STATE_FILE", f".omada-client-rates-{_state_mac}.json"
 )
+# EAP ACL rules and address groups, kept across agent restarts and reboots.
+ACL_STATE_FILE = os.getenv("OMADA_ACL_STATE_FILE", f".omada-acl-{_state_mac}.json")
 # The site Device Account the controller sent (user name and password MD5).
 DEVICE_ACCOUNT_FILE = os.getenv(
     "OMADA_DEVICE_ACCOUNT_FILE", f".omada-device-account-{_state_mac}.json"
