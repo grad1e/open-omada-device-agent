@@ -9,6 +9,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .util.atomic_file import write_text_atomic
+
 load_dotenv()
 
 
@@ -155,7 +157,7 @@ def default_device_mac(
         )
         return PLACEHOLDER_MAC
     try:
-        mac_file.write_text(mac + "\n")
+        write_text_atomic(mac_file, mac + "\n")
     except OSError:
         pass
     return mac
