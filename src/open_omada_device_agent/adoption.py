@@ -106,6 +106,16 @@ def negotiation_version(
     return int(known_config_version)
 
 
+def version_to_save_at_start(*, managed_reconnect: bool, config_version: int | None) -> int | None:
+    """The config version to save right after the initial sync.
+
+    On a first adoption nothing is applied yet, so save no version: a drop
+    before the full sync applies then makes the controller send it again on
+    reconnect. The first applied SET saves the real version.
+    """
+    return config_version if managed_reconnect else None
+
+
 def components_to_save_at_start(
     *,
     managed_reconnect: bool,
@@ -496,7 +506,9 @@ def run_v2_adoption(
             manage_port=adopt_port,
             site_id=services.settings.site_id,
             username=username,
-            config_version=config_version,
+            config_version=version_to_save_at_start(
+                managed_reconnect=managed_reconnect, config_version=config_version
+            ),
             sequence_id=sequence_id,
             updated_at=int(time.time()),
             components=saved_components,

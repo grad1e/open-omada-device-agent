@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- On a first adoption the agent no longer saves the controller's config
+  version before any config is applied. If the session dropped before the
+  first full sync applied, the controller could skip sending it again.
 - The managed-state file and the saved device MAC are now flushed to
   flash before they replace the old file. A power cut right after a save
   could leave an empty state file, and the AP then had to be adopted again.

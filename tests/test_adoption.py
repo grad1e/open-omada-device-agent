@@ -732,3 +732,10 @@ def test_turning_on_ip_settings_asks_for_full_sync():
     assert negotiation_version(
         managed_reconnect=True, known_config_version=11, known_components=off, components=on
     ) == 0
+
+
+def test_first_adoption_saves_no_config_version_until_a_set_applies():
+    from open_omada_device_agent.adoption import version_to_save_at_start
+
+    assert version_to_save_at_start(managed_reconnect=False, config_version=7) is None
+    assert version_to_save_at_start(managed_reconnect=True, config_version=7) == 7
