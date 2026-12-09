@@ -175,6 +175,10 @@ def _ppsk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> l
     errors = []
     if not keys:
         errors.append("PPSK without any key; not creating it as an open network")
+    if wlan.band is RadioBand.SIX_G:
+        # OpenWrt uses SAE on 6 GHz and skips wpa_psk_file there (Observed:
+        # OpenWrt 25.12 ap.uc), so the SSID would have no key.
+        errors.append("PPSK is not supported on 6 GHz")
     if len(keys) > PPSK_MAX_KEYS:
         errors.append(f"PPSK has {len(keys)} keys; at most {PPSK_MAX_KEYS} are supported")
     version = security.psk_version

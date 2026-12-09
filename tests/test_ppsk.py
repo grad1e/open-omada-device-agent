@@ -123,6 +123,7 @@ def test_a_removed_ppsk_ssid_takes_its_stations_along():
         (None, {"pskVer": 4}, {}, "PPSK with WPA3 is not supported"),
         (None, {"fastTransition": {"enable11r": True, "mobilityDomain": "a1b2"}}, {}, "802.11r with PPSK is not supported"),
         ([{"pwd": KEY_A}] * 129, {}, {}, "PPSK has 129 keys; at most 128 are supported"),
+        ([{"pwd": KEY_A, "vlan": 20}], {}, {"supports_dynamic_vlan": False}, "PPSK keys with a VLAN need the dynamic VLAN capability"),
     ],
 )
 def test_ppsk_is_refused_when_it_cannot_apply(psks, overrides, caps, message):
@@ -149,3 +150,25 @@ def test_dev_cap_reports_ppsk_only_when_the_capability_is_on(supported):
 
     assert cap.get("supportPPSK") == (1 if supported else None)
     assert cap.get("ppskNum") == (128 if supported else None)
+
+
+def test_ppsk_without_vlans_works_without_dynamic_vlan():
+    # dyVlanMode 1 comes with every PPSK SSID, even with no key on a VLAN.
+    update = _update()
+    caps = _caps(supports_dynamic_vlan=False)
+
+    assert validate_update(update, caps) == ()
+    batch = _batch(update, caps)
+    assert "set wireless.openomada_ppsk_2g_3_0=wifi-station" in batch
+    assert not any(".dynamic_vlan=" in line for line in batch)
+
+
+def test_ppsk_is_refused_on_6ghz():
+    item = {
+        "index": 3, "id": 512, "ssidName": "ppsk-lab", "operation": 1, "securityMode": 4,
+        "dyVlanMode": 1, "pskVer": 2, "ppsk": {"psks": [{"pwd": KEY_A}]},
+    }
+    update = parse_config_body({"ssid_6G": {"radioId": 2, "ssid": [item]}})
+    caps = _caps(radio_bands=(RadioBand.TWO_G, RadioBand.FIVE_G, RadioBand.SIX_G))
+
+    assert "SSID 'ppsk-lab': PPSK is not supported on 6 GHz" in validate_update(update, caps)
