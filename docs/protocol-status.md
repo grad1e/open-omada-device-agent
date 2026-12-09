@@ -1183,10 +1183,12 @@ Status: 🟡
 - The agent runs one `iw dev <ap> scan ap-force` per radio, with `iw survey dump` before and after for `cu`. A block's `cu` is the average of its 20 MHz channels, and its counts include the networks whose primary channel is in the block (Inferred). Blocks are listed only when all their 20 MHz channels are available, 160 MHz only when the radio supports it.
 - After the result the controller sends the radio settings again (its "RF Scan rollback"), as it did for the EAP225 (Observed).
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): the result went back 4 seconds after the SET with 70 entries for 2 radios. The controller took it with no `ERROR` or `Exception`.
+- The chart shows the result about a minute after the AP sends it: the controller keeps the band at "Scanning" until then (Observed, Jio and EAP225 alike).
+- Channels 169 and 173 are left out. With them the controller drew every 5 GHz bar at one spot. Without them the chart was right (Observed: lab Jio under country IN). The EAP225 lists nothing above 165.
+- Validated (same Jio): the 2.4 GHz chart (channels 1 to 13, 40 MHz blocks) and the 5 GHz chart (36 to 144 and 149 to 165, with 40, 80 and 160 MHz blocks) both show. A scan of one band (`radioIdList` [1]) works too.
 
 Not tested:
 
-- That the Channel Scanning chart shows the Jio's result. The UI still showed "Scanning" a minute later and then the session ended, so this needs a second look.
 - 6 GHz and a second 5 GHz radio.
 - Whether clients notice the off-channel scan. Each channel takes about 100 ms, as in WLAN Optimization.
 

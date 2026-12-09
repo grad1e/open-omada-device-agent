@@ -168,3 +168,9 @@ def test_busy_radio_is_retried_once():
     ]
     _, sent = _scan(runner)
     assert {e["rid"] for e in sent[0][1]["rfScan"]["scanResult"]} == {0, 1}
+
+
+def test_5g_channels_above_165_are_left_out():
+    found = blocks(RadioBand.FIVE_G, [149, 153, 157, 161, 165, 169, 173, 177], 160)
+    assert max(center for center, _, _ in found) == 165
+    assert all(member <= 165 for _, _, members in found for member in members)

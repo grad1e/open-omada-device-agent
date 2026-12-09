@@ -60,6 +60,11 @@ Notify = Callable[[int, dict[str, Any]], None]
 
 HISTOGRAM_BUCKETS = 32
 SCAN_RETRY_SECONDS = 2.0
+# Channel Scanning draws nothing usable at 5 GHz when the result has channel
+# 169 or 173: every bar lands at one spot. Without them the chart is right
+# (Observed: lab, Controller 6.3.0.112, Jio under country IN). The EAP225
+# lists nothing above 165.
+LAST_5G_CHANNEL = 165
 NO_SIGNAL_DBM = -95
 # ``interft`` as the EAP225 sent it: 3 with networks, 0 without (Unknown).
 INTERFERENCE_TYPE_WIFI = 3
@@ -101,6 +106,8 @@ def blocks(band: RadioBand, channels: Sequence[int], max_width: int) -> list[tup
     """``(center, width, member channels)`` for each 20 MHz channel and each
     wider block whose 20 MHz channels are all available."""
     available = set(channels)
+    if band in (RadioBand.FIVE_G, RadioBand.FIVE_G2):
+        available = {channel for channel in available if channel <= LAST_5G_CHANNEL}
     result = [(channel, 20, (channel,)) for channel in sorted(available)]
     if band == RadioBand.TWO_G:
         if max_width >= 40:
