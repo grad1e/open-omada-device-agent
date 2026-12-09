@@ -34,16 +34,54 @@ Deploy to a lab AP: `scripts/deploy-openwrt.sh --host root@<ap> [--env FILE]`
   to domain objects (`mappers/configuration.py` parses SET bodies).
 - `src/open_omada_device_agent/adapters/outbound/openwrt/` — applies config to
   OpenWrt (`uci.py` wireless, split into `uci_radio.py`, `uci_security.py`,
-  `uci_rates.py` and others; `command_runner.py` runs commands;
-  `ip_settings.py`, `snmp.py`, `opennds.py` with its ThemeSpec in
-  `opennds_themespec.py`, ...).
+  `uci_rates.py` and others; `uci_batch.py` runs `uci batch` and checks the
+  commit happened; `command_runner.py` runs commands; `telemetry.py` reads
+  clients and radios for INFORM; `ip_settings.py`, `snmp.py`, `opennds.py`
+  with its ThemeSpec in `opennds_themespec.py`, ...). `capabilities.py` here
+  decides which `OMADA_CAP_*` features are on.
 - `src/open_omada_device_agent/contexts/` — domain models per area.
 - `src/open_omada_device_agent/application/` — use cases and ports.
 - `src/open_omada_device_agent/adoption.py`, `discovery.py` — the ECSP session
-  (`adoption_handlers.py` sends replies, `adoption_messages.py` builds bodies).
+  (`adoption_handlers.py` sends replies, `adoption_messages.py` builds bodies,
+  `set_results.py` keeps per-section SET results for `cfgResults`).
+- `src/open_omada_device_agent/capabilities.py` — the components and devCap
+  the agent reports (Rule 3).
+- `src/open_omada_device_agent/bootstrap/runtime.py` — wires the adapters
+  together. Most features touch it.
+- `src/open_omada_device_agent/projections/inform.py` — builds the INFORM body.
 - `tests/` — one test file per feature; no network or device needed.
 - `docs/protocol-status.md` — what is implemented; update it with every
-  feature.
+  feature. It is large (about 1500 lines): grep for the feature's `###`
+  heading and read only that section.
+
+## Recipes
+
+Check the controller's field names, types and units before you write code.
+Past bugs came from a wrong unit (kbit/s vs 10 bit/s), a wrong key (`vid`
+for `vlan`) and a misread field (`aTime`).
+
+Add a SET key (see commit 8d7c991, IPv6):
+
+1. Parse it in `adapters/inbound/ecsp/mappers/configuration.py` into a
+   dataclass in `contexts/<area>/domain.py`, and add it to
+   `application/commands.py`.
+2. Apply it in an adapter under `adapters/outbound/openwrt/`, with a
+   rollback if it can cut the AP off (Rule 5).
+3. Add a `supports_*` flag in `application/contracts.py` and an
+   `OMADA_CAP_*` switch in `adapters/outbound/openwrt/capabilities.py`.
+   Report the component in `capabilities.py` only when the flag is on
+   (Rule 3).
+4. Wire the adapter in `bootstrap/runtime.py`.
+5. Tests, then docs: protocol-status, README, `docs/configuration.md`,
+   `.env.example`, CHANGELOG.
+
+Add an INFORM field (see commit 8ce3bed):
+
+1. Collect the value in an OpenWrt adapter (`telemetry.py`, or a new module
+   such as `lan_traffic.py`).
+2. Add it to the body in `projections/inform.py` and wire it in
+   `bootstrap/runtime.py`.
+3. Test it in `tests/test_inform_projection.py`, then update the docs.
 
 ## Rules
 
@@ -162,7 +200,8 @@ that nothing is lost when that happens:
    controller. Say where things stand before you carry on.
 4. **One worktree per parallel session.** When more than one agent session
    works on the repository at once, each one works in its own git worktree
-   (`git worktree add ../<name> -b <branch> develop`). Never switch the
+   (`git worktree add ../<name> -b <branch> develop`; Claude Code puts its
+   own under `.claude/worktrees/`). Never switch the
    branch of the main checkout or of another session's worktree, and do not
    edit files in them.
 
