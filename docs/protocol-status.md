@@ -1146,6 +1146,7 @@ Known gaps that are not being worked on now, and why.
 - [Other `connRec` records](#other-connrec-records)
 - [Other client keys](#other-client-keys)
 - [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
+- [INFORM timing and shape (match the EAP225)](#inform-timing-and-shape-match-the-eap225)
 - [Roaming records (`roamRec`, `bSteerRec`)](#roaming-records-roamrec-bsteerrec)
 - [SSID multicast options (SSID item `multiCast`)](#ssid-multicast-options-ssid-item-multicast)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
@@ -1208,6 +1209,44 @@ What would unblock it:
 2. `txMulP`/`txMulB` (est. 1 to 2 hours after the unit is known): find the unit from a controller view that shows them, or from an EAP with steady traffic. Count with an nftables egress counter on each Wi-Fi interface.
 3. `chanRec`: see a real EAP send a non-empty `chanRec` first.
 4. `wSettings` `region`: find what 841 stands for (the EAP225 is a US model, the lab country is IN), then send the same code. `chanNf` and `interRxUti` need nothing while the controller drops them.
+
+### INFORM timing and shape (match the EAP225)
+
+Why it is parked:
+
+- It is a behaviour change on every adopted AP, so it needs a lab check before it merges. Nothing is broken today, but the agent sends far more than an EAP does.
+- The findings below come from the EAP225's INFORMs on the lab controller (Observed: lab, 6.3.0.112, captures from 2026-12-08 and 2026-12-09) unless marked.
+
+What the EAP225 does that the agent does not, ranked by value:
+
+1. INFORM interval. The controller sends `informInterval` at negotiation (a base value of 3, and 15 for the heavy keys). The EAP225 sends an INFORM about every 30 s. Inferred: one step is 10 s (3 is 30 s, 15 is about 150 s). The agent ignores it and sends every 3 s (`OMADA_INFORM_INTERVAL`), about 10 times the traffic. It also reports the `informInterval` component, so honouring the value fits Rule 3.
+2. Per-key cadence. The EAP225 does not send every key in every INFORM:
+   - about every 30 s: `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess`, `lanMCastStat`, `mesh`
+   - about every 60 s: `chanRec`
+   - about every 150 s: `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic`, `connRec`, `roamRec`
+   - about every 300 s: `bSteerRec`
+   - once per session: `lanInfo` (without `port`) and `lldp`
+
+   The agent sends all of them every time.
+3. Cost on the AP. One INFORM on a two-radio AP runs about 25 commands. Two collectors each run `ubus call network.wireless status`, hostapd `get_clients`, `iw station dump` and `iw survey dump`. One shared snapshot per INFORM would about halve that (Inferred from the code).
+4. `needReply`. The EAP225 sets `needReply` 1 on every INFORM. The agent sets it only on the first INFORM and after a SET, so it has no way to notice a controller that stopped answering.
+5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`.
+6. Empty lists. The EAP225 sends `clients: []` and `portalAuthClients: []`. The agent leaves out an empty `clients`.
+7. Small differences. Only the agent sends `deviceInfo.p2p`, `supportBridge`, `mainMac`, and `wSettings` `staNum` and `busyUti`. It sends `cpuUti` and `memUti` as decimals, while the EAP225 sends whole numbers. The EAP225's INFORM header `seq` keeps counting across reconnects, but the agent's starts again.
+8. Other things seen once (Unknown how much they matter):
+   - an EAP SET_RESPONSE without `configVersion`
+   - `notSupportComponents: {"ssid": "11,13"}` in DEVICE_NEGOTIATION, which may let a device report a newer `ssid` version and still refuse single features
+   - an INFORM `log: {logs: [{t, k, c}]}`, which needs the `logInform` component
+
+Doc corrections from the same captures (Observed): `connRec` goes out about every 150 s and is often empty. `bSteerRec` goes out about every 300 s and `roamRec` about every 150 s. The EAP225's `badfcs` count covers a window of about 150 s.
+
+What would unblock it (each step is its own PR, with a lab check: deploy, then 10 minutes with no new controller errors and the AP still online):
+
+1. Honour `informInterval`: base cadence from the base value, heavy keys from the heavy value, and `OMADA_INFORM_INTERVAL` only as an override (est. 2 h).
+2. Send each key at the EAP's cadence, with `lanInfo` and `lldp` once per session (est. 2 h).
+3. One telemetry snapshot shared by both collectors (est. 2 h).
+4. A small INFORM after each SET, `needReply` on every INFORM with a reconnect after a few missed replies, and `clients: []` when empty (est. 1.5 h).
+5. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
 
 ### Non-Stick removal after an accepted roam
 
@@ -1436,7 +1475,7 @@ What would unblock it:
 
 Why it is parked:
 
-- An EAP225 sends `roamRec` and `bSteerRec` about every 2.5 minutes, nearly always as `[]`. A non-empty `roamRec` was seen 3 times, when a phone left it for the Jio: `[{mac, succCnt, failCnt, items: [{tBSSID, rid, t}]}]` (Observed: lab, 2026-12-09). The controller turns it into the client's roaming history.
+- An EAP225 sends `roamRec` about every 2.5 minutes and `bSteerRec` about every 5 minutes, nearly always as `[]`. A non-empty `roamRec` was seen 3 times, when a phone left it for the Jio: `[{mac, succCnt, failCnt, items: [{tBSSID, rid, t}]}]` (Observed: lab, 2026-12-09). The controller turns it into the client's roaming history.
 - PR 125 (open, not merged) sends `roamRec` from the answers to the agent's own Non-Stick requests. It is not merged because an accepted request from the agent has not been seen in the lab yet.
 - `bSteerRec` is not built: the EAP225 always sent it empty.
 - Parked by Daryl until the home test with the EAP650, the EAP225 and the Jios.
