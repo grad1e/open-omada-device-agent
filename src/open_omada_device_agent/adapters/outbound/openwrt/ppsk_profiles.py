@@ -350,6 +350,11 @@ class PpskRateLimits:
         self._devices: tuple[tuple[str, str], ...] | None = None
         self._checked_at = 0.0
         self._loaded: str | None = None
+        # The interfaces when the table was loaded. The kernel drops a
+        # netdev chain's hook when its interface goes away and does not add
+        # it back when a Wi-Fi reload makes it again (Observed: Jio, Linux
+        # 6.12), so a new interface list means loading the same table again.
+        self._loaded_devices: tuple[tuple[str, str], ...] | None = None
         self._failed: tuple[str, str] | None = None
         self._lock = threading.Lock()
 
@@ -400,7 +405,7 @@ class PpskRateLimits:
                 return False
             table = build_rate_table(self._limits, interfaces)
         self._devices = devices
-        if table == self._loaded:
+        if table == self._loaded and (table is None or devices == self._loaded_devices):
             return False
         if self._failed is not None and self._failed[0] == (table or ""):
             return False
@@ -416,6 +421,7 @@ class PpskRateLimits:
             return False
         self._failed = None
         self._loaded = table
+        self._loaded_devices = devices
         if table is None:
             log.info("PPSK rate table removed")
         else:

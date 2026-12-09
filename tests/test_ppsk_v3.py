@@ -348,6 +348,19 @@ def test_rate_table_follows_the_profile(tmp_path):
     assert f"delete table netdev {RATE_TABLE}" in loaded[-1]
 
 
+def test_same_rate_table_is_loaded_again_after_a_wifi_reload(tmp_path):
+    runner = _Runner(show=PROFILE_SHOW, status=STATUS)
+    sys_net = _sys_net(tmp_path, "phy0-ap1")
+    rates = PpskRateLimits(runner=runner, sys_net=sys_net)
+    rates._enabled = True
+    rates.set_limits({PROFILE: (2000, 0)})
+    assert rates.sync()
+    (sys_net / "phy0-ap1" / "ifindex").write_text("99\n")
+    assert rates.sync()
+    loads = [text for args, text in runner.calls if args == ("nft", "-f", "-")]
+    assert len(loads) == 2 and loads[0] == loads[1]
+
+
 def test_a_full_sync_of_the_saved_profiles_changes_nothing(tmp_path):
     state = tmp_path / "ppsk.json"
     PpskProfileStore(state).apply(parse_config_body(_body()).ppsk_profiles)
