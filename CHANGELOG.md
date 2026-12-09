@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A change to only the portal settings (for example the external portal
+  URL) is now applied. Before, the agent reported it as applied without
+  changing openNDS.
 - A config change that OpenWrt could not save (for example a read-only
   config file) was reported as applied. `uci batch` exits 0 when its commit
   fails, so the agent now checks for unsaved changes after every batch,
