@@ -45,6 +45,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Guest Network | ✅ | Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests |
 | Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP keeps the client off the other APs |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
+| Reboot | 🧪 | Reboot from the device list and Reboot Schedule |
 | WLAN Optimization | 🧪 | Optimize Now scans the AP and applies the new channel, width and power. Tested in the lab with an EAP; Adaptive mode not tested |
 | IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address, also when the AP reboots during the change |
 | IPv6 | ✅ | Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller |

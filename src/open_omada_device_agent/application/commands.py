@@ -4,7 +4,8 @@ from typing import Any, Mapping
 
 from ..contexts.clients.domain import ClientAuthConfig, ClientControlOperation, ClientRateConfig
 from ..contexts.device.domain import (
-    LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, TimeZoneSetting, WifiControlLedConfig,
+    LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
+    WifiControlLedConfig,
 )
 from ..contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan
 from ..contexts.portal.domain import PortalConfiguration, PortalFreePolicy
@@ -44,6 +45,7 @@ class ApplyDeviceConfigurationCommand:
     client_operations_complete: bool = False
     client_rate_config: ClientRateConfig | None = None
     rogue_ap_scan: bool = False
+    system: SystemCommand | None = None
     network_checks: tuple[NetworkCheckRequest, ...] = ()
     channel_deploy: tuple[ChannelDeployRequest, ...] = ()
     snmp: SnmpConfig | None = None
