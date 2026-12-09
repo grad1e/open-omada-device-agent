@@ -301,7 +301,7 @@ Status: 🟡
     - Not sent: `cckphyerror` and `ofdmphyerror` (the Jio's mt76 driver has no PHY error counter; the EAP225 sends real values on 2.4 GHz and 0 on 5 GHz) and `txMulP`/`txMulB` (see Parked work).
   - Unknown: which of `rxR` and `txR` the controller shows as upload and which as download. The agent sends hostapd's `rate.rx` (client to AP) as `rxR`. The UI showed that value as Download, so the direction may be swapped.
   - Lab result (Validated, 2026-12-07, lab Jio, 10-minute slot from 15:10 UTC): both phones on the Jio got `avgSnr` 38 and 25 and `snrScore` 9 and 6. Before, `snrScore` was -1 with no `avgSnr`. `associationTimeScore` stays -1 as expected.
-- INFORM also carries the device, the wired LAN, active hostapd clients with DHCP and openNDS details, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*` and the summed `radioTraffic_*`, when `ubus` is available.
+- INFORM also carries the device, the wired LAN, active hostapd clients with DHCP and openNDS details, portal auth clients, hostapd station metrics, OpenWrt `wSettings_*`, `ssidStats_*` and `radioTraffic_*` from the interface counters, when `ubus` is available.
 
 ### SET
 
@@ -620,7 +620,7 @@ Status: 🚧
 Status: 🟡
 
 - `wSettings_*` with the operating `ch`/`bw` from `iw dev <if> info`, `rdMode` (e.g. `a/n/ac/ax mixed`), `txPower` as `"<n>dBm"`, and `busyUti`/`txUti`/`rxUti`/`interUti` from `iw survey dump` between informs (Validated: lab UI shows mode/channel/width).
-- `radioTraffic_*` adds up hostapd's byte and packet counters where they are available.
+- `radioTraffic_*` byte, packet, drop and error counters are the kernel's interface counters (`/sys/class/net/<ifname>/statistics`), summed over the radio's AP interfaces. They only grow while an interface is up, as a counter should. Before, the agent summed the current clients' counters, which dropped each time a client left. Without sysfs it falls back to that sum. The counters start again from 0 when Wi-Fi reloads an interface. Validated (lab Jio, 2026-12-09, 6.3.0.112): the controller's debug log showed `radioTraffic_5G` tx 354,646,148, and sysfs read 354,686,653 a few seconds later. 0 controller errors. Not tested: whether the controller's charts change.
 
 ### SSID telemetry
 
