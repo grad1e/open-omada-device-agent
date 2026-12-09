@@ -1031,6 +1031,10 @@ Known gaps deliberately not being worked on now, and why.
 - [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam)
 - [Other `connRec` records](#other-connrec-records)
 - [Other client keys](#other-client-keys)
+- [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
+- [Roaming records (`roamRec`, `bSteerRec`)](#roaming-records-roamrec-bsteerrec)
+- [SSID multicast options (SSID item `multiCast`)](#ssid-multicast-options-ssid-item-multicast)
+- [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
 
 ### Controller in another subnet
 
@@ -1312,6 +1316,46 @@ What would unblock it:
 
 - Watch a real EAP with a pool: which VLAN does each client get, and does it stay the same after a reconnect? (est. 20 min).
 - Then build the same on OpenWrt, if hostapd or a helper can do it (Unknown effort).
+
+### Roaming records (`roamRec`, `bSteerRec`)
+
+Why it is parked:
+
+- An EAP225 sends `roamRec` and `bSteerRec` about every 2.5 minutes, nearly always as `[]`. A non-empty `roamRec` was seen 3 times, when a phone left it for the Jio: `[{mac, succCnt, failCnt, items: [{tBSSID, rid, t}]}]` (Observed: lab, 2026-12-09). The controller turns it into the client's roaming history.
+- PR 125 (open, not merged) sends `roamRec` from the answers to the agent's own Non-Stick requests. It is not merged because an accepted request from the agent has not been seen in the lab yet.
+- `bSteerRec` is not built: the EAP225 always sent it empty.
+- Parked by Daryl until the home test with the EAP650, the EAP225 and the Jios.
+
+What would unblock it (est. 30 min test, then 1 h):
+
+1. At home on the lab controller: a phone at weak signal on a Jio with Non-Stick Roaming on and another AP strong. Wait for "accepted the roam request" in the agent log.
+2. Check the next INFORM's `roamRec` and the client's roaming history in the controller, then merge PR 125.
+3. For `bSteerRec`: turn Band Steering on and see whether an EAP ever sends a non-empty one.
+
+### SSID multicast options (SSID item `multiCast`)
+
+Why it is parked:
+
+- Each SSID item carries `multiCast: {multiCastEn, chUtil, arpCastEn, ipv6CastEn, mode}` (Observed: lab, 6.3.0.112, 2026-12-09; turning on Guest Network also turned on `arpCastEn`). The agent does not read it.
+- The controller's Configuration Result lists Multicast-to-Unicast, ARP-to-Unicast, IPv6 Multicast-to-Unicast and Multicast Filtering as not supported on the agent (Observed: lab, 6.3.0.111, 2026-11-27), so the UI does not claim they work.
+- OpenWrt has `multicast_to_unicast` and `proxy_arp` for an SSID. The channel use limit (`chUtil`) and multicast filtering would need agent code.
+
+What would unblock it (est. 2 h research, then 2 to 3 h):
+
+1. Find what makes the controller treat an AP as supporting these options, without claiming features the agent lacks.
+2. Map `multiCastEn` and `ipv6CastEn` to `multicast_to_unicast` and `arpCastEn` to `proxy_arp`, then check on the air with a multicast stream.
+
+### SSID options the controller does not send
+
+Why it is parked:
+
+- These SSID options were saved in the lab controller, but no SET reached the agent (Observed: lab, 6.3.0.111, 2026-11-27): Client and SSID Rate Limit profiles, Wi-Fi Calling, EoGRE tunnels and Enhanced IoT Connectivity. MLO needs Wi-Fi 7 hardware.
+- The controller likely decides from what the agent reports it supports (Inferred).
+
+What would unblock it (est. 2 h research per option, then 1 to 3 h to build):
+
+1. Find what makes the controller send each option, then capture the SET.
+2. Build on OpenWrt: rate limits with nftables (the client rate limiter exists), EoGRE with `gretap`, Wi-Fi Calling with DSCP marking. Enhanced IoT needs a real EAP to see what it changes.
 
 ## Waiting for a real EAP or switch
 
