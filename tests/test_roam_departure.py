@@ -237,3 +237,29 @@ def test_turning_non_stick_off_stops_watching(tmp_path):
     port.poll()
 
     assert watch.watched == []
+
+
+def test_an_accepted_roam_resets_the_unanswered_count(tmp_path):
+    from open_omada_device_agent.adapters.outbound.openwrt.soft_roaming import NonStickPolicy
+
+    policy = NonStickPolicy()
+    hostapd = _Hostapd({"phy1-ap0": {MAC: _client(rx=100)}})
+    watch = _Watch()
+    clock = [0.0]
+    port = OpenWrtSoftRoaming(
+        tmp_path / "roaming.json", runner=hostapd, clock=lambda: clock[0], watch=watch, policy=policy
+    )
+    caps = PlatformCapabilities(platform="openwrt", supports_roaming=True, supports_80211v=True, has_ubus=True)
+    port.reconcile(parse_config_body({"roaming": NON_STICK}), caps)
+    for i in range(40):  # 0 to 195 s: three requests, then the 10-minute wait
+        clock[0] = 5.0 * i
+        hostapd.clients["phy1-ap0"][MAC]["packets"]["rx"] += 1
+        port.poll()
+    assert len(hostapd.requests) == 3
+    assert MAC in policy._unanswered
+
+    watch.pending.append(AcceptedRoam("phy1-ap0", MAC, TARGET))
+    clock[0] = 200.0
+    port.poll()
+
+    assert MAC not in policy._unanswered

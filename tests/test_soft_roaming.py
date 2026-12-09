@@ -59,9 +59,71 @@ def test_weak_client_is_asked_once_after_settling_and_three_low_reads():
 def test_requests_repeat_at_most_once_a_minute():
     policy = NonStickPolicy()
 
-    requests = _run(policy, [-80] * 50)  # 0 to 245 s: asked at 60, 120, 180 and 240 s
+    requests = _run(policy, [-80] * 40)  # 0 to 195 s: asked at 60, 120 and 180 s
 
-    assert len(requests) == 4
+    assert len(requests) == 3
+
+
+def _ask_times(policy, seconds, *, mac=MAC, iface="phy1-ap0"):
+    times = []
+    for t in range(0, seconds, 5):
+        if policy.step(float(t), {iface: {mac: _client(-80)}}, force=False):
+            times.append(t)
+    return times
+
+
+def test_a_client_that_ignores_requests_is_asked_less_often(caplog):
+    caplog.set_level("INFO", logger="open_omada.openwrt.non_stick")
+    times = _ask_times(NonStickPolicy(), 6000)
+
+    # Three a minute apart, then waits of 10, 20 and 40 minutes, then hourly.
+    assert times[:3] == [60, 120, 180]
+    assert [b - a for a, b in zip(times[2:], times[3:])] == [600, 1200, 2400][: len(times) - 3]
+    assert "did not roam after 3 requests; next request in 10 min" in caplog.text
+
+
+def test_the_wait_is_at_most_an_hour():
+    times = _ask_times(NonStickPolicy(), 6 * 3600)
+    gaps = [b - a for a, b in zip(times, times[1:])]
+    assert max(gaps) == 3600
+    assert gaps[-1] == 3600
+
+
+def test_accepting_a_roam_resets_the_count():
+    policy = NonStickPolicy()
+    assert _ask_times(policy, 200) == [60, 120, 180]
+    policy.accepted(MAC)
+    # Back at the usual pace on its next join.
+    assert _run(policy, [None] + [-80] * 14, start=300.0) != []
+
+
+def test_the_count_follows_the_client_to_another_band():
+    policy = NonStickPolicy()
+    assert _ask_times(policy, 200, iface="phy1-ap0") == [60, 120, 180]
+    # Straight to this AP's other radio: still waiting out its 10 minutes.
+    assert _run(policy, [-80] * 20, start=200.0, iface="phy0-ap0") == []
+
+
+def test_a_client_that_left_this_ap_starts_with_a_clean_count():
+    policy = NonStickPolicy()
+    assert _ask_times(policy, 200) == [60, 120, 180]
+    # It left (it roamed), then came back weak: asked at the usual pace.
+    assert len(_run(policy, [None] + [-80] * 14, start=300.0)) == 1
+
+
+def test_a_refused_request_does_not_count():
+    policy = NonStickPolicy()
+    for request in _run(policy, [-80] * 40):
+        policy.failed(request)
+    assert len(_run(policy, [-80] * 14, start=200.0)) == 1
+
+
+def test_an_old_count_is_forgotten():
+    policy = NonStickPolicy()
+    assert _ask_times(policy, 200) == [60, 120, 180]
+    # Gone for over two hours, then back: asked at the usual pace again.
+    later = _run(policy, [None] + [-80] * 40, start=180.0 + 7300.0)
+    assert len(later) == 3
 
 
 def test_one_good_read_resets_the_low_count():
