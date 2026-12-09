@@ -19,8 +19,9 @@
 ## Scope
 
 The agent targets one reference access-point profile and the ECSP V2 family,
-as observed with Omada Network Application 6.2.14 and 6.3.0 (6.3.0.111 and
-6.3.0.112). It does not claim to work with every Omada controller release or
+as observed with Omada Network Application 6.3.0.112 (the software
+controller) and 6.3.14.2 (built into an Omada gateway). Older 6.2 and 6.3
+releases worked in earlier tests. It does not claim to work with every Omada controller release or
 device family.
 
 The agent advertises a message family as supported only when the device side

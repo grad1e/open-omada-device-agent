@@ -16,7 +16,7 @@ This project is developed and tested on one device:
 | --- | --- |
 | Hardware | JioRouter AX6000 (JIDU6101), dual-band Wi-Fi 6 |
 | Firmware | OpenWrt 25.12.6 |
-| Controller | Omada Network Application 6.3.0.111 and 6.3.0.112 |
+| Controller | Omada Network Application 6.3.0.112 (software controller) and 6.3.14.2 (built into an Omada gateway) |
 | Shows up as | EAP683 UR |
 
 The agent only uses standard OpenWrt tools (`uci`, `hostapd`, `iw`, `ubus`),
