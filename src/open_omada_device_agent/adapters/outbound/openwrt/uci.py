@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 
+from .guest_network import guest_ifname
 from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
@@ -852,6 +853,13 @@ def _wlan_lines(
     ]
     if wlan.client_isolation is not None:
         lines.append(_set("wireless", section, "isolate", "1" if wlan.client_isolation else "0"))
+    if wlan.client_isolation and capabilities.supports_guest_network and not wlan.portal.enabled:
+        # Guest Network: a fixed interface name lets GuestNetworkFilter keep
+        # these clients off the LAN. A portal SSID is on its own routed
+        # network already, and its clients must reach the AP for the portal.
+        guest = guest_ifname(section)
+        if guest is not None:
+            lines.append(_set("wireless", section, "ifname", guest))
 
     psk_key = _wlan_psk_key(wlan)
     if psk_key is not None:

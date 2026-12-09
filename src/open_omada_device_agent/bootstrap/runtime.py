@@ -36,6 +36,7 @@ from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
 from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
 from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
+from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
 from ..adapters.outbound.openwrt.client_observations import (
@@ -161,6 +162,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Put saved blocks back now and after every wifi reload, even while
         # the controller is away: hostapd forgets them and they time out.
         client_blocklist.start()
+    if capabilities.supports_guest_network:
+        # Keep Guest Network clients off the LAN; follows Wi-Fi reloads.
+        GuestNetworkFilter().start()
     client_rates = ClientRateLimits(settings.client_rate_state_file or config.CLIENT_RATE_STATE_FILE)
     if capabilities.supports_client_rate_limits:
         # A reboot empties the kernel table and a reconnect sends no limits.

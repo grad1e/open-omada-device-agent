@@ -215,6 +215,11 @@ def detect_platform_capabilities(
         supports_ip_settings=_feature(values, "OMADA_CAP_IP_SETTINGS", openwrt and has_uci),
         # Device Config -> IP Settings -> IPv6 adds an IPv6 interface on the
         # LAN bridge (DHCPv6 needs odhcp6c). The IPv4 address is not touched.
+        # Guest Network SSIDs: clients are kept off private addresses with
+        # an nftables netdev table, as an EAP keeps them off the LAN.
+        supports_guest_network=_feature(
+            values, "OMADA_CAP_GUEST_NETWORK", openwrt and has_uci and which("nft") is not None
+        ),
         supports_ipv6_settings=_feature(
             values, "OMADA_CAP_IPV6", openwrt and has_uci and which("odhcp6c") is not None
         ),
@@ -260,6 +265,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_time_zone",
         "supports_ip_settings",
         "supports_ipv6_settings",
+        "supports_guest_network",
         "supports_roaming",
     ):
         if getattr(capabilities, field):

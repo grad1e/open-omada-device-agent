@@ -193,6 +193,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_CLIENT_RATE_LIMITS` | on when `nft -c` accepts the table | Per-client rate limits from the controller, in an nftables bridge table |
 | `OMADA_CAP_IP_SETTINGS` | on with `uci` | Apply Device Config → IP Settings to the LAN interface, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). In DHCP mode the fallback address is used after 30 s without a lease |
 | `OMADA_CAP_IPV6` | on with `uci` and `odhcp6c` | Apply Device Config → IP Settings → IPv6: add the interface `omada_lan6` on the LAN bridge (DHCPv6 or static) and report its addresses in `ipv6List`. Off removes the interface. The IPv4 address is not touched |
+| `OMADA_CAP_GUEST_NETWORK` | on with `uci` and `nft` | For a Guest Network SSID (no portal), name its interface `omguest<band><n>` and drop its clients' traffic to 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and fc00::/7, except DNS and DHCP, as an EAP does. Off: only client-to-client isolation |
 | `OMADA_CAP_SNMP` | `true` on OpenWrt when `snmpd` is installed | Apply Services → SNMP to `/etc/config/snmpd` |
 | `OMADA_CAP_ROAMING` | `true` on OpenWrt with full `wpad` (802.11v) or `usteer` | Apply site Non-Stick Roaming (needs 802.11v) and Band Steering (needs `usteer`, 802.11v and both bands). `false` leaves usteer alone |
 | `OMADA_CAP_TIMEZONE` | `true` on OpenWrt with `uci` | Set OpenWrt's system time zone from the site time zone the controller sends at every connect |
