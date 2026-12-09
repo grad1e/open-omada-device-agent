@@ -139,6 +139,16 @@ def _retry_delay(services: ManagedSessionServices) -> float:
     return max(0.5, services.settings.reconnect_delay)
 
 
+# A rejected Device Account does not fix itself in seconds: wait longer after
+# each rejection in a row, up to this, so the controller log is not flooded.
+AUTH_RETRY_MAX_SECONDS = 60.0
+
+
+def _auth_retry_delay(services: ManagedSessionServices, rejections: int) -> float:
+    base = _retry_delay(services)
+    return min(max(base, AUTH_RETRY_MAX_SECONDS), base * 2 ** max(0, rejections - 1))
+
+
 def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionServices) -> bool:
     """Reconnect an already-adopted device.
 
@@ -149,6 +159,7 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
     device image/context without discarding our local non-secret state.
     """
     pre_sync_failures = 0
+    auth_rejections = 0
     max_failures = max(1, int(services.settings.managed_reconnect_attempts))
     next_id_check_at = 0.0
 
@@ -163,6 +174,7 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
             state.controller_host,
             state.manage_port,
         )
+        delay = _retry_delay(services)
         try:
             result = run_v2_adoption(
                 services=services,
@@ -174,11 +186,12 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
                 known_config_version=state.config_version,
                 known_components=state.components,
             )
+            auth_rejections = 0
             if result.reached_system_verify:
                 pre_sync_failures = 0
                 log.warning(
                     "Managed ECSP session ended after successful sync; reconnecting in %.1fs",
-                    _retry_delay(services),
+                    delay,
                 )
                 if not result.inform_answered and time.monotonic() >= next_id_check_at:
                     next_id_check_at = time.monotonic() + UNANSWERED_ID_CHECK_SECONDS
@@ -194,10 +207,12 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
             # Bad credentials are recoverable and should not throw away a good
             # controller/device mapping. Keep retrying the same managed path.
             pre_sync_failures = 0
+            auth_rejections += 1
+            delay = _auth_retry_delay(services, auth_rejections)
             log.error(
                 "Device Account authentication rejected: %s Agent stays alive and will retry in %.1fs.",
                 exc,
-                _retry_delay(services),
+                delay,
             )
         except RuntimeError as exc:
             pre_sync_failures += 1
@@ -224,7 +239,7 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
             )
             return False
 
-        time.sleep(_retry_delay(services))
+        time.sleep(delay)
 
 
 def _follow_new_controller_id(state: Any, *, services: ManagedSessionServices) -> bool:

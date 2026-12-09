@@ -226,6 +226,9 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- After the controller rejects the Device Account, the agent now waits
+  longer before each retry: 3 s, then double, up to 60 s. Before, it
+  retried every 3 s forever. A session that gets past the check resets it.
 - Non-Stick Roaming now backs off from a client that ignores its roam
   requests: after 3 requests it waits 10 minutes, then longer, up to an
   hour. An accepted roam resets it.
