@@ -8,9 +8,9 @@ ROOT = "open_omada_device_agent"
 REMOVED_FACADES = {
     "ap_config", "client_tracking", "crypto", "device_commands", "domain", "ecsp",
     "openwrt", "platform_capabilities", "portal_enforcement", "portal_runtime",
-    "telemetry",
+    "telemetry", "session_state",
 }
-COMPATIBILITY_FACADES = REMOVED_FACADES | {"session_state"}
+COMPATIBILITY_FACADES = REMOVED_FACADES
 
 
 def _module_name(path: Path) -> str:

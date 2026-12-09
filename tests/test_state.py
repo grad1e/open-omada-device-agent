@@ -2,27 +2,29 @@ import json
 
 from open_omada_device_agent import config
 from open_omada_device_agent.adapters.inbound.ecsp.protocol import normalize_mac
-from open_omada_device_agent.session_state import clear_state, load_state, save_state
 from open_omada_device_agent.contexts.lifecycle.infrastructure.session_state import JsonSessionStateRepository
 from open_omada_device_agent.contexts.lifecycle.domain import ManagedState
 
 
-def test_managed_state_round_trip_does_not_persist_password(tmp_path):
-    path = tmp_path / "state.json"
-    saved = save_state(
+def _state(**fields):
+    return ManagedState(
+        version=1,
+        mac=normalize_mac(config.MAC),
         controller_host="192.0.2.1",
         controller_id="0123456789abcdef0123456789abcdef",
         manage_port=29814,
-        site_id="0123456789abcdef01234567",
-        username="lab-user",
-        config_version=7,
-        sequence_id=9,
-        path=path,
+        **fields,
     )
 
-    assert saved.mac == normalize_mac(config.MAC)
-    loaded = load_state(path)
-    assert loaded == saved
+
+def test_managed_state_round_trip_does_not_persist_password(tmp_path):
+    path = tmp_path / "state.json"
+    repository = JsonSessionStateRepository(path, device_mac=config.MAC)
+    saved = repository.save(
+        _state(site_id="0123456789abcdef01234567", username="lab-user", config_version=7, sequence_id=9)
+    )
+
+    assert repository.load() == saved
     raw = json.loads(path.read_text())
     assert raw["manage_port"] == 29814
     assert "password" not in raw
@@ -30,16 +32,11 @@ def test_managed_state_round_trip_does_not_persist_password(tmp_path):
 
 
 def test_clear_managed_state(tmp_path):
-    path = tmp_path / "state.json"
-    save_state(
-        controller_host="192.0.2.1",
-        controller_id="0123456789abcdef0123456789abcdef",
-        manage_port=29814,
-        path=path,
-    )
-    assert clear_state(path) is True
-    assert load_state(path) is None
-    assert clear_state(path) is False
+    repository = JsonSessionStateRepository(tmp_path / "state.json", device_mac=config.MAC)
+    repository.save(_state())
+    assert repository.clear() is True
+    assert repository.load() is None
+    assert repository.clear() is False
 
 
 def test_json_repository_implements_lifecycle_persistence_port(tmp_path):
