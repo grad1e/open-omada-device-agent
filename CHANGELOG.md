@@ -8,7 +8,8 @@ All notable changes to this project are documented in this file.
 
 - Channel Scanning: the device's Statistics → Channel Scanning now scans
   every channel with `iw` and reports channel use and nearby networks to
-  the controller. Turn it off with `OMADA_CAP_RF_SCAN=false`.
+  the controller. Turn it off with `OMADA_CAP_RF_SCAN=false`. Channels
+  169 and 173 are left out, because the controller's chart cannot draw them.
 - EAP ACL: Deny and Permit rules from Network Config → ACL → EAP ACL are
   applied on the AP with nftables, for SSID, network and IP group sources
   and network and IP group destinations. Turn it off with
