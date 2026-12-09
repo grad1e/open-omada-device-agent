@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `deploy-openwrt.sh` on opkg: if installing `dnsmasq-full` fails after
+  `dnsmasq` was removed, it now puts `dnsmasq` back. Before, the script
+  stopped and left the AP with no local DNS or guest DHCP.
 - A SET that fails only because of keys the agent does not support no
   longer marks the sections it did apply as failed. Those sections now get
   `errCode` 0, and only the unsupported keys get the error.
