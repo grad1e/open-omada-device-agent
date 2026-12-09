@@ -35,6 +35,7 @@ from ..adapters.outbound.openwrt.lldp import OpenWrtLldpAdapter
 from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
 from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
+from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
 from ..adapters.outbound.openwrt.client_observations import (
@@ -180,6 +181,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     client_activity = ClientActivity()
     settings = resolve_model(settings, capabilities)
     lan_traffic = LanTraffic(settings.openwrt_lan_bridge)
+    ipv6_settings = OpenWrtIpv6Settings(device=settings.openwrt_lan_bridge)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
         ip_address=lambda: get_device_ip(
@@ -190,6 +192,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ),
         capabilities=capabilities,
         lan_setting=ip_settings.report if capabilities.supports_ip_settings else None,
+        ipv6_list=ipv6_settings.ipv6_list if capabilities.supports_ipv6_settings else None,
     )
     lldp = OpenWrtLldpAdapter(bridge=settings.openwrt_lan_bridge, lan_port=settings.lan_port)
     return AgentRuntime(
@@ -232,6 +235,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 lldp,
                 OpenWrtTimeZoneAdapter(),
                 ip_settings,
+                ipv6_settings,
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
         ),

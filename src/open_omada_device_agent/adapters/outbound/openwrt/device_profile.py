@@ -114,11 +114,13 @@ class GenericOpenWrtAccessPointProfile:
         ip_address: Callable[[], str],
         capabilities: PlatformCapabilities,
         lan_setting: Callable[[], dict[str, Any] | None] | None = None,
+        ipv6_list: Callable[[], list[str]] | None = None,
     ) -> None:
         self._settings = settings
         self._ip_address = ip_address
         self._capabilities = capabilities
         self._lan_setting = lan_setting
+        self._ipv6_list = ipv6_list
 
     @property
     def manages_lan_setting(self) -> bool:
@@ -157,6 +159,8 @@ class GenericOpenWrtAccessPointProfile:
             "p2p": False,
             "supportBridge": 0,
             "mainMac": identity.mac.omada,
+            # An EAP sends [] while IPv6 is off for it.
+            "ipv6List": self._ipv6_list() if self._ipv6_list is not None else [],
         }
 
     def device_misc(self) -> dict[str, Any]:

@@ -213,6 +213,11 @@ def detect_platform_capabilities(
         # EAP. A wrong address is rolled back after 3 minutes; otherwise the
         # user resets the AP, as with an EAP.
         supports_ip_settings=_feature(values, "OMADA_CAP_IP_SETTINGS", openwrt and has_uci),
+        # Device Config -> IP Settings -> IPv6 adds an IPv6 interface on the
+        # LAN bridge (DHCPv6 needs odhcp6c). The IPv4 address is not touched.
+        supports_ipv6_settings=_feature(
+            values, "OMADA_CAP_IPV6", openwrt and has_uci and which("odhcp6c") is not None
+        ),
         # Site roaming settings: Band Steering runs through usteer, and
         # Non-Stick through hostapd's 802.11v (full wpad). Either one turns
         # the switch on; OMADA_CAP_ROAMING=false turns both off.
@@ -254,6 +259,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_lldp",
         "supports_time_zone",
         "supports_ip_settings",
+        "supports_ipv6_settings",
         "supports_roaming",
     ):
         if getattr(capabilities, field):
