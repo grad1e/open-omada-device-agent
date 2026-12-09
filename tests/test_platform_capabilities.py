@@ -56,6 +56,7 @@ Wiphy phy0
         env={
             "OMADA_PLATFORM": "openwrt",
             "OMADA_MAX_SSIDS": "4",
+            "OMADA_RADIO_BANDS": "2g",
         },
         command_exists=which,
         command_output=output,
@@ -239,3 +240,44 @@ def test_roaming_follows_usteer_or_80211v_and_can_be_turned_off():
     assert off.supports_roaming is False
     assert missing.supports_roaming is False
     assert wpad_only.supports_roaming is True and wpad_only.has_usteer is False
+
+
+def test_radio_bands_come_from_uci_when_unset():
+    from open_omada_device_agent.adapters.outbound.openwrt.capabilities import uci_radio_bands
+
+    show = (
+        "wireless.radio0=wifi-device\n"
+        "wireless.radio0.band='2g'\n"
+        "wireless.radio1=wifi-device\n"
+        "wireless.radio1.band='5g'\n"
+        "wireless.radio2.band='5g'\n"
+        "wireless.radio3.band='6g'\n"
+        "wireless.default_radio0.ssid='example'\n"
+    )
+    assert uci_radio_bands(show) == "2g,5g,5g2,6g"
+    assert uci_radio_bands("") == ""
+
+    calls = []
+
+    def output(args):
+        calls.append(args)
+        return show if args[:2] == ("uci", "-q") else ""
+
+    caps = detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt"},
+        command_exists=lambda name: f"/sbin/{name}" if name in {"uci", "ubus"} else None,
+        command_output=output,
+        command_succeeds=lambda *_a, **_k: False,
+    )
+    assert [band.value for band in caps.radio_bands] == ["2g", "5g", "5g2", "6g"]
+    assert ("uci", "-q", "show", "wireless") in calls
+
+
+def test_set_radio_bands_win_over_uci():
+    caps = detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt", "OMADA_RADIO_BANDS": "2g"},
+        command_exists=lambda name: f"/sbin/{name}" if name in {"uci", "ubus"} else None,
+        command_output=lambda args: "wireless.radio1.band='5g'\n",
+        command_succeeds=lambda *_a, **_k: False,
+    )
+    assert [band.value for band in caps.radio_bands] == ["2g"]

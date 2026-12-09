@@ -69,7 +69,11 @@ def detect_platform_capabilities(
     has_usteer = which("usteerd") is not None
     openwrt = platform == "openwrt" or (platform == "auto" and has_uci and has_ubus)
 
-    radio_bands = _radio_bands(values.get("OMADA_RADIO_BANDS", "2g"))
+    raw_bands = values.get("OMADA_RADIO_BANDS", "").strip()
+    if not raw_bands and openwrt and has_uci:
+        # Unset: the bands of the radios in /etc/config/wireless.
+        raw_bands = uci_radio_bands((command_output or _run_command_output)(("uci", "-q", "show", "wireless")) or "")
+    radio_bands = _radio_bands(raw_bands or "2g")
     max_ssids = _int(values, "OMADA_MAX_SSIDS", 4)
     wlan_possible = openwrt and has_uci
     # ``hostapd -v<feature>`` exits 0 when the build has it (wpad-basic has
@@ -289,6 +293,24 @@ def _platform(env: Mapping[str, str]) -> str:
     if value not in {"auto", "openwrt", "generic"}:
         raise ValueError("OMADA_PLATFORM must be auto, openwrt or generic")
     return value
+
+
+_UCI_BAND = re.compile(r"^wireless\.[^.=]+\.band='?([0-9a-z]+)'?$")
+
+
+def uci_radio_bands(uci_show: str) -> str:
+    """``2g,5g`` from ``uci show wireless``, in radio order; a second 5 GHz radio is ``5g2``."""
+    out: list[str] = []
+    for line in uci_show.splitlines():
+        match = _UCI_BAND.match(line.strip())
+        if match is None:
+            continue
+        band = match.group(1)
+        if band == "5g" and "5g" in out:
+            band = "5g2"
+        if band in {"2g", "5g", "5g2", "6g"} and band not in out:
+            out.append(band)
+    return ",".join(out)
 
 
 def _radio_bands(raw: str) -> tuple[RadioBand, ...]:

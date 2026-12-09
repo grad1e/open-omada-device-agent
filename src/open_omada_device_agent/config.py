@@ -173,7 +173,7 @@ def default_device_mac(
 # an EAP110 v4-compatible profile, but every field remains configurable.
 MAC = default_device_mac()
 DEVICE_NAME = os.getenv("OMADA_DEVICE_NAME", "OpenOmada-AP")
-MODEL = os.getenv("OMADA_DEVICE_MODEL", "EAP110")
+MODEL = os.getenv("OMADA_DEVICE_MODEL", "auto")
 MODEL_VERSION = os.getenv("OMADA_DEVICE_MODEL_VERSION", "4.0")
 HARDWARE_VERSION = os.getenv("OMADA_DEVICE_HARDWARE_VERSION", "4.0")
 FIRMWARE_VERSION = os.getenv("OMADA_DEVICE_FIRMWARE_VERSION", "5.0.4")

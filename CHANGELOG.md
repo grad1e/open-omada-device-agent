@@ -230,6 +230,10 @@ All notable changes to this project are documented in this file.
 - The agent now finds the AP's status LED itself, from the device tree, so
   LED On/Off and Locate work without `OMADA_LED_*_PATH`. The setup script
   no longer writes those lines.
+- Every setting is now optional on OpenWrt. `OMADA_DEVICE_MODEL` defaults to
+  `auto`, and `OMADA_RADIO_BANDS` defaults to the bands in
+  `/etc/config/wireless`. Before, they were `EAP110` and `2g`. In
+  `.env.example` every line is now commented out.
 - The AP now sends its telemetry (INFORM) as often as the controller asks,
   as an EAP does: about every 30 seconds on controller 6.3, instead of every
   3 seconds. It also sends one right after each config change, with the
