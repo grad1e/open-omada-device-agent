@@ -323,6 +323,11 @@ class OpenWrtAcl:
         self._devices: tuple[tuple[str, str], ...] | None = None
         self._checked_at = 0.0
         self._loaded: str | None = None
+        # The interfaces when the table was loaded. The kernel drops a
+        # netdev chain's hook when its interface goes away and does not add
+        # it back when a Wi-Fi reload makes it again (Observed: Jio, Linux
+        # 6.12), so a new interface list means loading the same table again.
+        self._loaded_devices: tuple[tuple[str, str], ...] | None = None
         # The table nft last refused, with the error: not tried again until
         # the rules or the interfaces change.
         self._failed: tuple[str, str] | None = None
@@ -405,7 +410,7 @@ class OpenWrtAcl:
                 self._devices = devices
                 return False, False, str(exc)
         self._devices = devices
-        if table == self._loaded:
+        if table == self._loaded and (table is None or devices == self._loaded_devices):
             return True, False, ""
         if self._failed is not None and self._failed[0] == (table or ""):
             return False, False, self._failed[1]
@@ -423,6 +428,7 @@ class OpenWrtAcl:
             return False, False, error
         self._failed = None
         self._loaded = table
+        self._loaded_devices = devices
         if table is None:
             log.info("ACL table removed (no rule for this AP)")
         else:
