@@ -20,6 +20,8 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from .util.atomic_file import sync_dir
+
 log = logging.getLogger("open_omada.device_account")
 
 FACTORY_USERNAME = "admin"
@@ -161,15 +163,4 @@ def move_account(path: Path | None, old_controller_id: str, new_controller_id: s
     return save_account(path, replace(account, controller_id=new_controller_id))
 
 
-def _sync_dir(directory: Path) -> None:
-    """Make a rename in ``directory`` survive a power cut."""
-    try:
-        fd = os.open(directory, os.O_RDONLY)
-    except OSError:
-        return
-    try:
-        os.fsync(fd)
-    except OSError:
-        pass
-    finally:
-        os.close(fd)
+_sync_dir = sync_dir

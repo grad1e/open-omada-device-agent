@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The managed-state file and the saved device MAC are now flushed to
+  flash before they replace the old file. A power cut right after a save
+  could leave an empty state file, and the AP then had to be adopted again.
 - A controller message with a field that is not a number (for example a
   `configVersion` or notify id) no longer stops the agent. The SET is
   answered as failed, and a GET or NOTIFY that cannot be answered is

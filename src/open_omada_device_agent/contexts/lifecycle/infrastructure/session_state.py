@@ -11,6 +11,7 @@ from typing import Any
 from ..domain import ManagedState
 
 from ....shared.domain import MacAddress
+from ....util.atomic_file import write_text_atomic
 
 log = logging.getLogger("open_omada.state")
 STATE_VERSION = 1
@@ -118,12 +119,10 @@ class JsonSessionStateRepository:
             raise ValueError("managed state identity does not match repository identity")
         state_path = Path(self._path).expanduser()
         state_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = state_path.with_name(state_path.name + ".tmp")
-        tmp_path.write_text(
+        write_text_atomic(
+            state_path,
             json.dumps(asdict(state), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
         )
-        os.replace(tmp_path, state_path)
         return state
 
     def clear(self) -> bool:
