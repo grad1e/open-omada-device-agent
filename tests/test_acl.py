@@ -209,6 +209,21 @@ def test_adapter_loads_saves_and_restores(tmp_path):
     assert "accept" in runner2.nft_scripts()[-1]
 
 
+def test_same_table_is_loaded_again_after_a_wifi_reload(tmp_path):
+    # The kernel drops a netdev hook when its interface goes away, and a
+    # reload makes a new interface with the same name and a new ifindex.
+    runner = FakeRunner()
+    net = sys_net(tmp_path / "net")
+    adapter = OpenWrtAcl(None, runner=runner, sys_net=net)
+    update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP})
+    assert adapter.reconcile(update, CAPS_ON).applied
+    loads = len(runner.nft_scripts())
+    (net / "phy0-ap0" / "ifindex").write_text("99\n")
+    assert adapter.sync()
+    assert len(runner.nft_scripts()) == loads + 1
+    assert not adapter.sync()
+
+
 def test_adapter_refuses_rules_when_switched_off(tmp_path):
     adapter = OpenWrtAcl(None, runner=FakeRunner(), sys_net=sys_net(tmp_path))
     update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP})
