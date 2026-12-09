@@ -72,6 +72,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A bad value in `.env`, such as a MAC or a number that does not parse, now
+  stops the agent with `configuration error: ...` instead of a traceback.
 - `docs/configuration.md` now lists `OMADA_ECSP_VERSION`,
   `OMADA_ECSP_VER_CAP`, `OMADA_LAB_ACK_CONTROL_PLANE_CONFIG` and
   `OMADA_PUBLIC_IP_LOOKUP_TIMEOUT`. A test now fails when the code reads a
