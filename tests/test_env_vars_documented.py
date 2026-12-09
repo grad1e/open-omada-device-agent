@@ -7,7 +7,8 @@ SRC = ROOT / "src" / "open_omada_device_agent"
 # Read through a prefix (OMADA_CAP_<name>); each switch is listed on its own.
 PREFIXES = {"OMADA_CAP_"}
 # Left out of .env.example on purpose: state-file paths the agent picks itself,
-# a legacy alias and a lab-only switch. docs/configuration.md covers them.
+# an old variable that is now ignored, and a lab-only switch. The reference
+# (docs/configuration.md) covers them.
 NOT_IN_ENV_EXAMPLE = {
     "OMADA_CONTROLLER_HOST",
     "OMADA_DEVICE_ACCOUNT_FILE",
