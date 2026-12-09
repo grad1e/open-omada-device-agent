@@ -897,7 +897,7 @@ Status: 🧪
 - Known limits:
   - The OWE open twin of a guest SSID keeps OpenWrt's own name, so it is not filtered.
   - Guests can still send DNS and DHCP to any private address.
-  - The kernel needs no extra modules: the netdev family is used because `kmod-nft-bridge` is not installed on stock OpenWrt (the bridge family failed to load on the Jio).
+  - The netdev family is used because a bridge table with `forward` and `input` chains matching the port did not load on the Jio, where `kmod-nft-bridge` is not installed.
 
 ### IPv6 (`lanv6Setting` and `ipv6List`)
 
