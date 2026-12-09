@@ -4,6 +4,10 @@ from dataclasses import dataclass
 from typing import Any, Callable, Mapping
 from ..contexts.clients.domain import ClientPortalState, WirelessClientState
 
+# Keys the wireless collector returns that belong in deviceInfo.
+WIRELESS_DEVICE_INFO_KEYS = ("nf", "temp", "txRate", "rxRate")
+
+
 @dataclass(frozen=True)
 class LanObservation:
     rate: float
@@ -75,11 +79,12 @@ class InformAssembler:
             if portal_clients:
                 body["portalAuthClients"] = portal_clients
         wireless = dict(self._wireless_projection())
-        # The wireless collector reads the noise floor with the channel
-        # survey; the controller expects it in deviceInfo.
-        noise_floor = wireless.pop("nf", None)
-        if noise_floor is not None:
-            info["nf"] = noise_floor
+        # The wireless collector reads the noise floor, radio temperatures
+        # and Wi-Fi rates; the controller expects them in deviceInfo.
+        for key in WIRELESS_DEVICE_INFO_KEYS:
+            value = wireless.pop(key, None)
+            if value is not None:
+                info[key] = value
         body.update(wireless)
         rogue_aps = self._rogue_aps() if self._rogue_aps is not None else []
         if rogue_aps:

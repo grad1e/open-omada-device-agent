@@ -23,6 +23,8 @@ All notable changes to this project are documented in this file.
 - Each radio now reports frames received with a bad checksum (`badfcs`).
 - The AP now reports the noise floor of each radio (`nf`), as an EAP does.
   The controller keeps it in its AP statistics.
+- The AP now reports its CPU and radio temperatures, CPU use per core, and
+  its Wi-Fi send and receive rates, as an EAP does.
 - Each client now has a Wi-Fi mode (for example 11ac or 11ax) and an
   activity rate in the controller, as with an EAP.
 - Clients now get an association time score. The agent times each join from

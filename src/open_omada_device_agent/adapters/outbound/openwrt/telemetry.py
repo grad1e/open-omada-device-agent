@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -48,9 +49,21 @@ UTILIZATION_KEYS = ("busyUti", "txUti", "rxUti", "interUti")
 # deviceInfo.nf: noise floor in dBm per radio, 0 for a radio the AP lacks.
 # An EAP225 sends [-109, -101, 0, 0]; Controller 6.3 stores the entries as
 # the 2.4 GHz, 5 GHz, second 5 GHz and 6 GHz noise floor, in that order.
-# The assembler moves this key from the wireless payload into deviceInfo.
 NOISE_FLOOR_KEY = "nf"
 NOISE_FLOOR_BANDS = (RadioBand.TWO_G, RadioBand.FIVE_G, RadioBand.FIVE_G2, RadioBand.SIX_G)
+
+# deviceInfo.temp: whole degrees C, 0 where there is no sensor. An EAP225
+# sends [0, 0, 72]: its CPU and 2.4 GHz radio share a chip with no sensor and
+# its 5 GHz radio chip has one, so the order is taken to be CPU, 2.4 GHz,
+# 5 GHz (Inferred). The controller only passes it to its usage analytics.
+TEMPERATURE_KEY = "temp"
+TEMPERATURE_BANDS = (RadioBand.TWO_G, RadioBand.FIVE_G)
+
+# deviceInfo.txRate/rxRate: Wi-Fi bytes per second sent and received since
+# the last INFORM, all radios together. On an idle EAP225 they track its
+# radioTraffic byte counters (about 700 and 3300 B/s), so the unit is taken
+# to be bytes per second (Inferred). The assembler moves these keys and
+# ``nf`` and ``temp`` into deviceInfo.
 
 
 @dataclass(frozen=True)
@@ -71,12 +84,17 @@ class OpenWrtWirelessTelemetry:
         *,
         sys_net: Path = Path("/sys/class/net"),
         debugfs: Path = Path("/sys/kernel/debug/ieee80211"),
+        thermal: Path = Path("/sys/class/thermal"),
+        clock: Any = time.monotonic,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._surveys: dict[str, ChannelSurvey] = {}
         self._sys_net = sys_net
         self._debugfs = debugfs
+        self._thermal = thermal
+        self._clock = clock
         self._fcs_errors: dict[str, int] = {}
+        self._last_bytes: tuple[float, int, int] | None = None
 
     def collect(self) -> dict[str, object]:
         try:
@@ -97,7 +115,37 @@ class OpenWrtWirelessTelemetry:
             self._runner,
         )
         self._merge_live_radio_state(payload, status)
+        payload.update(self._wifi_rates(payload))
         return payload
+
+    def _wifi_rates(self, payload: Mapping[str, object]) -> dict[str, int]:
+        """``txRate``/``rxRate``: Wi-Fi bytes per second since the last call."""
+        rx = tx = 0
+        for key, value in payload.items():
+            if key.startswith("radioTraffic_") and isinstance(value, Mapping):
+                rx += _optional_int(value.get("rx")) or 0
+                tx += _optional_int(value.get("tx")) or 0
+        now = float(self._clock())
+        last, self._last_bytes = self._last_bytes, (now, rx, tx)
+        if last is None or now <= last[0] or rx < last[1] or tx < last[2]:
+            return {}
+        elapsed = now - last[0]
+        return {"txRate": round((tx - last[2]) / elapsed), "rxRate": round((rx - last[1]) / elapsed)}
+
+    def _radio_temperature(self, ifname: str) -> int | None:
+        for sensor in sorted((self._sys_net / ifname / "phy80211").glob("hwmon*/temp1_input")):
+            value = _millidegrees(sensor)
+            if value is not None:
+                return value
+        return None
+
+    def _cpu_temperature(self) -> int | None:
+        zones = sorted(self._thermal.glob("thermal_zone*"))
+        for zone in sorted(zones, key=lambda z: "cpu" not in _read_text(z / "type")):
+            value = _millidegrees(zone / "temp")
+            if value is not None:
+                return value
+        return None
 
     def _operating_channel(self, ifname: str) -> dict[str, str]:
         try:
@@ -149,6 +197,7 @@ class OpenWrtWirelessTelemetry:
         """
         bands = _radio_bands(status)
         noise: dict[RadioBand, int] = {}
+        temperature: dict[RadioBand, int] = {}
         for radio_name, raw_radio in status.items():
             band = bands.get(str(radio_name))
             info = payload.get(f"wSettings_{INFORM_SUFFIX_BY_BAND[band]}") if band else None
@@ -165,6 +214,9 @@ class OpenWrtWirelessTelemetry:
             if ifname is None:
                 continue
             info.update(self._operating_channel(ifname))
+            radio_temp = self._radio_temperature(ifname)
+            if band is not None and radio_temp is not None:
+                temperature[band] = radio_temp
             traffic = payload.get(f"radioTraffic_{INFORM_SUFFIX_BY_BAND[band]}") if band else None
             bad_fcs = self._bad_fcs_since_last(ifname)
             if isinstance(traffic, dict) and bad_fcs is not None:
@@ -185,6 +237,9 @@ class OpenWrtWirelessTelemetry:
             self._surveys[ifname] = survey
         if noise:
             payload[NOISE_FLOOR_KEY] = [noise.get(band, 0) for band in NOISE_FLOOR_BANDS]
+        cpu_temp = self._cpu_temperature()
+        if cpu_temp is not None or temperature:
+            payload[TEMPERATURE_KEY] = [cpu_temp or 0] + [temperature.get(band, 0) for band in TEMPERATURE_BANDS]
 
 
 class OpenWrtHostapdClientTelemetry:
@@ -295,6 +350,22 @@ def parse_station_connected_seconds(text: str) -> dict[str, int]:
 
 _SURVEY_FREQUENCY_LINE = re.compile(r"^\s*frequency:\s*\d+")
 _SURVEY_NOISE_LINE = re.compile(r"^\s*noise:\s*(-?\d+)\s*dBm")
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text()
+    except OSError:
+        return ""
+
+
+def _millidegrees(path: Path) -> int | None:
+    """Whole degrees C from a sysfs file in millidegrees; None if unreadable."""
+    try:
+        value = int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    return round(value / 1000) if value > 0 else None
 
 
 def parse_in_use_noise(text: str) -> int | None:

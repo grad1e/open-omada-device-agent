@@ -326,3 +326,55 @@ def test_no_noise_floor_key_without_a_survey():
     OpenWrtWirelessTelemetry(_TelemetryRunner())._merge_live_radio_state(payload, SWAPPED_STATUS)
 
     assert "nf" not in payload
+
+
+def _sensor(path: Path, millidegrees: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(millidegrees)
+
+
+def test_temperatures_go_cpu_then_2g_then_5g(tmp_path: Path) -> None:
+    sys_net = tmp_path / "net"
+    thermal = tmp_path / "thermal"
+    # phy0-ap0 is the 5 GHz radio here and phy1-ap0 the 2.4 GHz one.
+    _sensor(sys_net / "phy0-ap0" / "phy80211" / "hwmon2" / "temp1_input", "58000\n")
+    _sensor(sys_net / "phy1-ap0" / "phy80211" / "hwmon1" / "temp1_input", "69400\n")
+    _sensor(thermal / "thermal_zone0" / "type", "ddr-thermal\n")
+    _sensor(thermal / "thermal_zone0" / "temp", "40000\n")
+    _sensor(thermal / "thermal_zone1" / "type", "cpu-thermal\n")
+    _sensor(thermal / "thermal_zone1" / "temp", "55408\n")
+    payload = {"wSettings_5G": {}, "wSettings_2G": {}}
+
+    OpenWrtWirelessTelemetry(
+        _TelemetryRunner(), sys_net=sys_net, thermal=thermal
+    )._merge_live_radio_state(payload, SWAPPED_STATUS)
+
+    assert payload["temp"] == [55, 69, 58]
+
+
+def test_no_temperature_key_without_sensors(tmp_path: Path) -> None:
+    payload = {"wSettings_5G": {}, "wSettings_2G": {}}
+
+    OpenWrtWirelessTelemetry(
+        _TelemetryRunner(), sys_net=tmp_path / "net", thermal=tmp_path / "thermal"
+    )._merge_live_radio_state(payload, SWAPPED_STATUS)
+
+    assert "temp" not in payload
+
+
+def test_wifi_rates_are_bytes_per_second_since_the_last_inform() -> None:
+    now = [100.0]
+    telemetry = OpenWrtWirelessTelemetry(_TelemetryRunner(), clock=lambda: now[0])
+
+    def rates(rx2: int, tx2: int, rx5: int, tx5: int) -> dict[str, int]:
+        return telemetry._wifi_rates(
+            {"radioTraffic_2G": {"rx": rx2, "tx": tx2}, "radioTraffic_5G": {"rx": rx5, "tx": tx5}}
+        )
+
+    assert rates(1000, 500, 2000, 100) == {}  # the first reading only sets the start
+    now[0] = 130.0
+    assert rates(31000, 2600, 92000, 19000) == {"txRate": 700, "rxRate": 4000}
+    now[0] = 160.0
+    assert rates(10, 10, 10, 10) == {}  # counters went back: a driver or radio reset
+    now[0] = 190.0
+    assert rates(3010, 610, 10, 10) == {"txRate": 20, "rxRate": 100}
