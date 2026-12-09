@@ -333,3 +333,35 @@ def test_clients_on_both_owe_interfaces_are_listed_and_counted():
     stats = {item["ssid"]: item for item in payload["ssidStats_5G"]}
     assert stats["lab-open"]["clntNum"] == 2
     assert (stats["lab-open"]["down"], stats["lab-open"]["up"]) == (22, 11)
+
+
+def _sysfs(root, ifname, **counters):
+    statistics = root / ifname / "statistics"
+    statistics.mkdir(parents=True)
+    for name, value in counters.items():
+        (statistics / name).write_text(f"{value}\n")
+
+
+def test_radio_traffic_comes_from_interface_counters(tmp_path):
+    runner = _UbusRunner(clients={"hostapd.phy1-ap1": {"02:aa:bb:cc:dd:01": {"bytes": {"rx": 10, "tx": 20}}}})
+    _sysfs(tmp_path, "phy1-ap0", tx_bytes=1000, rx_bytes=300, tx_packets=10, rx_packets=5, tx_errors=1)
+    _sysfs(tmp_path, "phy1-ap1", tx_bytes=500, rx_bytes=100, tx_packets=4, rx_packets=2, rx_dropped=3)
+    # phy1-ap2 has no sysfs entry: it adds nothing.
+
+    payload = _augment_with_hostapd_ssid_stats({}, OWE_STATUS, runner, net_root=tmp_path)
+
+    assert payload["radioTraffic_5G"] == {
+        "tx": 1500, "rx": 400, "txP": 14, "rxP": 7,
+        "txDP": 0, "rxDP": 3, "txEP": 1, "rxEP": 0, "txRP": 0, "rxRP": 0,
+    }
+    # ssidStats still counts the current clients.
+    stats = {item["ssid"]: item for item in payload["ssidStats_5G"]}
+    assert (stats["lab-open"]["down"], stats["lab-open"]["up"]) == (20, 10)
+
+
+def test_radio_traffic_falls_back_to_client_sums_without_sysfs(tmp_path):
+    runner = _UbusRunner(clients={"hostapd.phy1-ap1": {"02:aa:bb:cc:dd:01": {"bytes": {"rx": 10, "tx": 20}}}})
+
+    payload = _augment_with_hostapd_ssid_stats({}, OWE_STATUS, runner, net_root=tmp_path / "missing")
+
+    assert (payload["radioTraffic_5G"]["tx"], payload["radioTraffic_5G"]["rx"]) == (20, 10)

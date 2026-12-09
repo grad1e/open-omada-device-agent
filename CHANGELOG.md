@@ -72,6 +72,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `radioTraffic_*` now uses the radio's interface counters. Before, it was
+  the sum over the clients connected now, so it dropped each time a client
+  left.
 - `deploy-openwrt.sh` on opkg: if installing `dnsmasq-full` fails after
   `dnsmasq` was removed, it now puts `dnsmasq` back. Before, the script
   stopped and left the AP with no local DNS or guest DHCP.

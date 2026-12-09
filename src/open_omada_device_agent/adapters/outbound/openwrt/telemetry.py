@@ -117,6 +117,7 @@ class OpenWrtWirelessTelemetry:
             openwrt_wireless_inform_from_status(status, ssid_ids=self._ssid_ids()),
             status,
             self._runner,
+            self._sys_net,
         )
         self._merge_live_radio_state(payload, status)
         payload.update(self._wifi_rates(payload))
@@ -646,15 +647,56 @@ def _kbps(hostapd_rate: int | None) -> int | None:
     return None if hostapd_rate is None else hostapd_rate // 100
 
 
+NET_ROOT = Path("/sys/class/net")
+
+# radioTraffic_* key -> the kernel's interface counter for it.
+_RADIO_TRAFFIC_COUNTERS = (
+    ("tx", "tx_bytes"),
+    ("rx", "rx_bytes"),
+    ("txP", "tx_packets"),
+    ("rxP", "rx_packets"),
+    ("txDP", "tx_dropped"),
+    ("rxDP", "rx_dropped"),
+    ("txEP", "tx_errors"),
+    ("rxEP", "rx_errors"),
+)
+
+
+def _interface_counters(net_root: Path, ifnames: Iterable[str]) -> dict[str, int] | None:
+    """The radio's traffic since its AP interfaces came up, summed over them.
+
+    These only grow while an interface is up. The sum over current clients
+    drops each time a client leaves, which reads as negative traffic.
+    """
+    totals = dict.fromkeys((key for key, _name in _RADIO_TRAFFIC_COUNTERS), 0)
+    found = False
+    for ifname in ifnames:
+        if not ifname or "/" in ifname or ifname.startswith("."):
+            continue
+        statistics = net_root / ifname / "statistics"
+        for key, name in _RADIO_TRAFFIC_COUNTERS:
+            try:
+                totals[key] += max(0, int((statistics / name).read_text().strip()))
+            except (OSError, ValueError):
+                continue
+            found = True
+    return totals if found else None
+
+
 def _augment_with_hostapd_ssid_stats(
     payload: dict[str, object],
     status: Mapping[str, Any],
     runner: CommandRunner,
+    net_root: Path = NET_ROOT,
 ) -> dict[str, object]:
     # An OWE SSID runs on two interfaces (OWE and its open twin): add them up.
     totals: dict[tuple[RadioBand, str], dict[str, object]] = {}
+    ifnames_by_suffix: dict[str, list[str]] = {}
     for interface in hostapd_interfaces(status, runner):
-        if interface.band is None or not interface.ssid:
+        if interface.band is None:
+            continue
+        ifnames_by_suffix.setdefault(INFORM_SUFFIX_BY_BAND[interface.band], []).append(interface.ifname)
+        if not interface.ssid:
             continue
         hostapd = runner.run(
             ["ubus", "-t", HOSTAPD_UBUS_TIMEOUT, "call", f"hostapd.{interface.ifname}", "get_clients"]
@@ -675,11 +717,27 @@ def _augment_with_hostapd_ssid_stats(
             if key != "ssid":
                 total[key] = int(total.get(key, 0)) + int(value)
     stations: dict[str, int] = {}
+    counters = {
+        suffix: _interface_counters(net_root, ifnames) for suffix, ifnames in ifnames_by_suffix.items()
+    }
     for (band, _ssid), stats in totals.items():
         suffix = INFORM_SUFFIX_BY_BAND[band]
         _upsert_ssid_stats(payload, suffix, stats)
-        _merge_radio_traffic(payload, suffix, stats)
+        if counters.get(suffix) is None:
+            # No interface counters (not Linux, or no sysfs): fall back to
+            # the sum over current clients.
+            _merge_radio_traffic(payload, suffix, stats)
         stations[suffix] = stations.get(suffix, 0) + int(stats["clntNum"])
+    for suffix, values in counters.items():
+        if values is None:
+            continue
+        key = f"radioTraffic_{suffix}"
+        raw = payload.get(key)
+        traffic = raw if isinstance(raw, dict) else {}
+        payload[key] = traffic
+        traffic.update(values)
+        for required_key in ("txRP", "rxRP"):
+            traffic.setdefault(required_key, 0)
     # A radio's client count is the sum over its SSIDs, not the busiest SSID.
     for suffix, count in stations.items():
         _merge_radio_station_count(payload, suffix, count)
