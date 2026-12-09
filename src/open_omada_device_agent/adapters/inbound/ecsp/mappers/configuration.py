@@ -11,7 +11,8 @@ from .....contexts.clients.domain import (
 )
 from .....contexts.device.domain import (
     MAX_UTC_OFFSET_MINUTES, MIN_UTC_OFFSET_MINUTES, TIME_ZONE_BASE, DaylightSaving,
-    LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, TimeZoneSetting, WifiControlLedConfig,
+    LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
+    WifiControlLedConfig,
 )
 from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan, validate_vlan_id
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
@@ -118,6 +119,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "portalConfigList",
     "portalFreePolicyConfig",
     "rogueApScan",
+    "system",
     "channelDeploy",
     "dst",
     "lldp",
@@ -231,6 +233,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         client_operations_complete=full_sync,
         client_rate_config=client_rate_config,
         rogue_ap_scan=body.get("rogueApScan") is not None,
+        system=_parse_system(body.get("system")),
         network_checks=_parse_network_checks(body),
         channel_deploy=_parse_channel_deploy(body.get("channelDeploy")),
         snmp=_parse_snmp(body.get("snmp")),
@@ -1062,6 +1065,15 @@ def _radius_proxy(data: Mapping[str, Any]) -> bool:
         if section and (section.get("proxyId") or _optional_int(section.get("proxyPort"))):
             return True
     return False
+
+
+def _parse_system(raw: Any) -> SystemCommand | None:
+    """``system``: ``action`` and, for a scheduled reboot, ``param.rebootDelay`` (ms)."""
+    if not isinstance(raw, Mapping):
+        return None
+    param = raw.get("param")
+    delay = _optional_int(param.get("rebootDelay")) if isinstance(param, Mapping) else None
+    return SystemCommand(action=_optional_int(raw.get("action")), reboot_delay_ms=delay)
 
 
 def _ppsk_keys(raw: Any) -> tuple[PpskKey, ...]:

@@ -30,6 +30,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Radio capability advertisement | ✅ From `iw list`: channels, widths up to 160 MHz, antennas, wireless modes; DFS channels when the regulatory domain supports radar detection | [Device negotiation](#device-negotiation) |
 | `SET_REQUEST` acknowledgement | 🟡 Partial; applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
+| Reboot | 🟡 The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
 | Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
 | IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
@@ -959,6 +960,19 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Right after usteer is installed, the agent stops it until the controller turns Band Steering on (Validated: lab).
 - Validated: lab, 6.3.0.112, OpenWrt 25.12, `wpad-mbedtls` and `usteer` 2025.10.04. Each save reached the AP and `ubus call usteer get_config` showed the new values. Everything off stopped `usteerd`. No controller `ERROR` lines.
 - Unknown: how clients react, and whether a real EAP uses the ping-pong thresholds or reports roaming data (`roamingInform` 2.0 in the template; not advertised).
+
+### Reboot
+
+Status: 🟡
+
+- On by default on OpenWrt. Set `OMADA_CAP_REBOOT=false` to refuse it.
+- The device list's Reboot sends SET key `system` with `{"action": 0}`. A Reboot Schedule sends `{"action": 2, "param": {"rebootDelay": 60000}}` 60 seconds before its time (Observed: lab, 6.3.0.112). The controller runs the schedule itself. It never sends the `rebootSchedule` key to an AP (Inferred from controller code).
+- The agent answers the SET first, then runs `reboot` after 3 seconds (action 0) or after `rebootDelay` (action 2). A second request while a reboot is waiting is ignored.
+- Refused: other `action` values (Unknown, and may include a reset), and a delay over one hour.
+- Before this, the agent refused `system` with "unsupported keys", while it already reported the `system` component.
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-09): Reboot in the device list. The agent answered the SET, the Jio rebooted 3 seconds later and was adopted again about 90 seconds later. 0 controller errors.
+- Validated (same lab): a daily Reboot Schedule at 23:04 for the Jio. The SET came at 23:03:00 with `rebootDelay` 60000, the agent answered it, and the Jio rebooted at 23:04 and was adopted again. 0 controller errors.
+- Not tested: a reboot while an IP Settings or Management VLAN rollback is waiting.
 
 ### Network Check
 

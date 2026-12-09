@@ -22,6 +22,7 @@ from ..adapters.outbound.openwrt.status_led import find_status_led
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from ..adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
+from ..adapters.outbound.openwrt.reboot import OpenWrtReboot
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.wlan_optimization import OpenWrtWlanOptimization
@@ -240,6 +241,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtTimeZoneAdapter(),
                 ip_settings,
                 ipv6_settings,
+                OpenWrtReboot(),
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
         ),

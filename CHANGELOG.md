@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Reboot from the controller: the device list's Reboot and a Reboot
+  Schedule now reboot the AP. Before, the agent refused the request.
+  Turn it off with `OMADA_CAP_REBOOT=false`.
 - PPSK without RADIUS: an SSID can now have many Wi-Fi keys from a PPSK
   profile, each optionally tied to a client MAC or a VLAN. The agent writes
   one OpenWrt `wifi-station` per key. PPSK with RADIUS, WPA3, 802.11r, rate

@@ -12,6 +12,22 @@ class DeviceIdentity:
     hardware_version: str
     firmware_version: str
 
+# SET key ``system`` (Observed: lab, Controller 6.3.0.112): the device list's
+# Reboot sends {"action": 0}; a Reboot Schedule sends {"action": 2,
+# "param": {"rebootDelay": 60000}} a minute before its time. Other actions
+# are Unknown.
+SYSTEM_ACTION_REBOOT = 0
+SYSTEM_ACTION_DELAYED_REBOOT = 2
+
+
+@dataclass(frozen=True)
+class SystemCommand:
+    """A ``system`` command: reboot now or after ``reboot_delay_ms``."""
+
+    action: int | None
+    reboot_delay_ms: int | None = None
+
+
 @dataclass(frozen=True)
 class NetworkCheckRequest:
     """One Tools -> Network Check run (SET keys ``ping``/``traceroute``/``dnslookup``/``arptable``)."""
