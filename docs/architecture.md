@@ -158,6 +158,7 @@ these modules:
 
 | Module | Holds |
 | --- | --- |
+| `uci_batch.py` | `run_uci_batch`: runs `uci batch` and fails if a commit did not happen |
 | `command_runner.py` | `CommandRunner`, `CommandResult`, `SubprocessRunner`, `ReconciliationResult`. Every OpenWrt adapter uses them. |
 | `uci_syntax.py` | `uci_quote`, `set` lines, `parse_uci_show` |
 | `uci_radio.py` | band to `wifi-device` mapping, channels, htmode, radio advanced settings |

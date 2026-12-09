@@ -80,8 +80,9 @@ The first-adoption request uses `rebuild=0`. The managed reconnect path uses
 
 ### Mutual verification
 
-The agent requests the Device Account username when needed and uses the locally
-configured password to complete the supported legacy verification branch.
+The agent requests the Device Account username when needed. It uses the site
+Device Account it saved at adoption. If none is saved, it uses
+`OMADA_DEVICE_USERNAME` and `OMADA_DEVICE_PASSWORD`.
 Credential rejection is recoverable and does not terminate the supervisor.
 
 For a factory-state device (`isFactory=true`) the controller verifies against
@@ -171,7 +172,9 @@ A successful managed session writes a local state file containing only:
 - last configuration sequence identifier;
 - state schema version and update timestamp.
 
-The Device Account password is not stored.
+The state file holds no password. The site Device Account is kept in a
+separate file, `.omada-device-account-<mac>.json`, readable by root only. It
+holds the password as an MD5 hash.
 
 ### Direct managed reconnect
 

@@ -15,9 +15,9 @@ opkg update
 opkg install opennds dnsmasq-full conntrack
 ```
 
-`scripts/deploy-openwrt.sh` installs these, plus `snmpd`
-(`snmpd-ssl` with apk) for Services → SNMP. snmpd stays stopped until SNMP is
-turned on in the controller.
+`scripts/deploy-openwrt.sh` installs these, plus Python, `lldpd` for LLDP and
+`snmpd` (`snmpd-ssl` with apk) for Services → SNMP. lldpd and snmpd stay
+stopped until the controller turns them on.
 
 The agent auto-detects portal capability when `opennds` and `ndsctl` are
 available. Setting `OMADA_CAP_PORTAL=false` in `.env` disables portal
@@ -26,8 +26,9 @@ acceptance.
 At startup on OpenWrt, the agent also runs an idempotent platform bootstrap.
 It sets `bridge_empty=1` on the configured LAN bridge so Wi-Fi-only devices can
 create `br-lan`, and reloads network/Wi-Fi when that setting changed. When
-openNDS is installed, it enables it on `OMADA_OPENNDS_INTERFACE` (default: the
-LAN bridge) and disables openNDS preemptive authentication so clients follow
+openNDS is installed, it turns it on for `OMADA_OPENNDS_INTERFACE`, or for the
+guest bridge once it exists. It never turns it on for the bridge that carries
+the uplink. It also disables openNDS preemptive authentication so clients follow
 the Omada ThemeSpec redirect. It also sets `gatewayfqdn=disable` so the first
 openNDS preauth redirect uses the gateway IP instead of the default
 `status.client` name. This keeps macOS/iOS captive checks working when a client
@@ -46,7 +47,9 @@ the controller's IPv4 address, which the agent saves when the AP is adopted.
 Until one of the two is known, openNDS stays off.
 
 Put portal SSIDs on a routed guest network instead: a UCI network with its own
-subnet, DHCP and NAT. Set `OMADA_PORTAL_NETWORK` to that network and
+subnet, DHCP and NAT. Set `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` and the agent
+builds this network itself (the setup wizard turns this on). To build it by
+hand, set `OMADA_PORTAL_NETWORK` to that network and
 `OMADA_OPENNDS_INTERFACE` to its bridge. The agent attaches portal SSIDs to the
 guest network and starts openNDS when the first portal SSID arrives. See
 [Captive portal on OpenWrt](configuration.md#captive-portal-on-openwrt)

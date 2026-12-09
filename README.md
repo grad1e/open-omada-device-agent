@@ -40,7 +40,8 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | MAC filtering | ✅ | Deny and Allow lists from MAC groups. Tested with a phone: a Deny List drops and refuses it, an Allow List lets only listed devices in |
 | Rate control | 🧪 | Set on the AP; not checked on the air yet |
 | Fast roaming (802.11r) | 🧪 | Applied to the SSID. A phone roamed from an EAP to the agent with 802.11r on WPA2-PSK. The other direction is not tested |
-| Monitoring | ✅ | Clients with IP and name, traffic, live channel and channel use per radio |
+| Monitoring | ✅ | Clients with IP, name, SNR, rate and join steps, traffic, live channel, channel use and noise floor per radio, temperatures and CPU use per core |
+| Configuration Result | ✅ | Each section of a change shows as applied, failed or not supported, as on an EAP. Results lost in a disconnect are sent again after reconnect |
 | Guest Network | ✅ | Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests |
 | Client actions | ✅ | Reconnect, Block and Unblock, on every SSID and band. Lock to AP keeps the client off the other APs |
 | Tools | ✅ | Locate (blinks an LED), Network Check (ping, traceroute, DNS, ARP), interference scan |
