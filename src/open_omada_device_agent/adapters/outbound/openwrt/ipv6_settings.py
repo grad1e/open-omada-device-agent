@@ -23,7 +23,9 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpv6Setting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .addresses import is_plain_ip
 from .uci_batch import run_uci_batch
+from .uci_syntax import uci_quote
 
 log = logging.getLogger("open_omada.ipv6")
 
@@ -95,9 +97,9 @@ def build_batch(options: dict[str, str | tuple[str, ...]], exists: bool) -> list
         lines.append(f"set {SECTION}=interface")
         for name, value in options.items():
             if isinstance(value, tuple):
-                lines.extend(f"add_list {SECTION}.{name}='{item}'" for item in value)
+                lines.extend(f"add_list {SECTION}.{name}='{uci_quote(item)}'" for item in value)
             else:
-                lines.append(f"set {SECTION}.{name}='{value}'")
+                lines.append(f"set {SECTION}.{name}='{uci_quote(value)}'")
     lines.append("commit network")
     return lines
 
@@ -195,8 +197,4 @@ class OpenWrtIpv6Settings:
 
 
 def _is_ipv6(value: str) -> bool:
-    try:
-        ipaddress.IPv6Address(value)
-    except ValueError:
-        return False
-    return True
+    return is_plain_ip(value, 6)
