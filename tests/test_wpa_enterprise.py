@@ -524,7 +524,7 @@ def test_no_vlan_assignment_writes_no_dynamic_vlan():
         (
             {"dyVlanMode": 1, "securityMode": 3, "pskKey": "network-passphrase"},
             {"supports_dynamic_vlan": True},
-            "dynamic VLAN is only supported with WPA-Enterprise",
+            "dynamic VLAN is only supported with WPA-Enterprise or PPSK",
         ),
     ],
 )

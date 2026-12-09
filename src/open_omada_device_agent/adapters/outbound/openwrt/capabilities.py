@@ -167,6 +167,9 @@ def detect_platform_capabilities(
         # Dynamic VLAN: hostapd puts each RADIUS client on its VLAN, with the
         # same bridges as SSID VLAN. It needs RADIUS, so hostapd with EAP.
         supports_dynamic_vlan=_feature(values, "OMADA_CAP_DYNAMIC_VLAN", openwrt and has_uci and hostapd_eap),
+        # PPSK without RADIUS: one OpenWrt wifi-station per key, which OpenWrt
+        # writes into hostapd's wpa_psk_file.
+        supports_ppsk=_feature(values, "OMADA_CAP_PPSK", openwrt and has_uci),
         # Management VLAN: network.lan moves to the VLAN bridge, with the IP
         # Settings rollback (management_vlan.py, ip_settings.py).
         supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", openwrt and has_uci),
@@ -258,6 +261,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_wpa3_enterprise_192",
         "supports_radius_coa",
         "supports_ssid_vlan",
+        "supports_ppsk",
         "supports_dynamic_vlan",
         "supports_management_vlan",
         "supports_portal",

@@ -353,7 +353,7 @@ Status: 🟡
 - WPA Mode, PMF and 802.11r from the SSID editor map to `encryption` (`psk`/`psk2`/`psk-mixed` + `+tkip+ccmp` or `+ccmp`, `sae-mixed`), `ieee80211w` and `ieee80211r`.
   - Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}.
   - Configuration Result still lists PMF as not supported. Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support. Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied.
-- The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, WPA-Enterprise (2, Observed) needs a RADIUS server (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)), and PPSK (4, 5) is refused rather than created open (PPSK codes Inferred from the controller's Security list).
+- The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, WPA-Enterprise (2, Observed) needs a RADIUS server (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)), PPSK without RADIUS (4, Observed) needs at least one key (see [PPSK config](#ppsk-config)), and PPSK with RADIUS (5, Inferred from the controller's Security list) is refused rather than created open.
 
 #### WPA-Enterprise and RADIUS
 
@@ -470,6 +470,7 @@ Status: 🟡
   - For such a test, note that the OpenWrt firewall drops input on `br-ovlan<id>` (it is in no zone). That does not affect clients, whose traffic is bridged to the uplink, but a DHCP server on the AP itself needs an accept rule.
 - Option 82 is always refused, whatever `OMADA_CAP_OPTION82` says. Nothing applies it yet.
 - Dynamic VLAN: see [Dynamic VLAN config](#dynamic-vlan-config).
+- PPSK: see [PPSK config](#ppsk-config).
 - RADIUS for an SSID works only with WPA-Enterprise (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
 
 ### Dynamic VLAN config
@@ -480,12 +481,28 @@ Status: 🟡
 - On by default on OpenWrt with `uci` and a hostapd with EAP. Set `OMADA_CAP_DYNAMIC_VLAN=false` to refuse it.
 - The agent sets `dynamic_vlan` 1, `vlan_tagged_interface` `br-lan`, `vlan_bridge` `br-ovlan` and `vlan_naming` 1 on the SSID. For a client the RADIUS server puts on VLAN `<id>` (`Tunnel-Private-Group-Id`), hostapd adds the client's interface `<ifname>.<id>` to bridge `br-ovlan<id>` with port `br-lan.<id>`. These are the names [SSID VLAN config](#ssid-vlan-config) uses. hostapd creates the bridge and port when they are missing, and removes what it created when the last client on that VLAN leaves.
 - A client the RADIUS server gives no VLAN stays on the SSID's own network (Inferred from hostapd's `dynamic_vlan` 1). Unknown whether a real EAP does the same or refuses the client.
-- Refused: `dyVlanMode` other than 0 or 1 (Unknown meaning), and VLAN Assignment on an SSID that is not WPA-Enterprise.
+- Refused: `dyVlanMode` other than 0 or 1 (Unknown meaning), and VLAN Assignment on an SSID that is not WPA-Enterprise or PPSK. PPSK sends `dyVlanMode` 1 too, for keys with a VLAN.
 - Validated (lab Jio, OpenWrt 25.12, wpad-mbedtls 2025.08.26, 6.3.0.112, 2026-12-09): with VLAN Assignment on, the SET for a WPA-Enterprise SSID applied, and hostapd on both radios ran with `dynamic_vlan=1`, `vlan_bridge=br-ovlan` and `vlan_tagged_interface=br-lan`. 0 controller errors. The wpad build has full dynamic VLAN support.
 - Validated with a client (same lab, Android phone, FreeRADIUS 3.2.7 returning VLAN 20 for the test user over PEAP): hostapd logged `RADIUS: VLAN ID 20` and `AP-STA-CONNECTED ... vlanid=20`. It created `phy1-ap1.20`, `br-ovlan20` and `br-lan.20`, with both ports in `br-ovlan20`. The phone's frames left through `br-lan.20` (its transmit counter rose), so the uplink carries them tagged with VLAN 20. Turning the SSID off removed all three interfaces. 0 controller errors.
   - FreeRADIUS sends the VLAN in the outer Access-Accept only when the inner reply is copied out. With the default PEAP setup it is not, and hostapd puts the client on the SSID's own network. This is RADIUS server setup, not agent behaviour.
   - Not tested: DHCP and internet on VLAN 20, because the lab uplink does not carry VLAN 20.
 - Not tested: an SSID that is on a VLAN itself and also uses VLAN Assignment, a dynamic VLAN that a static SSID VLAN then also uses (netifd and hostapd would share `br-ovlan<id>`), and Guest Network isolation for clients moved to a VLAN.
+
+### PPSK config
+
+Status: 🟡
+
+- PPSK without RADIUS gives one SSID many Wi-Fi keys. Each key may be tied to one client MAC and may put its clients on a VLAN.
+- On by default on OpenWrt with `uci`. Set `OMADA_CAP_PPSK=false` to refuse it.
+- The agent reports devCap `supportPPSK` 1 and `ppskNum` 128, as EAP model templates do (Observed: controller 6.3.0.112). Without them the controller leaves PPSK SSIDs out of the SET (Observed: lab).
+- The SSID item has `securityMode` 4, `dyVlanMode` 1, `pskVer`, `pskCipher`, `pmfMode` and `ppsk` `{"psks": [{"pwd": ...}]}`. Each entry may also have `mac` and `vlan` (Observed: lab, 6.3.0.112, a profile with 2 keys and one key on VLAN 20).
+- The agent writes one OpenWrt `wifi-station` section per key: `iface` is the SSID's section, `key` the key, `mac` the client (00:00:00:00:00:00 for any client) and `vid` the VLAN. OpenWrt writes them into hostapd's `wpa_psk_file`. The SSID itself gets no main key. A key with a VLAN uses the same `br-ovlan<id>` bridges as [Dynamic VLAN config](#dynamic-vlan-config).
+- Stations of an SSID are deleted and written again each time the SSID is rebuilt, and deleted with the SSID.
+- Refused: PPSK with RADIUS (`securityMode` 5), WPA3 (`pskVer` 4), 802.11r, no keys, more than 128 keys, a key OpenWrt would reject, a bad MAC, a VLAN outside 1-4094, and a key with a VLAN when the dynamic VLAN capability is off. Errors name the key's position, never the key.
+- Validated (lab Jio, OpenWrt 25.12, wpad-mbedtls 2025.08.26, 6.3.0.112, 2026-12-09): the PpskTest SSID with 2 keys applied on both bands. Each band's PSK file had 2 entries. An Android phone joined with the first key and the handshake completed. It rejoined by itself after a Wi-Fi reload. With VLAN 20 on the second key, joining with that key logged `Assigned VLAN ID 20 from wpa_psk_file` and `AP-STA-CONNECTED ... vlanid=20`, and created `phy1-ap1.20` and `br-ovlan20`. The phone got no address, because the lab has no DHCP on VLAN 20. 0 controller errors.
+- Force Provision with this SSID reloads Wi-Fi, and the lab Jio did not answer ping for about 25 seconds. It did not reboot.
+- Not tested: a key tied to a MAC, a client with the wrong key, DHCP and internet on a PPSK VLAN, and more than a few keys.
+- Not built: the controller's separate `ppskV3` key (`ppsks` with `pmk`, `psk`, `downLimit`, `upLimit`, `expiration`, Observed in controller classes). The agent does not report `ppskNumV3`, and the controller did not send it. PPSK rate limits and expiry are therefore not applied.
 
 ### Management VLAN config
 

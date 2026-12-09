@@ -70,7 +70,7 @@ def test_none_is_open_even_with_a_leftover_key():
     [
         ({"securityMode": 2, "radiusAuth": {"servers": []}}, "WPA-Enterprise needs hostapd with EAP"),
         ({"securityMode": 4}, "PPSK is not supported"),
-        ({"securityMode": 5}, "PPSK is not supported"),
+        ({"securityMode": 5}, "PPSK with RADIUS is not supported"),
         ({"securityMode": 0, "oweEnable": True}, "OWE (Enhanced Open) is not supported"),
         ({"securityMode": 9}, "OWE (Enhanced Open) is not supported"),
         ({"securityMode": 8}, "unsupported security mode code 8"),

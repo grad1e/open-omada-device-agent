@@ -41,7 +41,10 @@ from .uci_radio import (
     valid_dtim,
 )
 from .uci_security import (
+    SECURITY_PPSK_WITHOUT_RADIUS,
     SECURITY_WPA_ENTERPRISE,
+    _ppsk_lines,
+    stale_ppsk_station_lines,
     _enterprise_lines,
     _fast_transition_lines,
     _owe_requested,
@@ -582,6 +585,7 @@ def build_uci_batch(
                 continue
             off = schedule.ssid_off(ssid_id, band, now)
             lines.extend(_schedule_lines(section, wireless_state[section], off))
+    lines.extend(stale_ppsk_station_lines(wireless_state, rebuilt | omitted | set(removed)))
     for wlan in active_wlans:
         lines.extend(
             _wlan_lines(wlan, capabilities, portal_network, radios, untagged, device_mac, device_name)
@@ -871,6 +875,8 @@ def _wlan_lines(
         lines.append(_set("wireless", section, "key", psk_key.reveal()))
         lines.extend(_pmf_lines(section, wlan.security))
         lines.extend(_fast_transition_lines(section, wlan.security))
+    elif wlan.security.security_mode == SECURITY_PPSK_WITHOUT_RADIUS and capabilities.supports_ppsk:
+        lines.extend(_ppsk_lines(section, wlan))
     elif wlan.security.security_mode == SECURITY_WPA_ENTERPRISE:
         lines.extend(_enterprise_lines(section, wlan, device_mac, device_name))
     elif _owe_requested(wlan) and capabilities.supports_owe:
@@ -912,8 +918,10 @@ def _dynamic_vlan_errors(wlan: WirelessNetwork, capabilities: PlatformCapabiliti
         return [f"unsupported dyVlanMode {mode}"]
     if not capabilities.supports_dynamic_vlan:
         return ["dynamic VLAN requested but platform capability is disabled"]
-    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
-        return ["dynamic VLAN is only supported with WPA-Enterprise"]
+    if wlan.security.security_mode not in (SECURITY_WPA_ENTERPRISE, SECURITY_PPSK_WITHOUT_RADIUS):
+        # PPSK sends dyVlanMode 1 too, for keys with a VLAN (Observed: lab,
+        # 6.3.0.112).
+        return ["dynamic VLAN is only supported with WPA-Enterprise or PPSK"]
     return []
 
 

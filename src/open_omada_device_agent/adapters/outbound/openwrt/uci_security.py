@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import (
@@ -13,7 +14,7 @@ from ....contexts.wireless.domain import (
 )
 from ....shared.domain import SecretValue
 from .addresses import is_plain_ip
-from .uci_syntax import _set, _truthy, uci_quote
+from .uci_syntax import _normal_mac, _set, _truthy, uci_quote
 
 
 # Omada WPA-Personal codes (Observed, lab, Controller 6.3.0.111, SSID editor
@@ -36,6 +37,10 @@ SECURITY_WPA_PERSONAL = 3
 
 
 SECURITY_PPSK = (4, 5)
+SECURITY_PPSK_WITHOUT_RADIUS = 4
+# The agent reports devCap ppskNum 128, as EAP templates do (Observed:
+# controller 6.3.0.112 model templates).
+PPSK_MAX_KEYS = 128
 
 
 SECURITY_OWE = 9
@@ -69,8 +74,12 @@ def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilit
         return []
     if mode == SECURITY_WPA_ENTERPRISE:
         return [f"SSID {wlan.name!r}: {error}" for error in _enterprise_errors(wlan, capabilities)]
-    if mode in SECURITY_PPSK:
+    if mode == SECURITY_PPSK_WITHOUT_RADIUS and capabilities.supports_ppsk:
+        return [f"SSID {wlan.name!r}: {error}" for error in _ppsk_errors(wlan, capabilities)]
+    if mode == SECURITY_PPSK_WITHOUT_RADIUS:
         return [f"SSID {wlan.name!r}: PPSK is not supported"]
+    if mode in SECURITY_PPSK:
+        return [f"SSID {wlan.name!r}: PPSK with RADIUS is not supported"]
     return [f"SSID {wlan.name!r}: unsupported security mode code {mode}"]
 
 
@@ -126,6 +135,7 @@ PMF_IEEE80211W = {1: "2", 2: "1", 3: "0"}
 
 
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
+_MAC = re.compile(r"^[0-9a-fA-F]{2}([-:][0-9a-fA-F]{2}){5}$")
 
 
 def _psk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
@@ -155,6 +165,44 @@ def _psk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> li
         key = security.ft_key.reveal() if security.ft_key is not None else ""
         if key and (len(key) not in (32, 64) or not _HEX.fullmatch(key)):
             errors.append("802.11r key from the controller is not 32 or 64 hex digits")
+    return errors
+
+
+def _ppsk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+    """Why a PPSK SSID cannot be applied. Never echoes a key."""
+    security = wlan.security
+    keys = security.ppsk_keys
+    errors = []
+    if not keys:
+        errors.append("PPSK without any key; not creating it as an open network")
+    if len(keys) > PPSK_MAX_KEYS:
+        errors.append(f"PPSK has {len(keys)} keys; at most {PPSK_MAX_KEYS} are supported")
+    version = security.psk_version
+    if version is not None and version not in PSK_ENCRYPTION:
+        errors.append(f"unsupported WPA-Personal version code {version}")
+    elif version == PSK_VERSION_WPA3:
+        # The agent does not report supportPpskWpa3, and per-key SAE
+        # passwords are not built.
+        errors.append("PPSK with WPA3 is not supported")
+    elif not capabilities.supports_wpa2_psk:
+        errors.append("PSK WLAN requested but WPA2-PSK capability is disabled")
+    if security.psk_cipher is not None and security.psk_cipher not in PSK_CIPHER_SUFFIX:
+        errors.append(f"unsupported WPA cipher code {security.psk_cipher}")
+    if security.pmf_mode is not None and security.pmf_mode not in PMF_IEEE80211W:
+        errors.append(f"unsupported PMF mode code {security.pmf_mode}")
+    if security.fast_roaming and version != 1:
+        # Unknown whether FT-PSK with per-key PSKs works in hostapd.
+        errors.append("802.11r with PPSK is not supported")
+    for number, entry in enumerate(keys, start=1):
+        key_error = _psk_key_error(entry.key.reveal()) if entry.key.reveal() else "the key is empty"
+        if key_error:
+            errors.append(f"PPSK key {number}: {key_error}")
+        if entry.mac is not None and not _MAC.fullmatch(entry.mac):
+            errors.append(f"PPSK key {number}: invalid MAC address")
+        if entry.vlan is not None and not 1 <= entry.vlan <= 4094:
+            errors.append(f"PPSK key {number}: VLAN {entry.vlan} is not 1-4094")
+    if any(entry.vlan for entry in keys) and not capabilities.supports_dynamic_vlan:
+        errors.append("PPSK keys with a VLAN need the dynamic VLAN capability")
     return errors
 
 
@@ -468,3 +516,54 @@ def _enterprise_lines(
             lines.append(f"add_list wireless.{section}.r0kh='ff:ff:ff:ff:ff:ff,*,{ft_key}'")
             lines.append(f"add_list wireless.{section}.r1kh='00:00:00:00:00:00,00:00:00:00:00:00,{ft_key}'")
     return tuple(lines)
+
+
+# PPSK keys are OpenWrt ``wifi-station`` sections. OpenWrt writes each one
+# into hostapd's ``wpa_psk_file`` as ``[vlanid=<vid> ]<mac> <key>``, with
+# 00:00:00:00:00:00 for a key any client may use (Observed: OpenWrt 25.12
+# ``/usr/share/ucode/wifi/ap.uc`` iface_wpa_stations and the wifi-station
+# schema).
+PPSK_STATION_PREFIX = "openomada_ppsk_"
+PPSK_IFACE_OPTION = "openomada_iface"
+ANY_STATION_MAC = "00:00:00:00:00:00"
+
+
+def ppsk_station_name(section: str, number: int) -> str:
+    return f"{PPSK_STATION_PREFIX}{section.removeprefix('openomada_')}_{number}"
+
+
+def _ppsk_lines(section: str, wlan: WirelessNetwork) -> tuple[str, ...]:
+    """The SSID's WPA settings without a main key, and one station per key."""
+    security = wlan.security
+    lines = [
+        _set("wireless", section, "encryption", _psk_encryption(security)),
+        *_pmf_lines(section, security),
+    ]
+    for number, entry in enumerate(security.ppsk_keys):
+        station = ppsk_station_name(section, number)
+        lines.extend(
+            (
+                f"set wireless.{station}=wifi-station",
+                _set("wireless", station, "openomada_managed", "1"),
+                _set("wireless", station, PPSK_IFACE_OPTION, section),
+                f"add_list wireless.{station}.iface='{uci_quote(section)}'",
+                _set("wireless", station, "key", entry.key.reveal()),
+                f"add_list wireless.{station}.mac='"
+                + uci_quote(_normal_mac(entry.mac) if entry.mac else ANY_STATION_MAC)
+                + "'",
+            )
+        )
+        if entry.vlan:
+            lines.append(_set("wireless", station, "vid", str(entry.vlan)))
+    return tuple(lines)
+
+
+def stale_ppsk_station_lines(wireless_state: Mapping[str, Mapping[str, str]], sections: set[str]) -> list[str]:
+    """Delete the agent's PPSK stations of SSID sections being rebuilt or removed."""
+    return [
+        f"delete wireless.{name}"
+        for name, options in sorted(wireless_state.items())
+        if options.get(".type") == "wifi-station"
+        and options.get("openomada_managed") == "1"
+        and options.get(PPSK_IFACE_OPTION) in sections
+    ]

@@ -114,6 +114,19 @@ class RadiusServer:
 
 
 @dataclass(frozen=True)
+class PpskKey:
+    """One PPSK entry (``ppsk.psks[]``: ``pwd``, ``mac``, ``vlan``).
+
+    Observed: lab, Controller 6.3.0.112, PPSK without RADIUS. ``mac`` binds
+    the key to one client and ``vlan`` puts its clients on that VLAN; both
+    are optional.
+    """
+    key: SecretValue = field(repr=False)
+    mac: str | None = None
+    vlan: int | None = None
+
+
+@dataclass(frozen=True)
 class WirelessSecurity:
     security_mode: int | None = None
     auth_type: int | None = None
@@ -123,6 +136,8 @@ class WirelessSecurity:
     psk_cipher: int | None = None
     psk_configured: bool = False
     psk_key: SecretValue | None = field(default=None, repr=False)
+    # PPSK without RADIUS (securityMode 4): one entry per key.
+    ppsk_keys: tuple[PpskKey, ...] = field(default=(), repr=False)
     radius_profile_id: str | None = None
     # Raw controller sections. They hold the RADIUS secrets: keep them out of repr.
     radius_auth: Mapping[str, Any] | None = field(default=None, repr=False)
