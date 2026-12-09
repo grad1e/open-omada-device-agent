@@ -37,6 +37,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from collections.abc import Callable, Iterable, Sequence
 from typing import Any
 
@@ -58,6 +59,7 @@ log = logging.getLogger("open_omada.rf_scan")
 Notify = Callable[[int, dict[str, Any]], None]
 
 HISTOGRAM_BUCKETS = 32
+SCAN_RETRY_SECONDS = 2.0
 NO_SIGNAL_DBM = -95
 # ``interft`` as the EAP225 sent it: 3 with networks, 0 without (Unknown).
 INTERFERENCE_TYPE_WIFI = 3
@@ -187,8 +189,10 @@ class OpenWrtRfScan:
         runner: CommandRunner | None = None,
         *,
         start_thread: Callable[[Callable[[], None]], None] | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._notify = notify
+        self._sleep = sleep
         self._runner = runner or SubprocessRunner()
         self._start_thread = start_thread or _daemon_thread
         self._busy = threading.Lock()
@@ -266,6 +270,12 @@ class OpenWrtRfScan:
         phy_info = (self._run(["iw", "phy", f"phy{match.group(1)}", "info"]) or "") if match else ""
         before = self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or ""
         scan = self._run(["iw", "dev", interface.ifname, "scan", "ap-force"])
+        if scan is None:
+            # Usually "Device or resource busy" while another scan (Non-Stick's
+            # neighbour scan) holds the radio: try once more.
+            self._sleep(SCAN_RETRY_SECONDS)
+            before = self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or ""
+            scan = self._run(["iw", "dev", interface.ifname, "scan", "ap-force"])
         if scan is None:
             log.warning("RF scan: scan of radio %d failed", radio_id)
             return None, None
