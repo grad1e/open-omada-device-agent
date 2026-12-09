@@ -1507,10 +1507,31 @@ Why it is parked:
 - OpenWrt has nothing built in for it, so the agent would have to do it itself. That is a guess at EAP behaviour (Inferred) until a real EAP is watched.
 - Observed (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): one client joined and left the three Jios again and again. On one Jio it joined at 21:52:54, 21:53:05, 21:53:46 and 21:54:17, and it joined a second Jio at 21:54:10. That is the pattern this setting targets. The same client also ignored every Non-Stick request.
 - The real EAPs on the same site sent only traffic flow lines to the syslog server, with no roam or join events, so their logs do not show what an EAP does here.
+- The SET (Observed: lab, 6.3.0.112, 2026-12-09, sent the same way to the EAP225 and the Jio): `nonPingpangRoaming` 1, and `pingpangParameter` with 15 values. The UI has one field, "Trigger when Ping-Pong roaming events within 5 minutes ≥" (2 to 10, default 4). It sets `unstableConnectCntTh`. Changing it from 4 to 6 changed only that value. The other 14 are fixed. The units are Inferred from the names and the UI text.
+
+  | Key | Value | Likely meaning (Inferred) |
+  |-----|-------|---------------------------|
+  | `unstableConnectTimeTh` | 300 | window in seconds ("within 5 minutes") |
+  | `unstableConnectCntTh` | 4 | roams in the window that mark a client as ping-ponging (the UI field) |
+  | `unstableConnectFilterRssiTh` | 30 | signal filter for counting a roam |
+  | `unstableConnectFilterRssiStdTh` | 4 | signal spread (dB) filter for counting a roam |
+  | `unstableConnectFilterBtmTimeTh` | 0 | time after an 802.11v request in which a roam does not count |
+  | `rssiStdSampleNum` | 6 | signal samples for the spread |
+  | `assocTransTimeTh` | 10 | seconds between leaving one AP and joining the next that count as a roam |
+  | `pingpangAgingTime` | 3600 | seconds a client stays marked |
+  | `clearPpProbeAuthCntTh` | 6 | probe or auth requests before the mark is cleared |
+  | `clearPpProbeAuthDeltaRssiTh` | 10 | dB better signal that clears the mark |
+  | `clearPpProbeAuthTimeTh` | 1800 | seconds for the probe or auth count |
+  | `clearPpKeepDisassocTimeTh` | 600 | seconds away that clear the mark |
+  | `clearPpKeepAssocDeltaRssiTh` | 10 | dB change while joined that clears the mark |
+  | `clearPpKeepAssocRssiCntTh` | 6 | samples for that change |
+  | `accessForbidDeltaRssiTh` | 10 | dB: refuse a marked client at an AP that is not this much better |
+
+- The controller database keeps only the UI value (`ping_pong_assoc_threshold` in the site's AP settings). The 15 values are built when the SET is sent.
 
 What would unblock it:
 
-1. Capture (30 min, lab): turn Ping-Pong on in the lab controller with the EAP225 and the Jio. Log only the `roaming` key of the SET, never the whole body. Write down all 15 thresholds and what each UI field maps to.
+1. Done (lab, 2026-12-09): the 15 thresholds and the UI mapping, above.
 2. Watch the EAP225 (1 h, lab): walk a phone between the two APs until it bounces. Check what the EAP sends (`roamRec`, `connRec`, `log`) and whether it refuses or holds the client.
 3. Build (about half a day): count each client's joins and leaves per AP from the hostapd events the agent already watches. When a client passes the thresholds, stop Non-Stick and band steering from moving it for a while, and refuse it for a short time if the EAP does that. Unit tests with a fake hostapd.
 4. Lab check (30 min): the bouncing phone settles on one AP, and the agent logs why.
@@ -1527,7 +1548,7 @@ Why it is parked:
 
 What would unblock it:
 
-1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys.
+1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys. Started 2026-12-09 19:15 IST: AI Roaming and Ping-Pong are on in the lab. The SET carried `aiRoaming` 1 and no new keys (Observed).
 2. If the offset changes: work out what it moves (Inferred: a roaming signal threshold), then apply it to Non-Stick's threshold (est. 2 h).
 3. If nothing changes: the EAP225 may not support it. Try the EAP650 at home, and look for a new SET key or component that carries the neighbour data.
 
