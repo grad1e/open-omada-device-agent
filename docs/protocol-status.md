@@ -205,6 +205,7 @@ Status: 🟡
 
 - `upTime` as `"<days> days HH:MM:SS"` and `lanInfo.rate` as an integer string (Validated: lab, no controller errors).
 - Clients without `rssi` are left out until hostapd reports one.
+- Observed (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): about 18,800 INFORMs per Jio, a median 3 s apart, with no gap over 15 s. No agent `ERROR` or traceback. Each Jio reconnected 4 times, at the same minutes on all three, which were deploys.
 - Client fields for the controller's client health score (controller 6.3.0.112 health code read with `javap`, Observed):
   - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
   - `rxR`, `txR`: kbit/s. hostapd's `get_clients` reports units of 10 bit/s, so the agent divides by 100.
@@ -216,6 +217,7 @@ Status: 🟡
     - Observed: an EAP225 in the lab reported 10 to 90 ms (lab controller health records, 2026-12-05 to 2026-12-07). Inferred: an EAP measures the same span, without DHCP.
     - A client that joined before the agent started, or whose join spans the watcher's 1-minute renewal, has no `aTime` until it joins again.
     - Validated (lab, 2026-12-08, lab Jio, 6.3.0.112): the agent timed three joins at 93, 107 and 2451 ms (the slow one finished its WPA handshake 2 s after associating, while moving between bands). In the next 10-minute health slot both phones on the Jio got `associationTimeScore` 10, with `avgAssociationTime` 515 and 77. In every earlier slot it was -1.
+    - Observed (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): 57 joins timed, with a median of 25 to 27 ms per Jio. One took 7718 ms, and the rest were under 300 ms.
     - Unknown: how the controller turns the sent values into its average.
   - `pm` and `txT`: the client's Wi-Fi mode and activity. The controller stores `pm` as `wifiMode` and `txT` as `activity` (Observed: controller 6.3.0.112 client code read with `javap`).
     - The `wifiMode` numbers are 0 11a, 1 11b, 2 11g, 3 11na, 4 11ng, 5 11ac, 6 11axa, 7 11axg, 8 11beg, 9 11bea (Observed: the controller's enum).
@@ -863,6 +865,8 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Fix: the agent subscribes to each hostapd interface (`ubus -t 60 subscribe hostapd.<iface>`, one process per interface). Each run ends after a minute and the agent subscribes again, so a wifi reload cannot leave it attached to an old hostapd object. With no roam answers, a 20 s run printed nothing (Observed: Jio), so other notifications add little load.
   - Inferred: hostapd sends a `bss-transition-response` notification for each answer, with `address`, `status-code` and `target-bssid`. The names are in the `wpad` 25.12 binary, and the same answer shows in the system log as `BSS-TM-RESP ... status_code=0` (Observed). No notification has been seen yet.
   - With `status-code` 0 (accepted), the agent notes the client's `packets.rx` at the next 5 s read. If the count has not changed at the read after that, the client has left: the agent calls `del_client` with reason 12 (BSS Transition), `deauth` false and `ban_time` 0. A client that keeps sending is left alone, and is watched for at most a minute. This runs only while Non-Stick is on.
+    - Validated (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): a client accepted a request at 11:31:53 and the agent logged "left phy1-ap0 after accepting a roam request; removed it" at 11:32:03, 10 s later, as designed. Two other accepts (06:36:02 and 06:43:05, same client) logged no removal: the client kept sending to the Jio, once from the Jio's other band. Not checked: when the controller showed the client on its new AP.
+    - Observed (same home logs): one client never answered. It got a request every 60 s for 20 minutes on one Jio (06:03 to 06:24, at -74 to -79 dBm), 24 requests in 16 hours there, and more from the other two Jios. The agent does not back off from a client that ignores requests. Whether an EAP does is Unknown. See [Ping-Pong Suppression](#ping-pong-suppression).
   - After a disassociation hostapd may keep the entry for a while with `assoc` false. The agent no longer reports such entries to the controller.
   - Lab run (2026-12-06, 13:03 to 13:16, test level -60 dBm): the fix did not run. The phone moved to the EAP by itself at about 13:05:39, before any request, so no client accepted anything. Two requests (13:05:50 and 13:06:50) went to the stale entry and got no answer. hostapd dropped the entry at 13:11:02 (inactivity). Observed. The subscription itself ran (`ubus -t 60 subscribe` processes on both interfaces) with no controller `ERROR` lines.
   - Known limit: a client that roams away by itself is still kept by hostapd for 5 minutes, and the agent reports it and sends it requests until then. In two of three walk tests the phone did this. The removal only covers clients that accept a request. A real EAP drops such a client within seconds (Observed, see [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)).
@@ -1254,13 +1258,13 @@ What would unblock it (each step is its own PR, with a lab check: deploy, then 1
 
 Why it is parked:
 
-- The code that removes a client which accepted a Non-Stick roam request and then went quiet has unit tests only. A phone accepted a request once in the lab (status 0, see [Non-Stick Roaming with two APs](#non-stick-roaming-with-two-aps)), but that test did not check whether the agent then removed it (Unknown).
+- The removal ran on a home Jio on 2026-12-09: a client that accepted was removed 10 s later (Validated, see [Site roaming settings](#site-roaming-settings-wireless-features)). What is left: check that the controller shows the client on its new AP within seconds, as with a real EAP.
 
 What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v requests):
 
 1. Put the phone on the agent AP at a weak signal, so Non-Stick asks it to roam.
-2. Look for `accepted the roam request` and then `removed it` in `logread -e open_omada`.
-3. Check that the controller shows the phone on its new AP.
+2. Note the time of `removed it` in `logread -e open_omada`.
+3. Check when the controller shows the phone on its new AP (Clients page or API).
 
 ### Guest logout (portal logout domain)
 
@@ -1495,6 +1499,8 @@ Why it is parked:
 - The controller sends `nonPingpangRoaming` 1 and `pingpangParameter`, a set of 15 thresholds (for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes"). The agent logs it and changes nothing (see [Site roaming settings](#site-roaming-settings-wireless-features)).
 - What an EAP does when a client bounces between APs is Unknown. TP-Link says it is for clients that keep moving between two neighbouring APs, and that it steadies them where the signals overlap weakly ([Omada roaming guide](https://support.omadanetworks.com/en/document/13229/)). A TP-Link forum post adds that it may stop a client from joining some APs, and may change an AP's transmit power on its own ([forum topic 811506](https://community.tp-link.com/en/business/forum/topic/811506)). It needs Fast Roaming on, and controller 5.15.24 or later.
 - OpenWrt has nothing built in for it, so the agent would have to do it itself. That is a guess at EAP behaviour (Inferred) until a real EAP is watched.
+- Observed (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): one client joined and left the three Jios again and again. On one Jio it joined at 21:52:54, 21:53:05, 21:53:46 and 21:54:17, and it joined a second Jio at 21:54:10. That is the pattern this setting targets. The same client also ignored every Non-Stick request.
+- The real EAPs on the same site sent only traffic flow lines to the syslog server, with no roam or join events, so their logs do not show what an EAP does here.
 
 What would unblock it:
 
