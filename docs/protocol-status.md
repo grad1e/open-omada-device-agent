@@ -1493,7 +1493,7 @@ What would unblock it (est. 30 min test, then 1 h):
 Why it is parked:
 
 - The controller sends `nonPingpangRoaming` 1 and `pingpangParameter`, a set of 15 thresholds (for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes"). The agent logs it and changes nothing (see [Site roaming settings](#site-roaming-settings-wireless-features)).
-- What an EAP does when a client bounces between APs is Unknown. The idea is plain from the UI: stop a client that keeps moving between two APs from doing it.
+- What an EAP does when a client bounces between APs is Unknown. TP-Link says it is for clients that keep moving between two neighbouring APs, and that it steadies them where the signals overlap weakly ([Omada roaming guide](https://support.omadanetworks.com/en/document/13229/)). A TP-Link forum post adds that it may stop a client from joining some APs, and may change an AP's transmit power on its own ([forum topic 811506](https://community.tp-link.com/en/business/forum/topic/811506)). It needs Fast Roaming on, and controller 5.15.24 or later.
 - OpenWrt has nothing built in for it, so the agent would have to do it itself. That is a guess at EAP behaviour (Inferred) until a real EAP is watched.
 
 What would unblock it:
@@ -1509,13 +1509,15 @@ Why it is parked:
 
 - The controller sends `aiRoaming` 0 or 1. The agent logs it and changes nothing.
 - The EAP225 sends `aiRoamingOffset` in `wSettings_*`, but it was 0 in all 420 INFORMs logged in the lab (2026-11-25 to 2026-12-09), so nothing yet shows what AI Roaming changes on the AP (Unknown).
+- TP-Link describes it as its own algorithm on top of 802.11k/v Fast Roaming. With it on, each EAP sends its load to the controller, and the controller sends the neighbour topology and load back to neighbouring EAPs. Each EAP then learns a roaming threshold per client from that ([forum topic 263600](https://community.tp-link.com/en/business/forum/topic/263600), TP-Link staff). It needs firmware support on the EAP, and not every model has it ([forum topic 643734](https://community.tp-link.com/en/home/forum/topic/643734)). Nobody outside TP-Link seems to have published how the threshold is worked out.
+- Inferred: `aiRoamingOffset` is that learned threshold change, and the load data could travel in INFORM fields the agent already sends (`wSettings_*` utilisation, client counts). Neither is confirmed.
 - Rule 3: the agent should not claim it until it does something an EAP does.
 
 What would unblock it:
 
 1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys.
 2. If the offset changes: work out what it moves (Inferred: a roaming signal threshold), then apply it to Non-Stick's threshold (est. 2 h).
-3. If nothing changes: leave it parked, and note that AI Roaming may run only on the controller or on newer EAPs (try the EAP650 at home).
+3. If nothing changes: the EAP225 may not support it. Try the EAP650 at home, and look for a new SET key or component that carries the neighbour data.
 
 ### SSID multicast options (SSID item `multiCast`)
 
