@@ -19,6 +19,9 @@ cp .env.example .env
 | `OMADA_INFORM_INTERVAL` | `3` | Managed inform interval |
 | `OMADA_RECONNECT_DELAY` | `3` | Delay between direct reconnect attempts |
 | `OMADA_MANAGED_RECONNECT_ATTEMPTS` | `3` | Failures before managed rediscovery |
+| `OMADA_ECSP_VERSION` | `2.3.0` | ECSP version sent in discovery. Change it only to test another controller |
+| `OMADA_ECSP_VER_CAP` | `2` | ECSP capability number sent in discovery. Change it only to test another controller |
+| `OMADA_LAB_ACK_CONTROL_PLANE_CONFIG` | `false` | Lab only. Answers SET keys on the ack-only list as applied. The list is empty, so this does nothing today |
 
 ## Controller and site routing
 
@@ -69,7 +72,8 @@ it advertises `0.0.0.0`.
 
 Set a concrete address to override it. `OMADA_DEVICE_IP=auto` does a
 best-effort public-IP lookup through `OMADA_PUBLIC_IP_LOOKUP_URL`, a
-third-party service.
+third-party service. `OMADA_PUBLIC_IP_LOOKUP_TIMEOUT` (default `2` seconds)
+limits how long that lookup waits.
 
 Controller 6.2.14.11 and 6.3.0.111 display the advertised value as-is in the
 device list (Observed).

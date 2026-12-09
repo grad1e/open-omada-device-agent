@@ -72,6 +72,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `docs/configuration.md` now lists `OMADA_ECSP_VERSION`,
+  `OMADA_ECSP_VER_CAP`, `OMADA_LAB_ACK_CONTROL_PLANE_CONFIG` and
+  `OMADA_PUBLIC_IP_LOOKUP_TIMEOUT`. A test now fails when the code reads a
+  variable the docs leave out.
 - INFORM `ssidStats` now always carries the SSID's `bssid`, read from the
   interface when netifd has none, as an EAP sends. Its client count also
   leaves out stations hostapd still lists after they left, so it matches
