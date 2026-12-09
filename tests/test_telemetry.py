@@ -18,6 +18,8 @@ from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
     openwrt_wireless_inform_from_status,
 )
 
+from fakes import drop_ubus_timeout
+
 
 # Lab Jio (mt76), radio0, trimmed.
 SURVEY_DUMP = """Survey data from phy0-ap0
@@ -54,6 +56,7 @@ class StaticRunner:
     calls: list[tuple[str, ...]]
 
     def run(self, args, *, input_text=None):
+        args = drop_ubus_timeout(args)
         assert input_text is None
         self.calls.append(tuple(args))
         return self.result
@@ -65,6 +68,7 @@ class SequenceRunner:
     calls: list[tuple[str, ...]]
 
     def run(self, args, *, input_text=None):
+        args = drop_ubus_timeout(args)
         assert input_text is None
         self.calls.append(tuple(args))
         return self.results.pop(0)

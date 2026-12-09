@@ -33,6 +33,8 @@ from open_omada_device_agent.adapters.outbound.openwrt.uci import (
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 
+from fakes import drop_ubus_timeout
+
 
 # The shape a lab controller sent for an OWE SSID on 2.4 and 5 GHz (made-up name).
 OWE_FIELDS = {"securityMode": 9, "oweSsidName": "_owe2_lab-open"}
@@ -195,6 +197,7 @@ class _Runner:
         self.show = show
 
     def run(self, args, *, input_text=None):
+        args = drop_ubus_timeout(args)
         self.calls.append((tuple(args), input_text))
         if args[:3] == ["uci", "-q", "show"]:
             return CommandResult(0, self.show, "")
@@ -279,6 +282,7 @@ class _UbusRunner:
         self.clients = clients or {}
 
     def run(self, args, *, input_text=None):
+        args = drop_ubus_timeout(args)
         args = tuple(args)
         self.calls.append(args)
         if args == ("ubus", "call", "network.wireless", "status"):
