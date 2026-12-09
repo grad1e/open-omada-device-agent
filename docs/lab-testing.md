@@ -30,7 +30,7 @@ Look for these lines:
 
 | Line | What it means |
 |------|---------------|
-| `TX/TCP INFORM_REQUEST type=256` | The agent sent telemetry. Once adopted, one every 3 seconds by default (`OMADA_INFORM_INTERVAL`). |
+| `TX/TCP INFORM_REQUEST type=256` | The agent sent telemetry. Once adopted, one about every 30 seconds (the controller's `informInterval`), and one right after each SET. |
 | `RX/TCP INFORM_RESPONSE type=512` | The controller parsed the inform. Only the first inform after each connect asks for a reply, so expect one per connect, not one per inform. |
 | `Parsed AP SET_REQUEST domains: ...` | The controller sent config. It lists each part, for example `clientOperation=2[6,6]`: two client operations, both code 6. |
 | `AP configuration reconciliation completed: changed=True` | The agent applied the SET. `changed=False` means nothing needed to change. |

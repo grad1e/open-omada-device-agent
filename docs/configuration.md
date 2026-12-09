@@ -16,7 +16,7 @@ cp .env.example .env
 | `OMADA_LOCAL_DISCOVERY_PORT` | `0` | Local UDP source port; `0` lets the OS choose |
 | `OMADA_DISCOVERY_INTERVAL` | `5` | Discovery interval in seconds |
 | `OMADA_TCP_TIMEOUT` | `15` | Management socket timeout |
-| `OMADA_INFORM_INTERVAL` | `3` | Managed inform interval |
+| `OMADA_INFORM_INTERVAL` | unset | Seconds between INFORMs once adopted. Unset: the controller's `informInterval` (30 s on 6.3), as an EAP does |
 | `OMADA_RECONNECT_DELAY` | `3` | Delay between direct reconnect attempts |
 | `OMADA_MANAGED_RECONNECT_ATTEMPTS` | `3` | Failures before managed rediscovery |
 | `OMADA_ECSP_VERSION` | `2.3.0` | ECSP version sent in discovery. Change it only to test another controller |
