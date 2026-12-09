@@ -99,8 +99,11 @@ Keep protocol changes small enough to review. A good PR has:
 1. A short description of the observed behavior.
 2. A test or a lab procedure someone else can repeat.
 3. The implementation change.
-4. Documentation updates when the wire contract changes
-   (`docs/protocol-status.md`, `docs/configuration.md`).
+4. Documentation updates in the same PR: the feature's section in
+   `docs/protocol-status.md` (with evidence labels, what is not tested and
+   known limits), the Parked and Waiting lists there, and the README table,
+   `docs/configuration.md` and `.env.example` when they change. AGENTS.md,
+   "Commits", has the full list.
 5. A `CHANGELOG.md` entry under **Unreleased** for user-visible changes.
 6. What it was tested on: controller version, AP hardware, OpenWrt version.
 
