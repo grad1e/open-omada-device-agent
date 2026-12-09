@@ -1148,6 +1148,8 @@ Known gaps that are not being worked on now, and why.
 - [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
 - [INFORM timing and shape (match the EAP225)](#inform-timing-and-shape-match-the-eap225)
 - [Roaming records (`roamRec`, `bSteerRec`)](#roaming-records-roamrec-bsteerrec)
+- [Ping-Pong Suppression](#ping-pong-suppression)
+- [AI Roaming](#ai-roaming)
 - [SSID multicast options (SSID item `multiCast`)](#ssid-multicast-options-ssid-item-multicast)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
 
@@ -1485,6 +1487,35 @@ What would unblock it (est. 30 min test, then 1 h):
 1. At home on the lab controller: a phone at weak signal on a Jio with Non-Stick Roaming on and another AP strong. Wait for "accepted the roam request" in the agent log.
 2. Check the next INFORM's `roamRec` and the client's roaming history in the controller, then merge PR 125.
 3. For `bSteerRec`: turn Band Steering on and see whether an EAP ever sends a non-empty one.
+
+### Ping-Pong Suppression
+
+Why it is parked:
+
+- The controller sends `nonPingpangRoaming` 1 and `pingpangParameter`, a set of 15 thresholds (for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes"). The agent logs it and changes nothing (see [Site roaming settings](#site-roaming-settings-wireless-features)).
+- What an EAP does when a client bounces between APs is Unknown. The idea is plain from the UI: stop a client that keeps moving between two APs from doing it.
+- OpenWrt has nothing built in for it, so the agent would have to do it itself. That is a guess at EAP behaviour (Inferred) until a real EAP is watched.
+
+What would unblock it:
+
+1. Capture (30 min, lab): turn Ping-Pong on in the lab controller with the EAP225 and the Jio. Log only the `roaming` key of the SET, never the whole body. Write down all 15 thresholds and what each UI field maps to.
+2. Watch the EAP225 (1 h, lab): walk a phone between the two APs until it bounces. Check what the EAP sends (`roamRec`, `connRec`, `log`) and whether it refuses or holds the client.
+3. Build (about half a day): count each client's joins and leaves per AP from the hostapd events the agent already watches. When a client passes the thresholds, stop Non-Stick and band steering from moving it for a while, and refuse it for a short time if the EAP does that. Unit tests with a fake hostapd.
+4. Lab check (30 min): the bouncing phone settles on one AP, and the agent logs why.
+
+### AI Roaming
+
+Why it is parked:
+
+- The controller sends `aiRoaming` 0 or 1. The agent logs it and changes nothing.
+- The EAP225 sends `aiRoamingOffset` in `wSettings_*`, but it was 0 in all 420 INFORMs logged in the lab (2026-11-25 to 2026-12-09), so nothing yet shows what AI Roaming changes on the AP (Unknown).
+- Rule 3: the agent should not claim it until it does something an EAP does.
+
+What would unblock it:
+
+1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys.
+2. If the offset changes: work out what it moves (Inferred: a roaming signal threshold), then apply it to Non-Stick's threshold (est. 2 h).
+3. If nothing changes: leave it parked, and note that AI Roaming may run only on the controller or on newer EAPs (try the EAP650 at home).
 
 ### SSID multicast options (SSID item `multiCast`)
 
