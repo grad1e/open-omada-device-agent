@@ -18,17 +18,17 @@
 
 ## Scope
 
-The current implementation focuses on a reference access-point profile and the
-ECSP V2 family observed with Omada Network Application 6.2.14 and 6.3.0 (6.3.0.111 and 6.3.0.112). It is not a claim
-of complete compatibility with every Omada controller release or device family.
+The agent targets one reference access-point profile and the ECSP V2 family,
+as observed with Omada Network Application 6.2.14 and 6.3.0 (6.3.0.111 and
+6.3.0.112). It does not claim to work with every Omada controller release or
+device family.
 
-The project is conservative: a message family is advertised as supported only
-when the device-side behavior is understood well enough to avoid
-acknowledging configuration the agent cannot model.
+The agent advertises a message family as supported only when the device side
+is understood well enough that it won't acknowledge config it cannot model.
 
 ## Diagram language
 
-Protocol and lifecycle docs use Mermaid `sequenceDiagram` blocks so transport,
-direction, and message ordering are visible at a glance. Static software
-relationships use `flowchart`, and internal lifecycle states use
+Protocol and lifecycle docs use Mermaid `sequenceDiagram` blocks, so you can
+see transport, direction and message order at a glance. Static relationships
+between parts of the code use `flowchart`, and internal lifecycle states use
 `stateDiagram-v2`.

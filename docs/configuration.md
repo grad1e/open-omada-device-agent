@@ -1,9 +1,7 @@
 # Configuration Reference
 
-Configuration is read from `OMADA_*` environment variables. `python-dotenv`
-loads a local `.env` file automatically for development and lab use.
-
-Copy the template:
+The agent reads its settings from `OMADA_*` environment variables. It also
+loads a local `.env` file with `python-dotenv`. To start, copy the template:
 
 ```bash
 cp .env.example .env
@@ -64,11 +62,12 @@ LAN. A controller in another subnet or in the cloud cannot find the AP (see
 older versions is ignored, and the agent logs a warning when it is set.
 
 `OMADA_DEVICE_IP=local` (the default) advertises the address this host uses to
-reach the controller (before adoption: the address a broadcast leaves from), found by a UDP route lookup that sends no
-packet. It is re-evaluated for every inform, so a DHCP change is picked up.
-If there is no route, `0.0.0.0` is advertised.
+reach the controller (before adoption: the address a broadcast leaves from).
+The agent finds it with a UDP route lookup that sends no packet. It checks
+again for every inform, so it picks up a DHCP change. If there is no route,
+it advertises `0.0.0.0`.
 
-Set a concrete address to override it. `OMADA_DEVICE_IP=auto` performs a
+Set a concrete address to override it. `OMADA_DEVICE_IP=auto` does a
 best-effort public-IP lookup through `OMADA_PUBLIC_IP_LOOKUP_URL`, a
 third-party service.
 
@@ -204,9 +203,9 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 
 ## OpenWrt startup bootstrap
 
-The agent runs an idempotent OpenWrt bootstrap before ECSP discovery when
-`OMADA_OPENWRT_BOOTSTRAP=true` and the detected platform is OpenWrt. This is
-where lab-only manual setup belongs.
+When the platform is OpenWrt and `OMADA_OPENWRT_BOOTSTRAP=true`, the agent
+runs a bootstrap before ECSP discovery. It is safe to repeat. Setup that a lab
+would otherwise need by hand belongs here.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -227,10 +226,9 @@ where lab-only manual setup belongs.
 | `OMADA_OPENWRT_WAN_ZONE` | `wan` | Firewall zone used by the WAN management opt-in rules |
 | `OMADA_WIFI_COUNTRY` | empty | ISO 3166 two-letter code set as `wireless.radioX.country` on every radio. The controller never sends the site country to the AP; without a country OpenWrt uses the restrictive world domain and controller-selected channels can be refused. Empty keeps the current UCI value and logs a warning if a radio has none |
 
-The LAN bootstrap sets `bridge_empty=1` on the bridge device. This is required
-on Wi-Fi-only OpenWrt devices where `br-lan` otherwise does not exist until a
-radio interface is already attached, which prevents hostapd/openNDS from
-starting cleanly.
+The LAN bootstrap sets `bridge_empty=1` on the bridge device. Wi-Fi-only
+OpenWrt devices need it. Without it, `br-lan` does not exist until a radio
+interface is attached, and hostapd and openNDS can't start cleanly.
 
 ## OpenWrt targets
 
@@ -240,22 +238,23 @@ starting cleanly.
 | `OMADA_PORTAL_INTERFACE` | empty | Fallback nftables-only portal interface; unused when openNDS is installed |
 | `OMADA_PORTAL_REDIRECT_PORT` | `8080` | Fallback nftables-only local HTTP redirect port; unused when openNDS is installed |
 
-Unsupported controller keys are intentionally rejected with a local
-`SET_RESPONSE.errcode=1`.
+When a SET holds controller keys the agent doesn't support, it applies the
+keys it does support and answers the SET with `SET_RESPONSE.errcode=1`, never
+a fake success.
 
 ## Captive portal on OpenWrt
 
-Use `openNDS` as the OpenWrt captive portal engine. The built-in nftables
-adapter remains only as a fallback for lab setups without openNDS.
+Use `openNDS` for the captive portal on OpenWrt. The built-in nftables
+adapter stays only as a fallback for lab setups without openNDS.
 
-For OpenWrt 25 snapshots:
+On OpenWrt 25.12, which uses `apk`:
 
 ```bash
 apk update
 apk add opennds dnsmasq-full conntrack
 ```
 
-For older OpenWrt package feeds:
+On older releases, which use `opkg`:
 
 ```bash
 opkg update
@@ -383,42 +382,42 @@ Use the guest bridge (`br-guest`) here. Never use the uplink bridge
 
 With openNDS installed, the agent:
 
-- reports portal client state from `ndsctl json`;
-- applies `portalFreePolicyConfig` URL rules as openNDS walled-garden FQDNs;
+- reports portal client state from `ndsctl json`
+- applies `portalFreePolicyConfig` URL rules as openNDS walled-garden FQDNs
 - applies `portalFreePolicyConfig` IP rules as openNDS preauthenticated user
-  rules;
+  rules
 - writes `/usr/lib/opennds/theme_openomada_redirect.sh` and sets
   `login_option_enabled=3` when Omada provides a portal URL through
-  `portalConfigList` or a `/portal/...` free-policy URL;
+  `portalConfigList` or a `/portal/...` free-policy URL
 - redirects EAP clients to an external portal server with the TP-Link
   External Portal query contract: `clientMac`, `clientIp`, `t`, `site`,
-  `redirectUrl`, `apMac`, `ssidName`, and `radioId`;
+  `redirectUrl`, `apMac`, `ssidName` and `radioId`
 - redirects clients to the controller's built-in portal (`/portal/entry`)
-  with the names that page reads: `cid`, `ap`, `ssid`, `rid`, `t`, `u`, and
+  with the names that page reads: `cid`, `ap`, `ssid`, `rid`, `t`, `u` and
   `clientIp` (Validated: Controller 6.3.0.111 answers 400 with the external
-  names and serves the login page with these);
+  names and serves the login page with these)
 - lets clients reach the login page host before login (walled-garden FQDN,
-  or a preauthenticated rule for an IP address);
-- sets `allow_preemptive_authentication=0` so clients use the classic HTTP
-  redirect path instead of stopping at the openNDS RFC8910 status page;
-- sets `gatewayfqdn=disable` so the openNDS preauth redirect uses the gateway
+  or a preauthenticated rule for an IP address)
+- sets `allow_preemptive_authentication=0`, so clients use the classic HTTP
+  redirect instead of stopping at the openNDS RFC8910 status page
+- sets `gatewayfqdn=disable`, so the openNDS preauth redirect uses the gateway
   IP instead of the local-only `status.client` hostname. This keeps the portal
-  working on clients that ignore DHCP DNS and use a custom resolver;
+  working on clients that ignore DHCP DNS and use their own resolver.
 - applies `clientConfig.unauth=false` and controller portal logins
   (`EVENT_PORTAL_AUTH`) with `ndsctl auth`. The session length is the
-  login's `end - start`, so it follows the portal's Authentication Timeout;
-  without those fields openNDS uses its own `sessiontimeout`;
-- applies `clientConfig.unauth=true` with `ndsctl deauth`;
-- clears conntrack entries for the client IP after deauth when `conntrack` is
-  installed;
-- does not install its own `inet openomada_portal` table.
+  login's `end - start`, so it follows the portal's Authentication Timeout.
+  Without those fields, openNDS uses its own `sessiontimeout`.
+- applies `clientConfig.unauth=true` with `ndsctl deauth`
+- clears conntrack entries for the client IP after a deauth, when `conntrack`
+  is installed
+- does not install its own `inet openomada_portal` table
 
-The generated ThemeSpec derives `clientMac`, `clientIp`, and `originurl` from
-openNDS FAS variables, uses `OMADA_DEVICE_MAC` for `apMac`, falls back to
-`iw dev <clientif> info` for SSID/radio detection, and uses `OMADA_SITE_ID` as
-the `site` parameter when available. `OMADA_SITE_NAME` is only a fallback. MAC
-addresses are emitted in Omada portal form (`AA-BB-CC-DD-EE-FF`), timestamps are
-seconds, and query values use form encoding (`+` for spaces).
+The generated ThemeSpec takes `clientMac`, `clientIp` and `originurl` from
+openNDS FAS variables and uses `OMADA_DEVICE_MAC` for `apMac`. For the SSID and
+radio it falls back to `iw dev <clientif> info`. It uses `OMADA_SITE_ID` as the
+`site` parameter when there is one, and `OMADA_SITE_NAME` only as a fallback.
+MAC addresses are in Omada portal form (`AA-BB-CC-DD-EE-FF`), timestamps are
+in seconds, and query values use form encoding (`+` for spaces).
 
 ## DHCP/client tracking
 
@@ -435,10 +434,10 @@ names are often random, so the agent does not use them. Addresses age out
 after an hour without traffic, names after a day. A client that was already
 connected shows its name after its next DHCP renewal or reconnect.
 
-If the lease file is absent, DHCP enrichment is skipped. DHCP leases and
-openNDS sessions are metadata sources only: production inform reports a client
-only when the same MAC is currently present in the latest hostapd association
-list. This prevents disconnected clients from lingering as active Omada clients.
+If the lease file is missing, the agent skips the DHCP details. DHCP leases
+and openNDS sessions only add details to a client. An inform reports a client
+only when its MAC is in the latest hostapd association list, so disconnected
+clients don't linger as active clients in Omada.
 
 ## LED control
 
@@ -464,8 +463,8 @@ OMADA_LED_TRIGGER_PATH=/sys/class/leds/red:status/trigger
 When Locate stops, the trigger is restored first and then the last On/Off
 setting, because Linux turns an LED off when its trigger is set to `none`.
 
-`wifiControlLed` is parsed but rejected because it represents hardware button
-semantics, not the LED brightness/locate state itself.
+The agent parses `wifiControlLed` but rejects it, because it is about the
+hardware button, not the LED brightness or Locate state.
 
 ## State file
 
@@ -477,25 +476,22 @@ The default state file is derived from the device MAC:
 
 Override it with `OMADA_STATE_FILE`. The file is Git-ignored by default.
 
-On OpenWrt the agent also keeps `.omada-wireless-state-<mac>.json`: the MAC
-filter groups, WLAN schedules and their SSID links as last applied. The
-controller sends these changes one rule at a time, so the agent needs them
-after a restart. Override it with `OMADA_WIRELESS_STATE_FILE`.
+On OpenWrt the agent keeps a few more files, each with its own override:
 
-It also keeps `.omada-client-blocks-<mac>.json`: the clients blocked from the
-controller. hostapd forgets its block list on `wifi reload` and each block
-ends after about 33 minutes. So the agent puts the list back on each SSID
-and band as soon as hostapd starts it (it watches `ubus listen
-ubus.object.add`), and checks every 30 seconds in case it missed one, for
-example when a reload changes a running interface instead of restarting it. This
-also runs while the controller is away. Override the file with
-`OMADA_CLIENT_BLOCK_STATE_FILE`.
-
-It also keeps `.omada-client-rates-<mac>.json`: the per-client rate limits.
-The controller sends only the client that changed, and a reconnect sends
-none, so the agent loads the list again at start. Override it with
-`OMADA_CLIENT_RATE_STATE_FILE`.
-
-It also keeps `.omada-roaming-<mac>.json`: whether site Non-Stick Roaming
-is on. A reconnect does not send it again, so the agent needs it after a
-restart. Override it with `OMADA_ROAMING_STATE_FILE`.
+- `.omada-wireless-state-<mac>.json` (`OMADA_WIRELESS_STATE_FILE`): the MAC
+  filter groups, WLAN schedules and their SSID links as last applied. The
+  controller sends these changes one rule at a time, so the agent needs them
+  after a restart.
+- `.omada-client-blocks-<mac>.json` (`OMADA_CLIENT_BLOCK_STATE_FILE`): the
+  clients blocked from the controller. hostapd forgets its block list on
+  `wifi reload`, and each block ends after about 33 minutes. So the agent puts
+  the list back on each SSID and band as soon as hostapd starts it (it watches
+  `ubus listen ubus.object.add`). It also checks every 30 seconds in case it
+  missed one, for example when a reload changes a running interface instead
+  of restarting it. This also runs while the controller is away.
+- `.omada-client-rates-<mac>.json` (`OMADA_CLIENT_RATE_STATE_FILE`): the
+  per-client rate limits. The controller sends only the client that changed,
+  and a reconnect sends none, so the agent loads the list again at start.
+- `.omada-roaming-<mac>.json` (`OMADA_ROAMING_STATE_FILE`): whether site
+  Non-Stick Roaming is on. A reconnect does not send it again, so the agent
+  needs it after a restart.

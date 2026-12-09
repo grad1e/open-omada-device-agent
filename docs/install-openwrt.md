@@ -31,8 +31,8 @@ The wizard also:
   root password. It looks at the `.pub` files in `~/.ssh` and the keys your
   SSH agent holds (for example a password manager's agent). With one key it
   asks yes or no. With more than one it lists them and you pick one, or none.
-- keeps asking while the AP is moving to its new address, instead of giving
-  up after 3 minutes.
+- waits up to 3 minutes for the AP to answer at its new address. If it
+  doesn't, the wizard asks whether to keep waiting instead of giving up.
 
 The rest of this guide does the same steps by hand.
 
@@ -226,11 +226,13 @@ It installs the packages the agent uses (`python3`, `python3-dotenv`,
 `opennds`, `dnsmasq-full`, `conntrack`) and replaces `wpad-basic` with the
 full `wpad` and `usteer`. Pass `--no-packages` to skip all of that, or
 `--keep-wpad-basic` to skip only the wpad swap.
-It syncs the source tree with `tar` over SSH and keeps the AP's `.env` unless
-you pass `--env FILE`. It writes the `/usr/bin/open-omada-agent` launcher,
-installs and enables the `open-omada-agent` boot service if it is missing,
-restarts it, and prints the last lines of `logread -e open_omada`. Run `scripts/deploy-openwrt.sh --help`
-for all options (`--remote-dir`, `--no-restart`, `--no-packages`).
+
+It copies the source tree with `tar` over SSH and keeps the AP's `.env`
+unless you pass `--env FILE`. It writes the `/usr/bin/open-omada-agent`
+launcher, installs and enables the `open-omada-agent` boot service if it is
+missing, restarts it, and prints the last lines of `logread -e open_omada`.
+Run `scripts/deploy-openwrt.sh --help` for all options, such as
+`--remote-dir` and `--no-restart`.
 
 ## JioRouter AX6000 (JIDU6101) notes
 

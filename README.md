@@ -128,8 +128,8 @@ behavior, and turns the controller's settings into OpenWrt configuration.
 ## Contributing
 
 Pull requests go to the `develop` branch. Read [CONTRIBUTING.md](CONTRIBUTING.md)
-first; it covers device support, testing on hardware and AI-assisted
-changes. Report security problems privately as described in
+first. It covers device support, testing on hardware and AI-assisted changes.
+Report security problems privately as described in
 [SECURITY.md](SECURITY.md).
 
 ## Credits and license
