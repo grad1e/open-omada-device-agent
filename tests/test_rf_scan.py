@@ -87,7 +87,7 @@ CAPS = PlatformCapabilities(platform="openwrt", supports_rf_scan=True)
 
 def _scan(runner, body=None):
     sent = []
-    adapter = OpenWrtRfScan(lambda sub, content: sent.append((sub, content)), runner, start_thread=lambda target: target())
+    adapter = OpenWrtRfScan(lambda sub, content: sent.append((sub, content)), runner, start_thread=lambda target: target(), sleep=lambda _: None)
     update = parse_config_body(body or {"rfScan": {"cmdId": 1, "startScan": 1}})
     result = adapter.reconcile(update, CAPS)
     return result, sent
@@ -158,3 +158,13 @@ def test_helpers():
 def test_component_follows_the_switch():
     assert ap_components_v2(CAPS)["rfScan"] == "1.1"
     assert "rfScan" not in ap_components_v2(PlatformCapabilities(platform="openwrt"))
+
+
+def test_busy_radio_is_retried_once():
+    runner = _runner()
+    runner.responses[("iw", "dev", "phy1-ap0", "scan")] = [CommandResult(240, "", "busy"), SCAN_5G]
+    runner.responses[("iw", "dev", "phy1-ap0", "survey", "dump")] = [
+        _survey(FREQ_5G, 50, 0), _survey(FREQ_5G, 100, 0), _survey(FREQ_5G, 200, 50)
+    ]
+    _, sent = _scan(runner)
+    assert {e["rid"] for e in sent[0][1]["rfScan"]["scanResult"]} == {0, 1}
