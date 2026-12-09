@@ -7,12 +7,14 @@ every 30 s, ``chanRec`` about every 60 s, ``wSettings_*`` about every 150 s
 and ``bSteerRec`` (30) about every 300 s. So one step is 10 s (Inferred from
 those timings).
 
-Only ``base`` is used for now: the agent sends every key in every INFORM.
+``base`` sets how often an INFORM goes out. ``InformSchedule`` uses the
+other values to choose which keys go in each one.
 """
 from __future__ import annotations
 
 import logging
-from typing import Any
+import time
+from typing import Any, Callable
 
 log = logging.getLogger("open_omada.adoption")
 
@@ -47,3 +49,62 @@ def _base_steps(system_body: Any) -> int | None:
     if isinstance(base, bool) or not isinstance(base, int) or base <= 0:
         return None
     return base
+
+
+# An EAP225 sends these only in the first INFORM of a session (Observed).
+ONCE_PER_SESSION = frozenset({"lanInfo", "lldp"})
+# INFORM times drift by a second or so; a key due within this is sent now.
+DUE_TOLERANCE_SECONDS = STEP_SECONDS / 2
+
+
+class InformSchedule:
+    """Which INFORM keys are due, from the controller's ``informInterval`` map.
+
+    ``take(key)`` says whether ``key`` goes in this INFORM and, if so,
+    notes the time. A key the map does not name goes in every INFORM. Without
+    a map every key goes in every INFORM, as before.
+    """
+
+    def __init__(self, system_body: Any, *, clock: Callable[[], float] = time.monotonic) -> None:
+        interval = system_body.get("informInterval") if isinstance(system_body, dict) else None
+        self._steps: dict[str, int] = {}
+        if isinstance(interval, dict):
+            for key, steps in interval.items():
+                if isinstance(key, str) and isinstance(steps, int) and not isinstance(steps, bool) and steps > 0:
+                    self._steps[key] = steps
+        self._clock = clock
+        self._last: dict[str, float] = {}
+
+    @property
+    def active(self) -> bool:
+        return bool(self._steps)
+
+    def period(self, key: str) -> float | None:
+        """Seconds between sends of ``key``, or None to send it every time.
+
+        A family name such as ``wSettings`` uses its band keys
+        (``wSettings_2G``); they all have the same value today.
+        """
+        steps = self._steps.get(key)
+        if steps is None:
+            family = [value for name, value in self._steps.items() if name.startswith(key + "_")]
+            steps = max(family) if family else None
+        return None if steps is None else steps * STEP_SECONDS
+
+    def take(self, key: str) -> bool:
+        if not self.active:
+            return True
+        now = self._clock()
+        last = self._last.get(key)
+        if key in ONCE_PER_SESSION:
+            due = last is None
+        else:
+            period = self.period(key)
+            due = period is None or last is None or now - last >= period - DUE_TOLERANCE_SECONDS
+        if due:
+            self._last[key] = now
+        return due
+
+
+def send_everything(_key: str) -> bool:
+    return True

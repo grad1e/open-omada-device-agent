@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .adapters.inbound.ecsp.mappers.configuration import KNOWN_COMMON_KEYS
 from .application.commands import ApplyDeviceConfigurationCommand
 from .contexts.device.domain import DeviceProfile
 from .contexts.lifecycle.application import ManagedSessionServices
 from .identity import controller_setting
+from .inform_interval import send_everything
 
 
 CONFIG_OK = 0
@@ -79,11 +80,18 @@ def _device_negotiation_body(
     return body
 
 
-def _project_inform_body(*, services: ManagedSessionServices, need_reply: bool, started_at: float) -> dict[str, Any]:
+def _project_inform_body(
+    *,
+    services: ManagedSessionServices,
+    need_reply: bool,
+    started_at: float,
+    take: Callable[[str], bool] = send_everything,
+) -> dict[str, Any]:
     """Production inform path: lifecycle supplies time, projection owns shape."""
     return services.inform.build(
         need_reply=need_reply,
         uptime=max(0, int(time.monotonic() - started_at)),
+        take=take,
     )
 
 

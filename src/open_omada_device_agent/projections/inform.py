@@ -6,6 +6,8 @@ from ..contexts.clients.domain import ClientPortalState, WirelessClientState
 
 # Keys the wireless collector returns that belong in deviceInfo.
 WIRELESS_DEVICE_INFO_KEYS = ("nf", "temp", "txRate", "rxRate")
+# Key families the wireless collector returns, one per band (wSettings_2G).
+WIRELESS_FAMILIES = ("wSettings", "ssidStats", "radioTraffic")
 
 
 @dataclass(frozen=True)
@@ -41,30 +43,51 @@ class InformAssembler:
         self._radio_access = radio_access
         self._lan_traffic = lan_traffic
         self._lan_multicast = lan_multicast
+        # deviceInfo values from the last wireless read, kept for the INFORMs
+        # in between: deviceInfo goes in every INFORM.
+        self._wireless_info: dict[str, Any] = {}
+        self._sent_lldp: Mapping[str, Any] | None = None
 
-    def build(self, *, need_reply: bool, uptime: int) -> dict[str, Any]:
+    def build(
+        self,
+        *,
+        need_reply: bool,
+        uptime: int,
+        take: Callable[[str], bool] = lambda _key: True,
+    ) -> dict[str, Any]:
+        """Build an INFORM body with the keys that ``take`` says are due.
+
+        A collector whose key is not due is not called, so counts it keeps
+        "since the last read" (``badfcs``, channel use, ``connRec``) cover
+        the whole time since that key was last sent.
+        """
         info = dict(self._device_info())
         info["isFactory"] = False
         info["upTime"] = _uptime_value(info.get("upTime"), fallback=uptime)
         body: dict[str, Any] = {
             "needReply": 1 if need_reply else 0,
             "deviceInfo": info,
-            "lanInfo": {
+        }
+        if take("lanInfo"):
+            body["lanInfo"] = {
                 "rate": _rate_value(self._lan.rate),
                 "duplex": self._lan.duplex,
                 "port": self._lan.port,
-            },
-        }
-        traffic = self._lan_traffic() if self._lan_traffic is not None else None
-        if traffic is not None:
-            body["lanTraffic"] = dict(traffic)
-        multicast = self._lan_multicast() if self._lan_multicast is not None else None
-        if multicast is not None:
-            body["lanMCastStat"] = dict(multicast)
+            }
+        if self._lan_traffic is not None and take("lanTraffic"):
+            traffic = self._lan_traffic()
+            if traffic is not None:
+                body["lanTraffic"] = dict(traffic)
+        if self._lan_multicast is not None and take("lanMCastStat"):
+            multicast = self._lan_multicast()
+            if multicast is not None:
+                body["lanMCastStat"] = dict(multicast)
         # Controller 6.3.0.111 client insights unbox ``rssi`` for every client;
         # hostapd reports a station without ``signal`` for a moment after it
         # (re)associates, so it is reported again from the next inform.
-        clients = tuple(client for client in self._clients() if client.rssi is not None)
+        clients = (
+            tuple(client for client in self._clients() if client.rssi is not None) if take("clients") else ()
+        )
         if clients:
             projected_clients = self._client_projection(clients)
             body["clients"] = projected_clients
@@ -78,26 +101,36 @@ class InformAssembler:
             ]
             if portal_clients:
                 body["portalAuthClients"] = portal_clients
-        wireless = dict(self._wireless_projection())
-        # The wireless collector reads the noise floor, radio temperatures
-        # and Wi-Fi rates; the controller expects them in deviceInfo.
-        for key in WIRELESS_DEVICE_INFO_KEYS:
-            value = wireless.pop(key, None)
-            if value is not None:
-                info[key] = value
-        body.update(wireless)
+        # One read gives all of these; they share one interval on the EAP.
+        wireless_due = [take(family) for family in WIRELESS_FAMILIES]
+        if any(wireless_due):
+            wireless = dict(self._wireless_projection())
+            # The wireless collector reads the noise floor, radio temperatures
+            # and Wi-Fi rates; the controller expects them in deviceInfo.
+            self._wireless_info = {
+                key: value for key in WIRELESS_DEVICE_INFO_KEYS if (value := wireless.pop(key, None)) is not None
+            }
+            body.update(wireless)
+        info.update(self._wireless_info)
         rogue_aps = self._rogue_aps() if self._rogue_aps is not None else []
         if rogue_aps:
             body["rogueApList"] = rogue_aps
-        lldp = self._lldp() if self._lldp is not None else None
-        if lldp is not None:
-            body["lldp"] = lldp
+        if self._lldp is not None:
+            # Once per session, as on the EAP, and again when it changes:
+            # lldpd may not answer, or know the uplink switch, at first.
+            first = take("lldp")
+            lldp = self._lldp()
+            if lldp is not None and (first or lldp != self._sent_lldp):
+                body["lldp"] = lldp
+                self._sent_lldp = lldp
         # After the clients: their read starts the join watchers. Each join is
         # sent once; a lost INFORM loses its records.
-        records = self._connection_records() if self._connection_records is not None else None
+        records = (
+            self._connection_records() if self._connection_records is not None and take("connRec") else None
+        )
         if records is not None:
             body["connRec"] = records
-        access = self._radio_access() if self._radio_access is not None else None
+        access = self._radio_access() if self._radio_access is not None and take("radioAccess") else None
         if access is not None:
             body["radioAccess"] = access
         return body
