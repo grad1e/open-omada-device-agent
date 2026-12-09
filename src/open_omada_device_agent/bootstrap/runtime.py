@@ -15,6 +15,7 @@ from ..adapters.outbound.openwrt.bootstrap import (
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
+from ..adapters.outbound.openwrt.ppsk_profiles import PpskProfileStore, PpskRateLimits
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
@@ -174,6 +175,11 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Load the saved rules now and follow Wi-Fi reloads, even while the
         # controller is away: a reboot empties the kernel table.
         acl.start(enabled=True)
+    ppsk_rates = PpskRateLimits()
+    ppsk_profiles = PpskProfileStore(settings.ppsk_state_file or config.PPSK_STATE_FILE, rates=ppsk_rates)
+    if capabilities.supports_ppsk_v3:
+        # Load the saved rate limits now and follow Wi-Fi reloads.
+        ppsk_rates.start(enabled=True)
     client_rates = ClientRateLimits(settings.client_rate_state_file or config.CLIENT_RATE_STATE_FILE)
     if capabilities.supports_client_rate_limits:
         # A reboot empties the kernel table and a reconnect sends no limits.
@@ -218,6 +224,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     portal_network=settings.portal_network
                     or startup_bootstrap.portal_network(),
                     state_file=settings.wireless_state_file,
+                    ppsk_profiles=ppsk_profiles,
                 ),
                 OpenWrtPortalRuntime(
                     interface=settings.portal_interface,

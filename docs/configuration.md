@@ -198,6 +198,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_REBOOT` | on with OpenWrt | Reboot from the controller (device list Reboot, Reboot Schedule) |
 | `OMADA_CAP_ACL` | on with `uci` and `nft` | EAP ACL rules, applied with an nftables netdev table on the SSID interfaces |
 | `OMADA_CAP_PPSK` | on with `uci` | PPSK without RADIUS: one OpenWrt `wifi-station` per key |
+| `OMADA_CAP_PPSK_V3` | on with PPSK and `nft` | PPSK v3: keys from PPSK profiles, with the profile's rate limit per client and key expiry |
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
@@ -516,6 +517,9 @@ On OpenWrt the agent keeps a few more files, each with its own override:
 - `.omada-acl-<mac>.json` (`OMADA_ACL_STATE_FILE`): the EAP ACL rules and
   the address groups they use. A reconnect does not send them again and a
   reboot empties the table, so the agent loads them again at start.
+- `.omada-ppsk-<mac>.json` (`OMADA_PPSK_STATE_FILE`): the PPSK v3
+  profiles, with their keys (mode 0600). An SSID edit sends only the
+  profile id, so the agent needs the saved keys.
 - `.omada-roaming-<mac>.json` (`OMADA_ROAMING_STATE_FILE`): whether site
   Non-Stick Roaming is on. A reconnect does not send it again, so the agent
   needs it after a restart.

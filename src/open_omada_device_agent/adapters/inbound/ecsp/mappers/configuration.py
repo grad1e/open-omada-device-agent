@@ -33,6 +33,7 @@ from .....contexts.wireless.domain import (
     PpskKey, WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
+from .....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChange, PpskProfileKey
 from .....contexts.wireless.schedule import (
     ScheduleAssocRule, ScheduleChange, ScheduleListRule, SchedulePeriod,
 )
@@ -137,6 +138,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "system",
     "channelDeploy",
     "rfScan",
+    "ppskV3",
     "dst",
     "lldp",
     "snmp",
@@ -263,6 +265,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         mac_filter=_parse_mac_filter(body),
         schedule=_parse_schedule(body),
         acl=parse_acl(body, full_sync=full_sync),
+        ppsk_profiles=_parse_ppsk_v3(body.get("ppskV3"), full_sync=full_sync),
         radio_advanced=radio_advanced,
         passive_keys=tuple(sorted(key for key in body if key in PASSIVE_CONFIG_KEYS)),
         ack_only_keys=tuple(sorted(key for key in body if key in ACK_ONLY_CONFIG_KEYS)),
@@ -632,6 +635,7 @@ def _parse_ssid_item(
                 else None
             ),
             ppsk_keys=_ppsk_keys(data.get("ppsk")),
+            ppsk_profile_id=_ppsk_profile_id(data.get("ppsk")),
             radius_profile_id=_optional_str(data.get("wpaRadiusProfileId")),
             radius_auth=_optional_active_mapping(data.get("radiusAuth")),
             radius_accounting=_optional_active_mapping(data.get("radiusAccounting")),
@@ -1128,6 +1132,54 @@ def _ppsk_keys(raw: Any) -> tuple[PpskKey, ...]:
             )
         )
     return tuple(keys)
+
+
+def _ppsk_profile_id(raw: Any) -> int | None:
+    """``ppsk.psksProfileId``: the ``ppskV3`` profile that holds the keys."""
+    if not isinstance(raw, Mapping):
+        return None
+    return _optional_int(raw.get("psksProfileId"))
+
+
+def _parse_ppsk_v3(raw: Any, *, full_sync: bool) -> PpskProfileChange | None:
+    """SET ``ppskV3`` (see contexts/wireless/ppsk.py for the format).
+
+    A full sync that leaves the key out has no profile for this AP.
+    """
+    if raw is None:
+        return PpskProfileChange(complete=True) if full_sync else None
+    data = _require_mapping(raw, "ppskV3")
+    items = data.get("ppsks") or []
+    if not isinstance(items, list):
+        raise ValueError("ppskV3.ppsks must be a list")
+    profiles = []
+    for item in items:
+        if not isinstance(item, Mapping) or _optional_int(item.get("id")) is None:
+            log.warning("Skipping a ppskV3 profile without an id")
+            continue
+        keys = []
+        for entry in item.get("psks") or ():
+            if not isinstance(entry, Mapping) or entry.get("psk") is None:
+                continue
+            keys.append(
+                PpskProfileKey(
+                    key=SecretValue(str(entry["psk"])),
+                    mac=_optional_str(entry.get("mac")) or None,
+                    vlan=_optional_int(entry.get("vlan")) or None,
+                    down_kbps=max(0, _optional_int(entry.get("downLimit")) or 0),
+                    up_kbps=max(0, _optional_int(entry.get("upLimit")) or 0),
+                    expiry=PpskExpiry.from_dict(entry.get("expiration")),
+                )
+            )
+        profiles.append(
+            PpskProfile(
+                profile_id=int(item["id"]),
+                ssid_id=_optional_int(item.get("ssidId")),
+                keys=tuple(keys),
+                operation=_optional_int(item.get("operation")),
+            )
+        )
+    return PpskProfileChange(profiles=tuple(profiles), complete=full_sync)
 
 
 def _radius_auth_servers(data: Mapping[str, Any]) -> tuple[RadiusServer, ...]:

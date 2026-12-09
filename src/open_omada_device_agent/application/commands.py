@@ -14,6 +14,7 @@ from ..contexts.wireless.domain import (
     ChannelDeployRequest, MacFilterChange, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig,
     WirelessNetwork,
 )
+from ..contexts.wireless.ppsk import PpskProfileChange
 from ..contexts.wireless.schedule import ScheduleChange
 from ..contexts.wireless.steering import BandSteeringSettings, RoamingSettings
 
@@ -61,6 +62,7 @@ class ApplyDeviceConfigurationCommand:
     mac_filter: MacFilterChange | None = None
     schedule: ScheduleChange | None = None
     acl: AclChange | None = None
+    ppsk_profiles: PpskProfileChange | None = None
     passive_keys: tuple[str, ...] = ()
     ack_only_keys: tuple[str, ...] = ()
     unhandled_keys: tuple[str, ...] = ()

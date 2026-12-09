@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- PPSK v3: PPSK profiles now apply their rate limit to each client of the
+  SSID and their key expiry (Permanent, Valid Dates, Validity Length,
+  Daily). Keys outside their time are removed, and that SSID's clients are
+  disconnected so only valid keys join again. Turn it off with
+  `OMADA_CAP_PPSK_V3=false`.
 - Channel Scanning: the device's Statistics → Channel Scanning now scans
   every channel with `iw` and reports channel use and nearby networks to
   the controller. Turn it off with `OMADA_CAP_RF_SCAN=false`. Channels

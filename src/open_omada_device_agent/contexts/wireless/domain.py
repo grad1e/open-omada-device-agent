@@ -138,6 +138,12 @@ class WirelessSecurity:
     psk_key: SecretValue | None = field(default=None, repr=False)
     # PPSK without RADIUS (securityMode 4): one entry per key.
     ppsk_keys: tuple[PpskKey, ...] = field(default=(), repr=False)
+    # PPSK v3: the ``ppskV3`` profile that holds the keys. The agent fills
+    # ppsk_keys from it before the SSID is applied.
+    ppsk_profile_id: int | None = None
+    # Which keys of that profile were active when they were filled in
+    # (``"0,2"``, or ``"none"``). The expiry check compares it with now.
+    ppsk_active_keys: str | None = None
     radius_profile_id: str | None = None
     # Raw controller sections. They hold the RADIUS secrets: keep them out of repr.
     radius_auth: Mapping[str, Any] | None = field(default=None, repr=False)

@@ -8,6 +8,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
+import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +23,7 @@ from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetw
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .uci_batch import run_uci_batch
+from .ppsk_profiles import NO_KEY_ACTIVE, PpskProfileStore, active_label, disconnect_clients, section_ifnames
 from .management_vlan import management_vlan_id, untagged_network
 from .vlan_bridge import (
     LAN_BRIDGE,
@@ -43,7 +46,10 @@ from .uci_radio import (
 from .uci_security import (
     SECURITY_PPSK_WITHOUT_RADIUS,
     SECURITY_WPA_ENTERPRISE,
+    PPSK_ACTIVE_OPTION,
+    PPSK_PROFILE_OPTION,
     _ppsk_lines,
+    ppsk_station_lines,
     stale_ppsk_station_lines,
     _enterprise_lines,
     _fast_transition_lines,
@@ -69,6 +75,8 @@ log = logging.getLogger("open_omada.openwrt.uci")
 
 # Omada RSSI Threshold range (dBm) accepted for hostapd rssi_reject_assoc_rssi.
 RSSI_THRESHOLD_RANGE = range(-100, 0)
+# Wait after the reload before PPSK clients whose key expired are disconnected.
+PPSK_DISCONNECT_DELAY_SECONDS = 5.0
 
 
 class OpenWrtUciAdapter:
@@ -81,8 +89,13 @@ class OpenWrtUciAdapter:
         clock: Callable[[], datetime] = datetime.now,
         device_mac: str | None = None,
         device_name: str | None = None,
+        ppsk_profiles: PpskProfileStore | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
+        self._sleep = sleep
         self._runner = runner or SubprocessRunner()
+        # PPSK v3 profiles: fill each SSID's keys and follow key expiry.
+        self._ppsk = ppsk_profiles
         # For the WPA-Enterprise NAS-Identifier ("MAC address" or "device name").
         self._device_mac = config.MAC if device_mac is None else device_mac
         self._device_name = config.DEVICE_NAME if device_name is None else device_name
@@ -103,6 +116,8 @@ class OpenWrtUciAdapter:
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
+        if self._ppsk is not None:
+            update = self._ppsk.resolve(update)
         # An incremental SET that does not fit is refused with nothing applied,
         # so "applied N" would be wrong there.
         capacity_warning = _capacity_warning(update, capabilities) if update.wlan_lists_complete else ""
@@ -292,12 +307,15 @@ class OpenWrtUciAdapter:
         )
 
     def tick(self) -> ReconciliationResult | None:
-        """Turn scheduled SSIDs off or back on; None when nothing changed.
+        """Turn scheduled SSIDs off or back on, and write PPSK v3 keys whose
+        expiry changed; None when nothing changed.
 
         Called about once a minute. Reads UCI only while a schedule is linked
-        (and once after start, to undo a stale schedule).
+        or a PPSK v3 key has an expiry (and once after start, to undo a stale
+        schedule).
         """
-        if self._ticked and not (self._schedule.enabled and self._schedule.assoc):
+        ppsk_timed = self._ppsk is not None and self._ppsk.timed
+        if self._ticked and not (self._schedule.enabled and self._schedule.assoc) and not ppsk_timed:
             return None
         result = self._runner.run(["uci", "-q", "show", "wireless"])
         if result.returncode != 0:
@@ -312,6 +330,7 @@ class OpenWrtUciAdapter:
             if section_lines:
                 log.info("WLAN schedule: SSID section %s %s", section, "off" if off else "back on")
             lines.extend(section_lines)
+        kick = self._ppsk_expiry_lines(wireless_state, now, lines) if ppsk_timed else []
         if not lines:
             return None
         lines.append("commit wireless")
@@ -325,7 +344,52 @@ class OpenWrtUciAdapter:
             error = (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip()
             log.warning("WLAN schedule: %s", error)
             return ReconciliationResult(applied=False, changed=True, error=error, command_count=len(lines))
+        if kick:
+            # hostapd reads the new keys a moment after the reload returns.
+            threading.Thread(target=self._disconnect, args=(kick,), name="ppsk-expiry", daemon=True).start()
         return ReconciliationResult(applied=True, changed=True, command_count=len(lines))
+
+    def _ppsk_expiry_lines(self, wireless_state: WirelessState, now: datetime, lines: list[str]) -> list[str]:
+        """Rewrite the PPSK v3 keys of sections whose active keys changed.
+
+        Adds the UCI lines to ``lines`` and returns the sections that lost a
+        key: their clients are disconnected after the reload.
+        """
+        assert self._ppsk is not None
+        kick: list[str] = []
+        for section, options in sorted(wireless_state.items()):
+            if options.get(".type") != "wifi-iface" or options.get("openomada_managed") != "1":
+                continue
+            try:
+                profile = self._ppsk.get(int(options.get(PPSK_PROFILE_OPTION, "")))
+            except ValueError:
+                continue
+            if profile is None:
+                continue
+            written = options.get(PPSK_ACTIVE_OPTION, "")
+            label = active_label(profile, now)
+            if label == written:
+                continue
+            log.info("PPSK v3: active keys of SSID section %s changed (%s -> %s)", section, written or "?", label)
+            lines.extend(stale_ppsk_station_lines(wireless_state, {section}))
+            lines.extend(ppsk_station_lines(section, self._ppsk.keys(profile, now)))
+            lines.append(_set("wireless", section, PPSK_ACTIVE_OPTION, label))
+            before = set(written.split(",")) - {"", NO_KEY_ACTIVE}
+            after = set(label.split(",")) - {NO_KEY_ACTIVE}
+            if before - after:
+                kick.append(section)
+        return kick
+
+    def _disconnect(self, sections: list[str]) -> None:
+        self._sleep(PPSK_DISCONNECT_DELAY_SECONDS)
+        status = self._runner.run(["ubus", "call", "network.wireless", "status"])
+        if status.returncode != 0:
+            log.warning("PPSK v3: could not list the Wi-Fi interfaces to disconnect expired clients")
+            return
+        ifnames = section_ifnames(status.stdout)
+        names = [name for section in sections for name in ifnames.get(section, ())]
+        count = disconnect_clients(self._runner, names)
+        log.info("PPSK v3: disconnected %d client(s) after a key expired; clients with a valid key join again", count)
 
     def _commit_state(self, mac_filter: MacFilterState, schedule: ScheduleState) -> None:
         if mac_filter == self._mac_filter and schedule == self._schedule:
