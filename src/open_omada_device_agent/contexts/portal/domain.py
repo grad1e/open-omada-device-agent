@@ -12,6 +12,12 @@ class PortalClientState(str, Enum):
     BLOCKED = "blocked"
 
 @dataclass(frozen=True)
+class PortalSession:
+    """A portal client the nftables rules let through or block."""
+    mac: str
+    state: PortalClientState
+
+@dataclass(frozen=True)
 class CaptivePortalBinding:
     enabled: bool = False
     https_redirect: bool | None = None
