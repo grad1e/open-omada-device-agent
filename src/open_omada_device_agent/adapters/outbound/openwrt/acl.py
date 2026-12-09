@@ -14,7 +14,9 @@ the LAN.
 
 A netdev chain can only name devices that exist, and a Wi-Fi reload
 recreates them, so the table is rebuilt whenever the SSID interfaces
-change (name or ifindex). A background check looks every second.
+change (name or ifindex). A background check looks every second, and reads
+the SSID-to-interface map again every 30 seconds in case it was read while
+a reload was still running.
 
 The rules, and the address groups they use, are saved, because a
 reconnect does not send them again and a reboot empties the kernel table.
@@ -45,6 +47,8 @@ log = logging.getLogger("open_omada.openwrt.acl")
 
 TABLE = "openomada_acl"
 CHECK_SECONDS = 1.0
+# A full check (ubus and uci) even when the interfaces look the same.
+RECHECK_SECONDS = 30.0
 TCP = 6
 UDP = 17
 PORT_PROTOCOLS = (TCP, UDP)
@@ -107,9 +111,10 @@ def rule_lines(
         raise AclError(f"source type {rule.src_type} is not supported")
     if rule.dst_type not in DESTINATION_TYPES:
         raise AclError(f"destination type {rule.dst_type} is not supported")
-    source = _side(rule.src_type, rule.sources, rule.sources_ipv6, state)
-    destination = _side(rule.dst_type, rule.destinations, rule.destinations_ipv6, state)
-    protocols = _protocols(rule, source.ports or destination.ports)
+    sources = _sides(rule.src_type, rule.sources, rule.sources_ipv6, state)
+    destinations = _sides(rule.dst_type, rule.destinations, rule.destinations_ipv6, state)
+    has_ports = any(side.ports for side in (*sources, *destinations))
+    protocols = _protocols(rule, has_ports)
 
     if rule.src_type == TYPE_SSID:
         names = sorted({name for ref in rule.ssids for name in interfaces.get((ref.ssid_id, ref.radio_id), ())})
@@ -121,24 +126,29 @@ def rule_lines(
         return []
     verdict = "accept" if rule.policy == POLICY_PERMIT else "drop"
     lines = []
-    for family in ("ip", "ip6"):
-        src = source.subnets.get(family)
-        dst = destination.subnets.get(family)
-        if src is None or dst is None:
-            continue
-        parts = [f"iifname {_set(_quote(name) for name in names)}", f"meta protocol {family}"]
-        if src:
-            parts.append(f"{family} saddr {_set(src)}")
-        if dst:
-            parts.append(f"{family} daddr {_set(dst)}")
-        if protocols is not None:
-            parts.append(f"meta l4proto {_set(str(value) for value in protocols)}")
-        if source.ports:
-            parts.append(f"th sport {_set(_span(span) for span in source.ports)}")
-        if destination.ports:
-            parts.append(f"th dport {_set(_span(span) for span in destination.ports)}")
-        parts.append(verdict)
-        lines.append(" ".join(parts))
+    # A port group's ports belong to its own addresses, so each port group
+    # gets its own line: one set for all groups would also match an address
+    # of one group with a port of another.
+    for source in sources:
+        for destination in destinations:
+            for family in ("ip", "ip6"):
+                src = source.subnets.get(family)
+                dst = destination.subnets.get(family)
+                if src is None or dst is None:
+                    continue
+                parts = [f"iifname {_set(_quote(name) for name in names)}", f"meta protocol {family}"]
+                if src:
+                    parts.append(f"{family} saddr {_set(src)}")
+                if dst:
+                    parts.append(f"{family} daddr {_set(dst)}")
+                if protocols is not None:
+                    parts.append(f"meta l4proto {_set(str(value) for value in protocols)}")
+                if source.ports:
+                    parts.append(f"th sport {_set(_span(span) for span in source.ports)}")
+                if destination.ports:
+                    parts.append(f"th dport {_set(_span(span) for span in destination.ports)}")
+                parts.append(verdict)
+                lines.append(" ".join(parts))
     return lines
 
 
@@ -149,9 +159,10 @@ class _Side:
         self.ports = ports
 
 
-def _side(kind: int, values: tuple[Any, ...], ipv6_values: tuple[str, ...], state: AclState) -> _Side:
+def _sides(kind: int, values: tuple[Any, ...], ipv6_values: tuple[str, ...], state: AclState) -> list[_Side]:
+    """What one side of a rule matches: one entry, or one per port group."""
     if kind == TYPE_SSID:
-        return _Side({"ip": [], "ip6": []})
+        return [_Side({"ip": [], "ip6": []})]
     if kind == TYPE_NETWORK:
         subnets: dict[str, list[str]] = {}
         if values:
@@ -160,27 +171,31 @@ def _side(kind: int, values: tuple[Any, ...], ipv6_values: tuple[str, ...], stat
             subnets["ip6"] = _subnets(ipv6_values, 6)
         if not subnets:
             raise AclError("network rule has no subnet")
-        return _Side(subnets)
+        return [_Side(subnets)]
     family, version = ("ip6", 6) if kind in (TYPE_IPV6_GROUP, TYPE_IPV6_PORT_GROUP) else ("ip", 4)
-    addresses: list[str] = []
-    ports: list[tuple[int, int]] = []
+    port_group = kind in (TYPE_IP_PORT_GROUP, TYPE_IPV6_PORT_GROUP)
     if not values:
         raise AclError("rule names no group")
+    groups = []
     for group_id in values:
         group = state.group(kind, group_id)
         if group is None:
             raise AclError(f"group {group_id} is unknown")
         if group.port_masks:
             raise AclError(f"group {group_id} uses port masks")
-        addresses.extend(_subnets(group.subnets, version))
-        if kind in (TYPE_IP_PORT_GROUP, TYPE_IPV6_PORT_GROUP):
-            ports.extend(group.ports)
-    if kind in (TYPE_IP_PORT_GROUP, TYPE_IPV6_PORT_GROUP) and not ports:
-        raise AclError("port group has no port")
-    for first, last in ports:
-        if not 0 <= first <= last <= 65535:
-            raise AclError(f"bad port range {first}-{last}")
-    addresses = _subnets(addresses, version)
+        if port_group and not group.ports:
+            raise AclError(f"port group {group_id} has no port")
+        for first, last in group.ports:
+            if not 0 <= first <= last <= 65535:
+                raise AclError(f"bad port range {first}-{last}")
+        groups.append(group)
+    if port_group:
+        return [_side_of(family, version, group.subnets, list(group.ports)) for group in groups]
+    return [_side_of(family, version, [subnet for group in groups for subnet in group.subnets], [])]
+
+
+def _side_of(family: str, version: int, subnets: Iterable[Any], ports: list[tuple[int, int]]) -> _Side:
+    addresses = _subnets(subnets, version)
     if addresses in (["0.0.0.0/0"], ["::/0"]):
         addresses = []
     return _Side({family: addresses}, _merge_ports(ports))
@@ -297,14 +312,20 @@ class OpenWrtAcl:
         *,
         runner: CommandRunner | None = None,
         sys_net: Path = Path("/sys/class/net"),
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._sys_net = sys_net
+        self._clock = clock
         self._state_file = Path(state_file).expanduser() if state_file else None
         self._state = self._load()
         self._enabled = False
         self._devices: tuple[tuple[str, str], ...] | None = None
+        self._checked_at = 0.0
         self._loaded: str | None = None
+        # The table nft last refused, with the error: not tried again until
+        # the rules or the interfaces change.
+        self._failed: tuple[str, str] | None = None
         self._lock = threading.Lock()
 
     @property
@@ -318,9 +339,9 @@ class OpenWrtAcl:
         if change is None:
             return ReconciliationResult(applied=True, changed=False)
         new_state = self._state.apply(change)
-        if new_state.rules and not capabilities.supports_acl:
+        if change.touches_rules and new_state.rules and not capabilities.supports_acl:
             return ReconciliationResult(applied=False, changed=False, error="EAP ACL is not supported")
-        errors = check_rules(new_state)
+        errors = check_rules(new_state) if capabilities.supports_acl else []
         if errors:
             for error in errors:
                 log.warning("%s", error)
@@ -330,8 +351,7 @@ class OpenWrtAcl:
             if new_state != self._state:
                 self._state = new_state
                 self._save()
-            self._devices = None  # rebuild now, with the current interfaces
-            ok, changed, error = self._sync_locked()
+            ok, changed, error = self._sync_locked(wifi_devices(self._sys_net))
         if not ok:
             return ReconciliationResult(applied=False, changed=changed, error=error)
         return ReconciliationResult(applied=True, changed=changed)
@@ -350,11 +370,13 @@ class OpenWrtAcl:
         return thread
 
     def sync(self) -> bool:
-        """Rebuild the table if the Wi-Fi interfaces changed. Never raises."""
+        """Rebuild the table if the Wi-Fi interfaces changed, or every
+        ``RECHECK_SECONDS`` in case ubus listed them late. Never raises."""
         try:
             with self._lock:
                 devices = wifi_devices(self._sys_net)
-                if devices == self._devices:
+                due = self._clock() - self._checked_at >= RECHECK_SECONDS
+                if devices == self._devices and not due:
                     return False
                 ok, changed, _ = self._sync_locked(devices)
                 return ok and changed
@@ -362,31 +384,44 @@ class OpenWrtAcl:
             log.exception("ACL sync failed")
             return False
 
-    def _sync_locked(self, devices: tuple[tuple[str, str], ...] | None = None) -> tuple[bool, bool, str]:
-        if devices is None:
-            devices = wifi_devices(self._sys_net)
+    def _sync_locked(self, devices: tuple[tuple[str, str], ...]) -> tuple[bool, bool, str]:
+        self._checked_at = self._clock()
         table = None
         if self._enabled and self._state.rules:
+            interfaces = self._interfaces()
+            if interfaces is None:
+                # Leave the devices unmarked so the next check tries again.
+                self._devices = None
+                return False, False, "could not read the Wi-Fi interfaces"
+            names = {name for name, _ in devices}
+            if any(name not in names for found in interfaces.values() for name in found):
+                # ubus lists an interface sysfs does not have yet (a reload
+                # is still running): try again on the next check.
+                self._devices = None
+                return False, False, "Wi-Fi interfaces are changing"
             try:
-                table = build_acl_table(self._state, self._interfaces())
+                table = build_acl_table(self._state, interfaces)
             except AclError as exc:
                 self._devices = devices
                 return False, False, str(exc)
+        self._devices = devices
         if table == self._loaded:
-            self._devices = devices
             return True, False, ""
+        if self._failed is not None and self._failed[0] == (table or ""):
+            return False, False, self._failed[1]
         if table is None:
             script = f"table netdev {TABLE} {{}}\ndelete table netdev {TABLE}\n"
         else:
             script = replace_table_script("netdev", TABLE, table)
         result = self._runner.run(["nft", "-f", "-"], input_text=script)
         if result.returncode != 0:
-            # Try again on the next check: an interface may have gone away
-            # between listing it and loading the table.
+            # Not tried again until the rules or interfaces change, so a
+            # table the kernel refuses is not loaded and logged every second.
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("ACL table not loaded: %s", error)
+            self._failed = (table or "", error)
             return False, False, error
-        self._devices = devices
+        self._failed = None
         self._loaded = table
         if table is None:
             log.info("ACL table removed (no rule for this AP)")
@@ -395,11 +430,12 @@ class OpenWrtAcl:
             log.info("ACL table loaded: %d rule lines", count)
         return True, True, ""
 
-    def _interfaces(self) -> SsidInterfaces:
+    def _interfaces(self) -> SsidInterfaces | None:
         status = self._runner.run(["ubus", "call", "network.wireless", "status"])
         uci = self._runner.run(["uci", "-q", "show", "wireless"])
         if status.returncode != 0 or uci.returncode != 0:
-            return {}
+            log.warning("ACL: could not read the Wi-Fi interfaces")
+            return None
         return parse_ssid_interfaces(status.stdout, uci.stdout)
 
     def _load(self) -> AclState:

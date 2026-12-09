@@ -1200,16 +1200,21 @@ def parse_acl(body: Mapping[str, Any], *, full_sync: bool) -> AclChange | None:
         raw = body.get(key)
         if raw is None:
             continue
-        section = _require_mapping(raw, key)
+        # Groups come in every full sync, used or not: a group the agent
+        # cannot read must not fail the SET. A rule that uses it is refused
+        # later as naming an unknown group.
+        try:
+            section = _require_mapping(raw, key)
+            items = _acl_items(section.get(list_key), f"{key}.{list_key}")
+        except ValueError as exc:
+            log.warning("Skipping %s: %s", key, exc)
+            continue
         if _optional_int(section.get("action")) == ACL_FULL_LIST:
             groups_complete.append(kind)
-        for item in _acl_items(section.get(list_key), f"{key}.{list_key}"):
+        for item in items:
             try:
                 groups.append(_parse_address_group(item, kind, key))
             except (TypeError, ValueError) as exc:
-                # Groups come in every full sync, used or not: a group the
-                # agent cannot read must not fail the SET. A rule that uses
-                # it is refused later as naming an unknown group.
                 log.warning("Skipping %s item: %s", key, exc)
     return AclChange(
         full=full_sync,

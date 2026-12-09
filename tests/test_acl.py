@@ -250,7 +250,7 @@ def test_port_mask_group_is_refused_only_when_used(tmp_path):
 
 def test_bad_subnet_is_refused(tmp_path):
     adapter = OpenWrtAcl(None, runner=FakeRunner(), sys_net=sys_net(tmp_path))
-    bad = {"ipGroup": {"ipGroups": [{"id": 300330309, "operation": 1, "ipSubnets": ['1.2.3.4/24" ; flush ruleset']}]}}
+    bad = {"ipGroup": {"ipGroups": [{"id": 300330309, "operation": 1, "ipSubnets": ['192.0.2.4/24" ; flush ruleset']}]}}
     update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **bad})
     result = adapter.reconcile(update, CAPS_ON)
     assert not result.applied and "bad subnet" in result.error
@@ -266,13 +266,102 @@ def test_set_reply_lists_rule_ids():
 def test_overlapping_subnets_and_ports_are_merged():
     body = {
         "configVersion": 3,
-        "acl": {"acls": [{**LAB_RULE, "policy": 0, "dstType": 2, "destination": [7, 8]}]},
+        "acl": {"acls": [{**LAB_RULE, "policy": 0, "dstType": 2, "destination": [7]}]},
         "ipPortGroup": {
             "ipPortGroups": [
-                {"id": 7, "operation": 1, "ipSubnets": ["192.0.2.0/24"], "portRanges": [[80, 90]]},
-                {"id": 8, "operation": 1, "ipSubnets": ["192.0.2.5/32"], "portRanges": [[85, 100], [101, 101]]},
+                {
+                    "id": 7,
+                    "operation": 1,
+                    "ipSubnets": ["192.0.2.0/24", "192.0.2.5/32"],
+                    "portRanges": [[80, 90], [85, 100], [101, 101]],
+                },
             ]
         },
     }
     table = build_acl_table(state_for(body), INTERFACES)
     assert "ip daddr 192.0.2.0/24 meta l4proto { 6, 17 } th dport 80-101 drop" in table
+
+
+def test_each_port_group_keeps_its_own_ports():
+    body = {
+        "configVersion": 3,
+        "acl": {"acls": [{**LAB_RULE, "policy": 0, "dstType": 2, "destination": [7, 8]}]},
+        "ipPortGroup": {
+            "ipPortGroups": [
+                {"id": 7, "operation": 1, "ipSubnets": ["198.51.100.1/32"], "portRanges": [[80, 80]]},
+                {"id": 8, "operation": 1, "ipSubnets": ["198.51.100.2/32"], "portRanges": [[443, 443]]},
+            ]
+        },
+    }
+    table = build_acl_table(state_for(body), INTERFACES)
+    assert "ip daddr 198.51.100.1/32 meta l4proto { 6, 17 } th dport 80 drop" in table
+    assert "ip daddr 198.51.100.2/32 meta l4proto { 6, 17 } th dport 443 drop" in table
+    assert "{ 80, 443 }" not in table
+
+
+class FailingNft(FakeRunner):
+    def run(self, args, input_text=None):
+        if args[0] == "nft":
+            self.calls.append((args, input_text))
+            return CommandResult(1, "", "Error: Could not process rule")
+        return super().run(args, input_text)
+
+
+def test_refused_table_is_not_retried_every_second(tmp_path):
+    runner = FailingNft()
+    clock = [0.0]
+    adapter = OpenWrtAcl(None, runner=runner, sys_net=sys_net(tmp_path), clock=lambda: clock[0])
+    update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP})
+    assert not adapter.reconcile(update, CAPS_ON).applied
+    clock[0] += 1
+    adapter.sync()
+    clock[0] += 31
+    adapter.sync()
+    assert len(runner.nft_scripts()) == 1
+
+
+class UbusDown(FakeRunner):
+    down = True
+
+    def run(self, args, input_text=None):
+        if args[0] == "ubus" and self.down:
+            return CommandResult(1, "", "Not found")
+        return super().run(args, input_text)
+
+
+def test_ubus_failure_is_retried_on_the_next_check(tmp_path):
+    runner = UbusDown()
+    adapter = OpenWrtAcl(None, runner=runner, sys_net=sys_net(tmp_path))
+    update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP})
+    assert not adapter.reconcile(update, CAPS_ON).applied
+    assert runner.nft_scripts() == []
+    runner.down = False
+    assert adapter.sync()
+    assert "accept" in runner.nft_scripts()[-1]
+
+
+def test_interface_map_is_read_again_after_30_seconds(tmp_path):
+    runner = FakeRunner()
+    clock = [0.0]
+    adapter = OpenWrtAcl(None, runner=runner, sys_net=sys_net(tmp_path), clock=lambda: clock[0])
+    adapter.reconcile(parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP}), CAPS_ON)
+    ubus_calls = lambda: sum(1 for args, _ in runner.calls if args[0] == "ubus")  # noqa: E731
+    before = ubus_calls()
+    clock[0] += 5
+    adapter.sync()
+    assert ubus_calls() == before
+    clock[0] += 30
+    adapter.sync()
+    assert ubus_calls() == before + 1
+
+
+def test_group_change_is_fine_with_saved_rules_when_switched_off(tmp_path):
+    adapter = OpenWrtAcl(None, runner=FakeRunner(), sys_net=sys_net(tmp_path))
+    adapter.reconcile(parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP}), CAPS_ON)
+    groups_only = parse_config_body({"configVersionInc": 1, **ANY_GROUP})
+    assert adapter.reconcile(groups_only, CAPS_OFF).applied
+
+
+def test_malformed_group_key_does_not_fail_the_set():
+    update = parse_config_body({"configVersion": 3, "ipGroup": {"ipGroups": "bad"}, "ipv6Group": []})
+    assert update.acl is not None and update.acl.groups == ()
