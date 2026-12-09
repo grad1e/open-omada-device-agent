@@ -23,6 +23,7 @@ from .adapters.inbound.ecsp.protocol import (
 from .contexts.lifecycle.domain import ManagedState
 from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, account_for, remember_user_account
 from .contexts.lifecycle.application import ManagedSessionServices
+from .inform_interval import INFORM_AFTER_SET_SECONDS, inform_interval_seconds
 from .set_results import SET_RESULTS
 from .adoption_messages import (
     CONFIG_OK,
@@ -462,6 +463,7 @@ def run_v2_adoption(
 
         system_body = system_negotiation.get("body")
         _handle_system_negotiation(system_body, services=services, controller_id=controller_id)
+        inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
 
         seq += 1
         init_sync_result = build_message(
@@ -535,7 +537,7 @@ def run_v2_adoption(
             dump_json=dump_json,
             services=services,
         )
-        next_inform_at = time.monotonic() + max(0.5, services.settings.inform_interval)
+        next_inform_at = time.monotonic() + inform_interval
         next_tick_at = time.monotonic()
 
         # The next phase is the managed-device protocol (SET/GET/INFORM/NOTIFY).
@@ -568,7 +570,7 @@ def run_v2_adoption(
                     dump_json=dump_json,
                     services=services,
                 )
-                next_inform_at = now + max(0.5, services.settings.inform_interval)
+                next_inform_at = now + inform_interval
             if now >= next_tick_at:
                 next_tick_at = now + SCHEDULE_TICK_SECONDS
                 _tick(services)
@@ -621,6 +623,9 @@ def run_v2_adoption(
                     dump_json=dump_json,
                     services=services,
                 )
+                # An EAP sends an INFORM right after each SET reply, with the
+                # SET's cfgResults. Do not hold them for a whole interval.
+                next_inform_at = min(next_inform_at, time.monotonic() + INFORM_AFTER_SET_SECONDS)
                 outcome = outcome_after_set(
                     body=message.get("body"),
                     errcode=set_errcode,

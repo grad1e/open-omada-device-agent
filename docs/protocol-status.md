@@ -205,7 +205,12 @@ Status: 🟡
 
 - `upTime` as `"<days> days HH:MM:SS"` and `lanInfo.rate` as an integer string (Validated: lab, no controller errors).
 - Clients without `rssi` are left out until hostapd reports one.
-- Observed (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): about 18,800 INFORMs per Jio, a median 3 s apart, with no gap over 15 s. No agent `ERROR` or traceback. Each Jio reconnected 4 times, at the same minutes on all three, which were deploys.
+- Interval: the agent sends an INFORM every `informInterval.base` × 10 s, from SYSTEM_NEGOTIATION, and one about 1 s after each SET reply so the SET's `cfgResults` are not held back.
+  - Wire format (Observed: lab, 6.3.0.112): `informInterval` is a map of steps per INFORM key, for example `{"base": 3, "wSettings_2G": 15, "chanRec": 6, "bSteerRec": 30, ...}`.
+  - One step is 10 s (Inferred: the EAP225, given that map, sends about every 30 s, `chanRec` about every 60 s, `wSettings_*` about every 150 s and `bSteerRec` about every 300 s).
+  - Without a usable `base` the agent uses 30 s. `OMADA_INFORM_INTERVAL` overrides it.
+  - Not done yet: the per-key values. The agent still sends every key in every INFORM. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
+- Observed before the interval change (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): about 18,800 INFORMs per Jio, a median 3 s apart, with no gap over 15 s. No agent `ERROR` or traceback. Each Jio reconnected 4 times, at the same minutes on all three, which were deploys.
 - Client fields for the controller's client health score (controller 6.3.0.112 health code read with `javap`, Observed):
   - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
   - `rxR`, `txR`: kbit/s. hostapd's `get_clients` reports units of 10 bit/s, so the agent divides by 100.
@@ -1225,8 +1230,8 @@ Why it is parked:
 
 What the EAP225 does that the agent does not, ranked by value:
 
-1. INFORM interval. The controller sends `informInterval` at negotiation (a base value of 3, and 15 for the heavy keys). The EAP225 sends an INFORM about every 30 s. Inferred: one step is 10 s (3 is 30 s, 15 is about 150 s). The agent ignores it and sends every 3 s (`OMADA_INFORM_INTERVAL`), about 10 times the traffic. It also reports the `informInterval` component, so honouring the value fits Rule 3.
-2. Per-key cadence. The EAP225 does not send every key in every INFORM:
+1. Done: the agent now sends at `informInterval.base` (30 s), plus one INFORM right after each SET. See [Inform](#inform).
+2. Per-key cadence. The controller's `informInterval` map gives each key's steps (10 s each), so the agent can read the cadence from it instead of hardcoding it. The EAP225 does not send every key in every INFORM:
    - about every 30 s: `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess`, `lanMCastStat`, `mesh`
    - about every 60 s: `chanRec`
    - about every 150 s: `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic`, `connRec`, `roamRec`
@@ -1236,7 +1241,7 @@ What the EAP225 does that the agent does not, ranked by value:
    The agent sends all of them every time.
 3. Cost on the AP. One INFORM on a two-radio AP runs about 25 commands. Two collectors each run `ubus call network.wireless status`, hostapd `get_clients`, `iw station dump` and `iw survey dump`. One shared snapshot per INFORM would about halve that (Inferred from the code).
 4. `needReply`. The EAP225 sets `needReply` 1 on every INFORM. The agent sets it only on the first INFORM and after a SET, so it has no way to notice a controller that stopped answering.
-5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`.
+5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. Partly done: the agent now sends its next INFORM about 1 s after a SET reply, but a full one, not a small one.
 6. Empty lists. The EAP225 sends `clients: []` and `portalAuthClients: []`. The agent leaves out an empty `clients`.
 7. Small differences. Only the agent sends `deviceInfo.p2p`, `supportBridge`, `mainMac`, and `wSettings` `staNum` and `busyUti`. It sends `cpuUti` and `memUti` as decimals, while the EAP225 sends whole numbers. The EAP225's INFORM header `seq` keeps counting across reconnects, but the agent's starts again.
 8. Other things seen once (Unknown how much they matter):
@@ -1248,11 +1253,10 @@ Doc corrections from the same captures (Observed): `connRec` goes out about ever
 
 What would unblock it (each step is its own PR, with a lab check: deploy, then 10 minutes with no new controller errors and the AP still online):
 
-1. Honour `informInterval`: base cadence from the base value, heavy keys from the heavy value, and `OMADA_INFORM_INTERVAL` only as an override (est. 2 h).
-2. Send each key at the EAP's cadence, with `lanInfo` and `lldp` once per session (est. 2 h).
-3. One telemetry snapshot shared by both collectors (est. 2 h).
-4. A small INFORM after each SET, `needReply` on every INFORM with a reconnect after a few missed replies, and `clients: []` when empty (est. 1.5 h).
-5. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
+1. Send each key at its `informInterval` value, with `lanInfo` and `lldp` once per session (est. 2 h).
+2. One telemetry snapshot shared by both collectors (est. 2 h).
+3. `needReply` on every INFORM with a reconnect after a few missed replies, and `clients: []` when empty (est. 1.5 h).
+4. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
 
 ### Non-Stick removal after an accepted roam
 

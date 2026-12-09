@@ -10,7 +10,7 @@ class AgentSettings:
     local_discovery_port: int
     discovery_interval: float
     tcp_timeout: float
-    inform_interval: float
+    inform_interval: float | None
     reconnect_delay: float
     managed_reconnect_attempts: int
     tls_verify: bool

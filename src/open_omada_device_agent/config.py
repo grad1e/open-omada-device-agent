@@ -22,6 +22,11 @@ def _float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
 
 
+def _optional_float(name: str) -> float | None:
+    value = os.getenv(name, "").strip()
+    return float(value) if value else None
+
+
 def _bool(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -35,7 +40,8 @@ MANAGE_PORT = _int("OMADA_MANAGE_PORT", 29814)
 LOCAL_DISCOVERY_PORT = _int("OMADA_LOCAL_DISCOVERY_PORT", 0)
 DISCOVERY_INTERVAL = _float("OMADA_DISCOVERY_INTERVAL", 5.0)
 TCP_TIMEOUT = _float("OMADA_TCP_TIMEOUT", 15.0)
-INFORM_INTERVAL = _float("OMADA_INFORM_INTERVAL", 3.0)
+# Unset: use the controller's informInterval (30 s on 6.3).
+INFORM_INTERVAL = _optional_float("OMADA_INFORM_INTERVAL")
 RECONNECT_DELAY = _float("OMADA_RECONNECT_DELAY", 3.0)
 MANAGED_RECONNECT_ATTEMPTS = _int("OMADA_MANAGED_RECONNECT_ATTEMPTS", 3)
 

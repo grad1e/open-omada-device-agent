@@ -224,6 +224,10 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- The AP now sends its telemetry (INFORM) as often as the controller asks,
+  as an EAP does: about every 30 seconds on controller 6.3, instead of every
+  3 seconds. It also sends one right after each config change, with the
+  change's results. Set `OMADA_INFORM_INTERVAL` to use your own interval.
 - `OMADA_CONTROLLER_HOST` is gone, and the setup wizard no longer asks for the
   controller's address. The controller must be on the same network (LAN) as
   the AP. A controller behind a router or in the cloud cannot find the AP yet.
