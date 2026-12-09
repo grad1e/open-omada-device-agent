@@ -37,7 +37,7 @@ def _mac_filter_errors(change: MacFilterChange) -> list[str]:
             if rule.band not in MAC_FILTER_BANDS.values():
                 errors.append(f"unsupported macFilterAssoc band {rule.band}")
             if rule.type != MAC_FILTER_TYPE_GROUP:
-                errors.append("MAC filter OUI profiles are not supported (hostapd filters exact MACs only)")
+                errors.append(f"unsupported macFilterAssoc type {rule.type}")
             if rule.action not in (0, 1):
                 errors.append(f"unsupported macFilterAssoc action {rule.action}")
         elif rule.list_id != MAC_FILTER_ANY_LIST and rule.list_id < 0:

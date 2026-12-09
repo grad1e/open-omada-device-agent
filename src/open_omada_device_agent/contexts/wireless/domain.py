@@ -285,10 +285,14 @@ MAC_FILTER_DELETE = 2
 MAC_FILTER_UPDATE = 3
 MAC_FILTER_OPERATIONS = (MAC_FILTER_ADD, MAC_FILTER_DELETE, MAC_FILTER_UPDATE)
 # macFilterAssoc ``action``: 0 = Deny List, 1 = Allow List; ``type`` 0 = MAC
-# group (type 1, an OUI profile, is Inferred and has no hostapd equivalent).
+# group. Type 1 links an SSID's multicast filter MAC group, with no
+# ``action`` (Observed: controller 6.3.0.112 code). It is not a client
+# filter: the mapper drops it, since the agent does not apply multicast
+# filtering.
 MAC_FILTER_DENY = 0
 MAC_FILTER_ALLOW = 1
 MAC_FILTER_TYPE_GROUP = 0
+MAC_FILTER_TYPE_MULTICAST = 1
 # ``listId`` -1 in a delete means every list on that SSID and band. An add or
 # update without a ``listId`` (parsed as -1) means no list on that SSID and band.
 MAC_FILTER_ANY_LIST = -1
