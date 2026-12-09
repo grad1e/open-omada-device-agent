@@ -18,7 +18,7 @@ from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
     MAC_FILTER_ANY_LIST, MAC_FILTER_TYPE_MULTICAST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
     CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
-    WirelessDhcpOption82Intent,
+    PpskKey, WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
 from .....contexts.wireless.schedule import (
@@ -592,6 +592,7 @@ def _parse_ssid_item(
                 if data.get("pskKey") is not None
                 else None
             ),
+            ppsk_keys=_ppsk_keys(data.get("ppsk")),
             radius_profile_id=_optional_str(data.get("wpaRadiusProfileId")),
             radius_auth=_optional_active_mapping(data.get("radiusAuth")),
             radius_accounting=_optional_active_mapping(data.get("radiusAccounting")),
@@ -1061,6 +1062,24 @@ def _radius_proxy(data: Mapping[str, Any]) -> bool:
         if section and (section.get("proxyId") or _optional_int(section.get("proxyPort"))):
             return True
     return False
+
+
+def _ppsk_keys(raw: Any) -> tuple[PpskKey, ...]:
+    """``ppsk.psks`` of a PPSK SSID: ``pwd``, optional ``mac`` and ``vlan``."""
+    if not isinstance(raw, Mapping):
+        return ()
+    keys = []
+    for item in raw.get("psks") or ():
+        if not isinstance(item, Mapping) or item.get("pwd") is None:
+            continue
+        keys.append(
+            PpskKey(
+                key=SecretValue(str(item["pwd"])),
+                mac=_optional_str(item.get("mac")) or None,
+                vlan=_optional_int(item.get("vlan")) or None,
+            )
+        )
+    return tuple(keys)
 
 
 def _radius_auth_servers(data: Mapping[str, Any]) -> tuple[RadiusServer, ...]:

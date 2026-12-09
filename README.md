@@ -58,6 +58,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Band steering, Non-Stick Roaming | 🧪 | Use the full `wpad` and `usteer`, which the deploy script installs. Non-Stick requests list nearby APs of the same SSID. In a test with an EAP, a phone accepted one and moved to the EAP |
 | WPA-Enterprise with RADIUS | 🧪 | Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA is opt-in (it crashed hostapd in the lab with the SSID on two radios; one radio worked). RadSec and RADIUS Proxy are refused |
 | RADIUS MAC authentication | ⏳ | Refused for now |
+| PPSK without RADIUS | 🧪 | One key per client or group, each key optionally on its own VLAN. No rate limits or expiry |
 | Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 | WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names |
 | Prohibit Wi-Fi Sharing, conditional SSID broadcast | ⏳ | |
 | Mesh | ⏳ | |

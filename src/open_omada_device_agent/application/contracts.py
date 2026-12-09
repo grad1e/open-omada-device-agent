@@ -33,6 +33,7 @@ class PlatformCapabilities:
     supports_radius_coa: bool = False
     supports_ssid_vlan: bool = False
     supports_dynamic_vlan: bool = False
+    supports_ppsk: bool = False
     supports_management_vlan: bool = False
     supports_portal: bool = False
     supports_dhcp_tracking: bool = False

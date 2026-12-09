@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- PPSK without RADIUS: an SSID can now have many Wi-Fi keys from a PPSK
+  profile, each optionally tied to a client MAC or a VLAN. The agent writes
+  one OpenWrt `wifi-station` per key. PPSK with RADIUS, WPA3, 802.11r, rate
+  limits and expiry are not supported. Turn it off with
+  `OMADA_CAP_PPSK=false`.
 - Dynamic VLAN: with VLAN Assignment on in the RADIUS profile, a
   WPA-Enterprise SSID now puts each client on the VLAN its RADIUS server
   names, through the same VLAN bridges as SSID VLAN. Turn it off with
