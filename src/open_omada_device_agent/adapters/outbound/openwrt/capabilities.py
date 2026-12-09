@@ -206,6 +206,13 @@ def detect_platform_capabilities(
             "OMADA_CAP_WLAN_OPTIMIZATION",
             openwrt and bool(radio_hardware),
         ),
+        # Statistics -> Channel Scanning: one ``iw dev <ap> scan ap-force``
+        # per radio and ``iw survey dump``.
+        supports_rf_scan=_feature(
+            values,
+            "OMADA_CAP_RF_SCAN",
+            openwrt and bool(radio_hardware),
+        ),
         # Tools -> Network Check runs BusyBox ping/traceroute/nslookup.
         supports_network_check=_feature(values, "OMADA_CAP_NETWORK_CHECK", openwrt),
         # Config -> Services -> SNMP writes /etc/config/snmpd for net-snmp.
@@ -281,6 +288,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_rogue_ap_scan",
         "supports_network_check",
         "supports_wlan_optimization",
+        "supports_rf_scan",
         "supports_snmp",
         "supports_lldp",
         "supports_time_zone",

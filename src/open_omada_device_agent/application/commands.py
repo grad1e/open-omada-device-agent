@@ -11,7 +11,7 @@ from ..contexts.networking.acl import AclChange
 from ..contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan
 from ..contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ..contexts.wireless.domain import (
-    ChannelDeployRequest, MacFilterChange, RadioAdvancedConfig, RadioBand, RadioConfig,
+    ChannelDeployRequest, MacFilterChange, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig,
     WirelessNetwork,
 )
 from ..contexts.wireless.schedule import ScheduleChange
@@ -49,6 +49,7 @@ class ApplyDeviceConfigurationCommand:
     system: SystemCommand | None = None
     network_checks: tuple[NetworkCheckRequest, ...] = ()
     channel_deploy: tuple[ChannelDeployRequest, ...] = ()
+    rf_scan: RfScanRequest | None = None
     snmp: SnmpConfig | None = None
     roaming: RoamingSettings | None = None
     band_steering: BandSteeringSettings | None = None

@@ -39,6 +39,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
 | WLAN Optimization | 🟡 Optimize Now scans the AP one channel at a time; the agent scans off channel with `iw` and reports load, noise and nearby APs. The new channel, width and power plan arrives as normal radio settings | [WLAN Optimization](#wlan-optimization) |
 | Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
+| Channel Scanning (RF scan) | 🟡 Statistics → Channel Scanning scans every channel with `iw` and reports channel use and nearby networks per channel | [Channel Scanning (RF scan)](#channel-scanning-rf-scan) |
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
@@ -111,6 +112,7 @@ identifiers are known.
 | [IP Settings](#ip-settings) | 🟡 |
 | [SSH](#ssh) | ⏸️ Not applied by design |
 | [Rogue AP / interference scan](#rogue-ap--interference-scan) | 🟡 |
+| [Channel Scanning (RF scan)](#channel-scanning-rf-scan) | 🟡 |
 | [Mesh](#mesh) | 🚧 |
 | [Switch profile](#switch-profile) | 🚧 |
 | [Gateway profile](#gateway-profile) | 🚧 |
@@ -1163,6 +1165,30 @@ Status: 🟡
   - Validated: lab, Statistics → Interference Detection lists both bands.
 - `rogueApGlobal`/`rogueApSetting` are passive.
 - No periodic background scan, no `bandWidth`.
+
+### Channel Scanning (RF scan)
+
+Status: 🟡
+
+- On by default on OpenWrt when `iw` lists the radios. Set `OMADA_CAP_RF_SCAN=false` to turn it off.
+- The agent reports component `rfScan` 1.1. With it, the device's Statistics tab shows Channel Scanning with a Scan button, and the scan dialog lets you pick the bands (Observed: lab, 6.3.0.112).
+- Scan sends SET `rfScan` `{"cmdId": 1, "startScan": 1, "radioIdList": [0, 1]}` (Observed: lab Jio). The EAP225 reports `rfScan` 1.0 and gets no `radioIdList` (Observed).
+- The AP answers the SET, then sends a NOTIFY with `sub` 2 (SET_NOTIFY) and content `{"cmdId", "rfScan": {"chanInfo": [{"rid", "chw"}], "scanResult": [{"rid", "ch", "chw", "cu", "inter": [{"interf", "interft", "interfd"}]}]}}`. The EAP225 sent this about 2 minutes after the SET (Observed). Field meanings, from the EAP225's answer:
+  - `chanInfo`: each radio's current width as an Omada width code (2 = 20 MHz, 5 = 80) (Observed).
+  - `scanResult`: one entry per 20 MHz channel, then one per 40 MHz and 80 MHz block. `ch` is the block's center channel and `chw` its width in MHz (Observed).
+  - `cu`: busy share of the channel in percent (Inferred).
+  - `interfd`: 32 counts. Count `i` holds the networks heard at about `-29 - 2*i` dBm (Inferred from controller code and the EAP225's numbers).
+  - `interf`: the average signal of those networks in dBm, -95 when there are none. `interft` was 3 with networks and 0 without (Observed; meaning Unknown).
+  - The EAP225 left out `rid`. The controller reads it when it is there, so the agent sends it: 6 GHz channel numbers overlap 2.4 GHz.
+- The agent runs one `iw dev <ap> scan ap-force` per radio, with `iw survey dump` before and after for `cu`. A block's `cu` is the average of its 20 MHz channels, and its counts include the networks whose primary channel is in the block (Inferred). Blocks are listed only when all their 20 MHz channels are available, 160 MHz only when the radio supports it.
+- After the result the controller sends the radio settings again (its "RF Scan rollback"), as it did for the EAP225 (Observed).
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): the result went back 4 seconds after the SET with 70 entries for 2 radios. The controller took it with no `ERROR` or `Exception`.
+
+Not tested:
+
+- That the Channel Scanning chart shows the Jio's result. The UI still showed "Scanning" a minute later and then the session ended, so this needs a second look.
+- 6 GHz and a second 5 GHz radio.
+- Whether clients notice the off-channel scan. Each channel takes about 100 ms, as in WLAN Optimization.
 
 ### WLAN Optimization
 

@@ -27,6 +27,7 @@ from ..adapters.outbound.openwrt.reboot import OpenWrtReboot
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
 from ..adapters.outbound.openwrt.wlan_optimization import OpenWrtWlanOptimization
+from ..adapters.outbound.openwrt.rf_scan import OpenWrtRfScan
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
 from ..adapters.outbound.openwrt.association_timing import AssociationTimes
@@ -240,6 +241,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 rogue_ap_scanner,
                 OpenWrtNetworkCheck(notifications.put),
                 OpenWrtWlanOptimization(notifications.put),
+                OpenWrtRfScan(notifications.put),
                 OpenWrtSnmpAdapter(),
                 OpenWrtUsteerAdapter(capabilities=capabilities),
                 soft_roaming,

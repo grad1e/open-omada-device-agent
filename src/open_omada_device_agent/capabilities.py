@@ -120,6 +120,11 @@ def ap_components_v2(
         # which the UCI adapter applies (Inferred: controller code); no
         # ``powerControl`` SET was seen. Versions are the EAP683 UR template's.
         components.update({"channelDeploy": "1.2", "powerControl": "1.0"})
+    if capabilities.supports_rf_scan:
+        # Statistics -> Channel Scanning needs rfScan >= 1; 1.1 lets the
+        # controller name the radios (Inferred from controller code). The
+        # EAP225 on 5.3.2 was sent the SET without a radio list (Observed).
+        components["rfScan"] = "1.1"
     if capabilities.supports_network_check:
         # Controller 6.3.0.111 shows Tools -> Network Check when the AP lists
         # dnslookup/arptable >= 1.0; each tool is its own SET key.
