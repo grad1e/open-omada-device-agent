@@ -81,6 +81,66 @@ Some features act on one AP because of another: Lock to AP, roaming, mesh.
 Testing them needs a second real AP that reports to the same lab controller.
 Say in the PR when a test needed one and you did not have it.
 
+## Read a real EAP's messages
+
+A real EAP encrypts its ECSP messages, so a packet capture does not show them.
+The controller decrypts them, and it can write each one to `server.log`. Turn
+this on in a lab controller to compare the agent with a real EAP. Never turn
+it on in a production controller.
+
+This was tested on the Docker image with Controller 6.3.0.112 (Observed). All
+three settings are needed:
+
+1. Add a Java option to the container, for example in `docker-compose.yml`:
+
+   ```yaml
+   environment:
+     - JAVA_TOOL_OPTIONS=-Ddebug.device.msg.enable=true -Ddebug.device.inform.enable=true
+   ```
+
+2. In `/opt/tplink/EAPController/properties/log4j2.properties` in the
+   container, set:
+
+   ```properties
+   logger.ecsp.level = debug
+   ```
+
+3. In `/opt/tplink/EAPController/properties/omada.properties` in the
+   container, set the line below. Without it the controller turns the
+   setting off again when it starts.
+
+   ```properties
+   debug.device.msg.enable=true
+   ```
+
+Edits inside the container are lost when the container is recreated. Mount
+the files from the host, or make the edits again after each recreate.
+
+Recreate the container for step 1, or restart it after steps 2 and 3. Then
+each message is one line in `server.log`:
+
+- `READ: ecsp message = {...}`: a message from the device.
+- `WRITE: ecsp message = {...}`: a message from the controller.
+
+```bash
+docker exec <container> sh -c \
+  'grep "ecsp message =" /opt/tplink/EAPController/logs/server.log' | tail -n 20
+```
+
+The controller replaces MACs, IPs and device names with short hashes in these
+lines. Each device keeps the same hash, so you can tell devices apart.
+
+SET messages still hold Wi-Fi keys and RADIUS secrets in plain text. Do not
+share these logs, and do not commit them. Copy only the keys you need into a
+PR or issue, with made-up values.
+
+To turn it off, undo the three settings and recreate the container.
+
+After a controller upgrade the setting names may change. To find them again,
+search the controller's `ecsp-server-core` jar for the text "Exception
+occured when trying to log received ecsp v2 manage message" (the spelling is
+the controller's).
+
 ## ECSP codes
 
 These are the codes the agent already handles. If this table and the source
