@@ -31,6 +31,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | `SET_REQUEST` acknowledgement | 🟡 Partial; applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
 | Reboot | 🟡 The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
+| EAP ACL | 🟡 Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
 | Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
 | IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
@@ -961,6 +962,38 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
 - Validated: lab, 6.3.0.112, OpenWrt 25.12, `wpad-mbedtls` and `usteer` 2025.10.04. Each save reached the AP and `ubus call usteer get_config` showed the new values. Everything off stopped `usteerd`. No controller `ERROR` lines.
 - Unknown: how clients react, and whether a real EAP uses the ping-pong thresholds or reports roaming data (`roamingInform` 2.0 in the template; not advertised).
 
+### EAP ACL
+
+Status: 🟡
+
+- On by default on OpenWrt with `uci` and `nft`. Set `OMADA_CAP_ACL=false` to refuse ACL rules.
+- The agent reports component `acl` 2.1 and `ipGroup`, `ipPortGroup`, `ipv6Group` and `ipv6PortGroup` 1.0, as the EAP225 on 5.3.2 does. Without `acl` the controller does not send the rules ("all setting null"). With `acl` alone a full sync sent the rules but not the groups they name (Observed: lab, 6.3.0.112).
+- Network Config → ACL → EAP ACL sends SET `acl` (Observed: lab, EAP225 and Jio):
+  - `{"acls": [{"id", "priority", "operation", "policy", "service", "srcType", "source", "dstType", "destination"}]}` with `configVersionInc`. A full sync adds `"action": 1` and lists every rule.
+  - `policy`: 0 Deny, 1 Permit. `service`: IP protocol numbers, 256 for all. `operation`: 1 add, 2 delete, 3 edit (Inferred from controller code).
+  - `srcType`/`dstType`: 0 network (subnets as strings, IPv6 in `sourceIpv6`/`destinationIpv6`), 1 IP group, 2 IP-Port group, 4 SSID (source only, `[{"ssidId", "radioId"}]`), 6 IPv6 group, 7 IPv6-Port group (Inferred from controller code, types 1 and 4 Observed).
+  - Groups come as their own keys: `ipGroup.ipGroups[{id, operation, ipSubnets}]`, `ipPortGroup.ipPortGroups[{.., portRanges}]` and the IPv6 forms.
+  - The controller lists only SSIDs that are on for this AP. A rule whose only SSID was off on the EAP225 was not sent to it at all (Observed).
+  - The EAP225 answers `{"acl": {"acls": [{"id", "errCode"}], "errCode"}}` (Observed). The agent answers the same way, and lists group ids for the group keys.
+- The agent builds the nftables netdev table `openomada_acl` on ingress of every SSID interface it manages:
+  - One line per rule and address family, in priority order. The first match wins and unmatched traffic passes.
+  - SSID rules match the SSID's interfaces. Network and group sources match the source address on every SSID.
+  - Port groups match TCP and UDP ports: destination ports for a destination group, source ports for a source group (Inferred).
+  - Overlapping subnets and port ranges are merged, because nft refuses overlaps in one set.
+  - Only traffic that clients send is checked. Replies to a client's own connection are not.
+  - A Permit rule ends the ACL check only. The Guest Network table still keeps guest clients off the LAN.
+  - A Wi-Fi reload recreates the interfaces, so a background check rebuilds the table when they change (once a second).
+- Rules and groups are saved in `.omada-acl-<mac>.json`, because a reconnect does not send them again and a reboot empties the table.
+- Refused: a rule that names an unknown group, a group with port masks (`portMasks`), a bad subnet or protocol, and any rule while `OMADA_CAP_ACL=false`. Groups alone are always accepted, because every full sync sends them.
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a Permit rule from two SSIDs to `IPGroup_Any` came in a full sync, loaded as one line on the 4 SSID interfaces, and was saved. The agent answered with no error.
+- Validated (same Jio): `nft -c` accepted the tables built for SSID, network, IP group, IP-Port group and IPv6-Port group rules with TCP, UDP and ICMP.
+
+Not tested:
+
+- That a Deny rule drops a real client's traffic. The Guest Network uses the same hook and was tested with a phone.
+- IPv6 rules and port groups sent by the controller (only built from captured formats).
+- What a real EAP does with replies, and with traffic between two of its own clients.
+
 ### Reboot
 
 Status: 🟡
@@ -1202,6 +1235,7 @@ Known gaps that are not being worked on now, and why.
 - [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
+- [URL filtering, speed test and L3 accessibility](#url-filtering-speed-test-and-l3-accessibility)
 - [RADIUS MAC authentication](#radius-mac-authentication)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
@@ -1434,12 +1468,26 @@ What would unblock it:
 
 - Test it on a real EAP (see below), then build the same on OpenWrt (est. 1–2 h if it is TTL-based), or refuse the option while it is unsupported (est. 20 min).
 
+### URL filtering, speed test and L3 accessibility
+
+Why it is parked:
+
+- URL filtering (SET `urlFiltering`): the controller sends `{"rules": [{"id", "index", "operation", "policy", "sources": [{"ssidId", "radioId"}], "urls": [...]}]}` (Observed: lab, EAP225). An AP that only bridges traffic sees no DNS answers it serves, and nftables cannot match a domain name in HTTP or TLS. Doing it would need DNS interception or a proxy on the AP.
+- Speed test (SET `speedTest`): it runs between a mesh AP and its uplink AP, with `targetIp` and results `txRate`, `rxRate`, `ping` (Inferred from controller code; units Unknown). The agent has no mesh.
+- L3 accessibility (SET `l3Access`, `{"enable": bool}`): it allows the AP's management page from other subnets (Inferred from controller code). Turning it off on OpenWrt would block LuCI and SSH from other subnets, which Rule 5 keeps off.
+
+What would unblock it:
+
+- URL filtering: a DNS-based design (for example redirecting client DNS to dnsmasq on the AP) and a real EAP capture of what it blocks (est. 1 day).
+- Speed test: mesh support first.
+- L3 accessibility: a decision to apply it to LuCI only (est. 1 h).
+
 ### SET keys not seen yet
 
 Why it is parked:
 
 - Keys the agent does not know are refused with a local error, after the known keys in the same SET are applied.
-- Settings not used in the lab yet (for example SSID rate limits, ACL, mesh, reboot schedule) may send such keys.
+- Settings not used in the lab yet (for example SSID rate limits and mesh) may send such keys.
 
 What would unblock it:
 

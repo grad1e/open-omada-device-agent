@@ -98,6 +98,15 @@ def ap_components_v2(
         # usteer moves 2.4 GHz clients to 5 GHz with 802.11v requests only, so
         # it needs full wpad and both bands.
         components["bandSteer"] = "1.1"
+    if capabilities.supports_acl:
+        # Controller 6.3.0.112 sends SET ``acl`` only to an AP that lists
+        # ``acl``; IPv6 rules need 2.1 (Inferred: controller code). The
+        # EAP225 on 5.3.2 reports 2.1 (Observed: lab).
+        components["acl"] = "2.1"
+        # The groups a rule points at come as their own keys. A full sync
+        # left them out for an AP that listed only ``acl`` (Observed: lab);
+        # the EAP225 lists these four at 1.0.
+        components.update({"ipGroup": "1.0", "ipPortGroup": "1.0", "ipv6Group": "1.0", "ipv6PortGroup": "1.0"})
     if capabilities.supports_rogue_ap_scan:
         # Controller 6.3.0.111 model templates list rogueAp=3.0 and
         # rogueApInform=2.0 for the EAP650; results travel in ``rogueApList``.

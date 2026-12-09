@@ -178,6 +178,16 @@ def _set_response_body(
     return response
 
 
+# Sections whose reply lists each item id, as the request does.
+_ITEM_LISTS = {
+    "acl": "acls",
+    "ipGroup": "ipGroups",
+    "ipPortGroup": "ipPortGroups",
+    "ipv6Group": "ipv6Groups",
+    "ipv6PortGroup": "ipv6PortGroups",
+    "urlFiltering": "rules",
+}
+
 _SET_META_KEYS = frozenset({"sequenceId", "configVersion", "configVersionInc"})
 
 
@@ -206,6 +216,15 @@ def _section_results(
             section["ssid"] = [
                 {"id": item["id"], "errCode": section_err}
                 for item in ssids
+                if isinstance(item, dict) and "id" in item
+            ]
+        list_key = _ITEM_LISTS.get(key)
+        items = value.get(list_key) if list_key else None
+        if isinstance(items, list):
+            # EAP225 5.3.2 answers ``acl`` with each rule id (Observed: lab).
+            section[list_key] = [
+                {"id": item["id"], "errCode": section_err}
+                for item in items
                 if isinstance(item, dict) and "id" in item
             ]
         results[key] = section

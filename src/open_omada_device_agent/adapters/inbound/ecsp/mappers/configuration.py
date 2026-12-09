@@ -14,6 +14,17 @@ from .....contexts.device.domain import (
     LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
     WifiControlLedConfig,
 )
+from .....contexts.networking.acl import (
+    GROUP_KEYS as ACL_GROUP_KEYS_INFO,
+    GROUP_TYPES as ACL_GROUP_TYPES,
+    OPERATION_ADD as ACL_OPERATION_ADD,
+    OPERATION_DELETE as ACL_OPERATION_DELETE,
+    TYPE_IPV6_GROUP as ACL_TYPE_IPV6_GROUP,
+    TYPE_IPV6_PORT_GROUP as ACL_TYPE_IPV6_PORT_GROUP,
+    TYPE_NETWORK as ACL_TYPE_NETWORK,
+    TYPE_SSID as ACL_TYPE_SSID,
+    AclChange, AclRule, AclRuleChange, AddressGroup, GroupChange, SsidRef,
+)
 from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan, validate_vlan_id
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
@@ -75,8 +86,6 @@ CONTROL_PLANE_PASSIVE_CONFIG_KEYS = {
     # Site Settings save sends {"logoutDomain": "portal.tplink.net"} (portal
     # logout domain); not applied to openNDS yet.
     "controllerSetting",
-    "ipGroup",
-    "ipv6Group",
     "logSetting",
     "ssh",
 }
@@ -102,6 +111,11 @@ NETWORK_CHECK_KEYS = ("ping", "traceroute", "dnslookup", "arptable")
 # MAC filtering: the global switch, the MAC groups and their SSID links.
 MAC_FILTER_KEYS = ("macFilterGlobal", "macFilterList", "macFilterAssoc")
 
+ACL_GROUP_KEYS = tuple(ACL_GROUP_KEYS_INFO)
+# EAP ACL: the rules and the address groups they use. The groups arrive in
+# every full sync whether the AP reports ``acl`` or not.
+ACL_KEYS = ("acl", *ACL_GROUP_KEYS)
+
 # WLAN schedules: the global switch, the time ranges and their SSID links.
 SCHEDULE_KEYS = ("schedulerGlobal", "schedulerList", "schedulerAssoc")
 
@@ -114,6 +128,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "lanv6Setting",
     *MAC_FILTER_KEYS,
     *SCHEDULE_KEYS,
+    *ACL_KEYS,
     "led",
     "managementVlan",
     "portalConfigList",
@@ -245,6 +260,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         lan_ipv6=_parse_lanv6_setting(body.get("lanv6Setting")),
         mac_filter=_parse_mac_filter(body),
         schedule=_parse_schedule(body),
+        acl=parse_acl(body, full_sync=full_sync),
         radio_advanced=radio_advanced,
         passive_keys=tuple(sorted(key for key in body if key in PASSIVE_CONFIG_KEYS)),
         ack_only_keys=tuple(sorted(key for key in body if key in ACK_ONLY_CONFIG_KEYS)),
@@ -1163,3 +1179,126 @@ def _enabled_string(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"on", "enable", "enabled", "true", "1", "yes"}
     return bool(value)
+
+
+def parse_acl(body: Mapping[str, Any], *, full_sync: bool) -> AclChange | None:
+    """``acl`` and the address group keys. A full sync always gives a change:
+    the controller leaves a key out when it has nothing to send (Inferred)."""
+    if not full_sync and not any(key in body for key in ACL_KEYS):
+        return None
+    rules: list[AclRuleChange] = []
+    rules_complete = False
+    raw_acl = body.get("acl")
+    if raw_acl is not None:
+        acl = _require_mapping(raw_acl, "acl")
+        rules_complete = _optional_int(acl.get("action")) == ACL_FULL_LIST
+        for item in _acl_items(acl.get("acls"), "acl.acls"):
+            rules.append(_parse_acl_rule(item))
+    groups: list[GroupChange] = []
+    groups_complete: list[int] = []
+    for key, (list_key, kind) in ACL_GROUP_KEYS_INFO.items():
+        raw = body.get(key)
+        if raw is None:
+            continue
+        section = _require_mapping(raw, key)
+        if _optional_int(section.get("action")) == ACL_FULL_LIST:
+            groups_complete.append(kind)
+        for item in _acl_items(section.get(list_key), f"{key}.{list_key}"):
+            try:
+                groups.append(_parse_address_group(item, kind, key))
+            except (TypeError, ValueError) as exc:
+                # Groups come in every full sync, used or not: a group the
+                # agent cannot read must not fail the SET. A rule that uses
+                # it is refused later as naming an unknown group.
+                log.warning("Skipping %s item: %s", key, exc)
+    return AclChange(
+        full=full_sync,
+        rules_complete=rules_complete,
+        rules=tuple(rules),
+        groups=tuple(groups),
+        groups_complete=tuple(groups_complete),
+    )
+
+
+ACL_FULL_LIST = 1
+
+
+def _acl_items(raw: Any, label: str) -> list[Mapping[str, Any]]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(f"{label} must be a list")
+    return [_require_mapping(item, label) for item in raw]
+
+
+def _parse_acl_rule(item: Mapping[str, Any]) -> AclRuleChange:
+    operation = _required_int(item, "operation", "acl")
+    rule_id = _required_int(item, "id", "acl")
+    if operation == ACL_OPERATION_DELETE:
+        return AclRuleChange(operation=operation, rule_id=rule_id)
+    src_type = _required_int(item, "srcType", "acl")
+    dst_type = _required_int(item, "dstType", "acl")
+    ssids: tuple[SsidRef, ...] = ()
+    sources: tuple[Any, ...] = ()
+    if src_type == ACL_TYPE_SSID:
+        ssids = tuple(
+            SsidRef(_required_int(ref, "ssidId", "acl source"), _required_int(ref, "radioId", "acl source"))
+            for ref in _acl_items(item.get("source"), "acl source")
+        )
+    else:
+        sources = _acl_values(item.get("source"), src_type)
+    rule = AclRule(
+        rule_id=rule_id,
+        priority=_optional_int(item.get("priority")) or 0,
+        policy=_required_int(item, "policy", "acl"),
+        services=tuple(int(value) for value in _acl_list(item.get("service"), "acl service")),
+        src_type=src_type,
+        dst_type=dst_type,
+        sources=sources,
+        destinations=_acl_values(item.get("destination"), dst_type),
+        sources_ipv6=tuple(str(value) for value in _acl_list(item.get("sourceIpv6"), "acl sourceIpv6")),
+        destinations_ipv6=tuple(
+            str(value) for value in _acl_list(item.get("destinationIpv6"), "acl destinationIpv6")
+        ),
+        ssids=ssids,
+    )
+    return AclRuleChange(operation=operation, rule_id=rule_id, rule=rule)
+
+
+def _acl_list(raw: Any, label: str) -> list[Any]:
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(f"{label} must be a list")
+    return raw
+
+
+def _acl_values(raw: Any, kind: int) -> tuple[Any, ...]:
+    """Group ids for group types, subnet strings for the network type."""
+    values = _acl_list(raw, "acl source/destination")
+    if kind == ACL_TYPE_NETWORK:
+        return tuple(str(value) for value in values)
+    if kind in ACL_GROUP_TYPES:
+        return tuple(int(value) for value in values)
+    return tuple(values)
+
+
+def _parse_address_group(item: Mapping[str, Any], kind: int, label: str) -> GroupChange:
+    operation = _optional_int(item.get("operation")) or ACL_OPERATION_ADD
+    group_id = _required_int(item, "id", label)
+    if operation == ACL_OPERATION_DELETE:
+        return GroupChange(operation=operation, kind=kind, group_id=group_id)
+    subnet_key = "ipv6Subnets" if kind in (ACL_TYPE_IPV6_GROUP, ACL_TYPE_IPV6_PORT_GROUP) else "ipSubnets"
+    ports = []
+    for span in _acl_list(item.get("portRanges"), f"{label} portRanges"):
+        if not isinstance(span, list) or not span or len(span) > 2:
+            raise ValueError(f"{label} has a bad port range")
+        first, last = int(span[0]), int(span[-1])
+        ports.append((first, last))
+    group = AddressGroup(
+        kind=kind,
+        subnets=tuple(str(value) for value in _acl_list(item.get(subnet_key), f"{label} {subnet_key}")),
+        ports=tuple(ports),
+        port_masks=bool(item.get("portMasks")),
+    )
+    return GroupChange(operation=operation, kind=kind, group_id=group_id, group=group)
