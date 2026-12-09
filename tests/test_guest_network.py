@@ -61,9 +61,17 @@ def test_no_ifname_without_guest_or_capability():
 def test_table_drops_private_but_allows_dns_and_dhcp():
     table = build_guest_table(["omguest2g1", "omguest5g1"])
     assert 'devices = { "omguest2g1", "omguest5g1" }' in table
-    assert table.index("udp dport { 53, 67 } accept") < table.index("ip daddr")
-    assert "ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 } drop" in table
+    assert table.index("udp dport { 53, 67, 547 } accept") < table.index("ip daddr")
+    assert "ip daddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } drop" in table
     assert "ip6 daddr fc00::/7 drop" in table
+
+
+def test_table_blocks_link_local_tcp_and_udp_but_not_icmpv6():
+    # A guest on the LAN bridge could reach the AP's LuCI or SSH, or LAN hosts,
+    # at their fe80:: addresses. ICMPv6 must pass for neighbour discovery.
+    table = build_guest_table(["omguest5g1"])
+    assert "meta l4proto { tcp, udp } ip6 daddr fe80::/10 drop" in table
+    assert "icmpv6" not in table
 
 
 class _Runner:

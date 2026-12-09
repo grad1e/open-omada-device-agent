@@ -36,6 +36,11 @@ IFNAME_PREFIX = "omguest"
 SECTION_PREFIX = "openomada_"
 PRIVATE_IPV4 = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 UNIQUE_LOCAL_IPV6 = "fc00::/7"
+# Link-local addresses reach the AP itself and LAN hosts on the same
+# bridge (LuCI, SSH, a NAS). ICMPv6 stays open so neighbour discovery and
+# router advertisements keep working for the guest's own IPv6.
+LINK_LOCAL_IPV4 = "169.254.0.0/16"
+LINK_LOCAL_IPV6 = "fe80::/10"
 CHECK_SECONDS = 1.0
 # Linux interface names are at most 15 characters.
 MAX_IFNAME = 15
@@ -61,10 +66,11 @@ def build_guest_table(devices: list[str]) -> str:
             f"table netdev {TABLE} {{",
             "  chain guest {",
             f"    type filter hook ingress devices = {{ {quoted} }} priority -100; policy accept;",
-            "    udp dport { 53, 67 } accept",
+            "    udp dport { 53, 67, 547 } accept",
             "    tcp dport 53 accept",
-            f"    ip daddr {{ {', '.join(PRIVATE_IPV4)} }} drop",
+            f"    ip daddr {{ {', '.join((*PRIVATE_IPV4, LINK_LOCAL_IPV4))} }} drop",
             f"    ip6 daddr {UNIQUE_LOCAL_IPV6} drop",
+            f"    meta l4proto {{ tcp, udp }} ip6 daddr {LINK_LOCAL_IPV6} drop",
             "  }",
             "}",
             "",

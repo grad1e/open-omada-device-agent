@@ -72,6 +72,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Guest Network clients can no longer reach the AP or LAN hosts at their
+  IPv6 link-local (`fe80::`) or IPv4 link-local (`169.254.0.0/16`)
+  addresses. ICMPv6 still passes, so the guest's own IPv6 works. Not tested
+  on the AP yet.
 - A command that hangs on the AP no longer blocks the agent: each one now
   stops after 120 s. The hostapd calls made for every INFORM stop after
   5 s, so a `wifi reload` no longer delays INFORMs by 30 s per interface.
