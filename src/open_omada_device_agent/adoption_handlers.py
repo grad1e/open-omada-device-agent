@@ -5,7 +5,7 @@ import json
 import logging
 import socket
 import time
-from typing import Any
+from typing import Any, Callable
 
 from .adapters.inbound.ecsp.mappers.configuration import parse_set_request, parse_time_zone
 from .adapters.inbound.ecsp.mappers.portal_auth import parse_portal_auth_request
@@ -29,6 +29,7 @@ from .adoption_messages import (
 from .application.commands import ApplyDeviceConfigurationCommand
 from .contexts.lifecycle.application import ManagedSessionServices
 from .device_account import remember_user_account
+from .inform_interval import send_everything
 from .set_results import SET_RESULTS
 
 log = logging.getLogger("open_omada.adoption")
@@ -191,12 +192,13 @@ def _send_inform(
     need_reply: bool,
     dump_json: bool,
     services: ManagedSessionServices,
+    take: Callable[[str], bool] = send_everything,
 ) -> None:
     # The first INFORM after a SET reply asks for an answer: the answer
     # proves the reply arrived (see set_results.py).
     need_reply = need_reply or SET_RESULTS.needs_reply()
     try:
-        body = _project_inform_body(services=services, need_reply=need_reply, started_at=started_at)
+        body = _project_inform_body(services=services, need_reply=need_reply, started_at=started_at, take=take)
     except Exception:  # noqa: BLE001 - a telemetry fault must not end the agent
         # Skip this inform; the next one is tried at the usual interval.
         log.exception("Could not build INFORM_REQUEST; skipping this one")

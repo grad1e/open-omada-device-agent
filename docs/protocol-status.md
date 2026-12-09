@@ -209,7 +209,10 @@ Status: 🟡
   - Wire format (Observed: lab, 6.3.0.112): `informInterval` is a map of steps per INFORM key, for example `{"base": 3, "wSettings_2G": 15, "chanRec": 6, "bSteerRec": 30, ...}`.
   - One step is 10 s (Inferred: the EAP225, given that map, sends about every 30 s, `chanRec` about every 60 s, `wSettings_*` about every 150 s and `bSteerRec` about every 300 s).
   - Without a usable `base` the agent uses 30 s. `OMADA_INFORM_INTERVAL` overrides it.
-  - Not done yet: the per-key values. The agent still sends every key in every INFORM. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
+  - Per key: each key goes out only as often as its value in the map asks, as on the EAP225. With the 6.3 map, `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess` and `lanMCastStat` go in every INFORM (30 s). `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic` and `connRec` go about every 150 s. `lanInfo` goes once per session. `lldp` goes once per session and again when it changes, because `lldpd` may not answer or know the uplink switch at first. A key the map does not name (`rogueApList`) goes in every INFORM. Without a map, every key goes in every INFORM.
+  - A collector whose key is not due is not run. So counts kept since the last read (`badfcs`, channel use, `connRec`) cover the whole 150 s, like the EAP225's `badfcs`. `deviceInfo` keeps the last `nf`, `temp`, `txRate` and `rxRate` from the wireless read in between.
+  - After a SET that changes SSIDs, `ssidStats_*` can be up to 150 s old until the next radio read. Unknown whether an EAP sends them sooner.
+  - Not tested: whether the controller's charts and SSID client counts look the same with 150 s `wSettings`, `ssidStats` and `radioTraffic`. The EAP225 sends them at the same pace. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
 - Observed before the interval change (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): about 18,800 INFORMs per Jio, a median 3 s apart, with no gap over 15 s. No agent `ERROR` or traceback. Each Jio reconnected 4 times, at the same minutes on all three, which were deploys.
 - Client fields for the controller's client health score (controller 6.3.0.112 health code read with `javap`, Observed):
   - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
@@ -1231,14 +1234,14 @@ Why it is parked:
 What the EAP225 does that the agent does not, ranked by value:
 
 1. Done: the agent now sends at `informInterval.base` (30 s), plus one INFORM right after each SET. See [Inform](#inform).
-2. Per-key cadence. The controller's `informInterval` map gives each key's steps (10 s each), so the agent can read the cadence from it instead of hardcoding it. The EAP225 does not send every key in every INFORM:
+2. Done: per-key cadence, read from the controller's `informInterval` map (10 s per step). See [Inform](#inform). The EAP225 does not send every key in every INFORM:
    - about every 30 s: `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess`, `lanMCastStat`, `mesh`
    - about every 60 s: `chanRec`
    - about every 150 s: `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic`, `connRec`, `roamRec`
    - about every 300 s: `bSteerRec`
    - once per session: `lanInfo` (without `port`) and `lldp`
 
-   The agent sends all of them every time.
+   The agent now does the same, except `chanRec`, `mesh`, `roamRec` and `bSteerRec`, which it does not send.
 3. Cost on the AP. One INFORM on a two-radio AP runs about 25 commands. Two collectors each run `ubus call network.wireless status`, hostapd `get_clients`, `iw station dump` and `iw survey dump`. One shared snapshot per INFORM would about halve that (Inferred from the code).
 4. `needReply`. The EAP225 sets `needReply` 1 on every INFORM. The agent sets it only on the first INFORM and after a SET, so it has no way to notice a controller that stopped answering.
 5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. Partly done: the agent now sends its next INFORM about 1 s after a SET reply, but a full one, not a small one.
@@ -1253,10 +1256,9 @@ Doc corrections from the same captures (Observed): `connRec` goes out about ever
 
 What would unblock it (each step is its own PR, with a lab check: deploy, then 10 minutes with no new controller errors and the AP still online):
 
-1. Send each key at its `informInterval` value, with `lanInfo` and `lldp` once per session (est. 2 h).
-2. One telemetry snapshot shared by both collectors (est. 2 h).
-3. `needReply` on every INFORM with a reconnect after a few missed replies, and `clients: []` when empty (est. 1.5 h).
-4. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
+1. One telemetry snapshot shared by both collectors (est. 2 h).
+2. `needReply` on every INFORM with a reconnect after a few missed replies, and `clients: []` when empty (est. 1.5 h).
+3. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
 
 ### Non-Stick removal after an accepted roam
 
