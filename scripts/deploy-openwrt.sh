@@ -179,8 +179,10 @@ if [ -n "$missing" ]; then
 fi
 
 # dnsmasq-full replaces dnsmasq (both ship /usr/sbin/dnsmasq). apk swaps them
-# in one transaction after downloading. opkg cannot, and removing dnsmasq stops
-# local DNS, so download the package before removing dnsmasq.
+# in one transaction after downloading, so a failed swap changes nothing.
+# opkg cannot, and removing dnsmasq stops local DNS, so download both
+# packages before removing dnsmasq, and put dnsmasq back if the install
+# fails. The dhcp config is restored and dnsmasq restarted either way.
 if ! pm_installed dnsmasq-full; then
     echo "Replacing dnsmasq with dnsmasq-full"
     dir=/tmp/open-omada-packages
@@ -188,15 +190,29 @@ if ! pm_installed dnsmasq-full; then
     mkdir -p "$dir"
     cp /etc/config/dhcp "$dir/dhcp.config" 2>/dev/null || true
     if [ "$PM" = apk ]; then
-        apk add dnsmasq-full
+        apk add dnsmasq-full || echo "Warning: could not install dnsmasq-full; keeping dnsmasq" >&2
     else
-        (cd "$dir" && opkg download dnsmasq-full >/dev/null)
+        (cd "$dir" && opkg download dnsmasq-full >/dev/null 2>&1) || true
         pkgfile=$(ls "$dir"/dnsmasq-full*.ipk 2>/dev/null | head -n 1)
+        basicfile=""
+        if pm_installed dnsmasq; then
+            (cd "$dir" && opkg download dnsmasq >/dev/null 2>&1) || true
+            basicfile=$(ls "$dir"/dnsmasq_*.ipk 2>/dev/null | head -n 1)
+        fi
         if [ -z "$pkgfile" ]; then
             echo "Warning: could not download dnsmasq-full; keeping dnsmasq" >&2
+        elif pm_installed dnsmasq && [ -z "$basicfile" ]; then
+            echo "Warning: could not download dnsmasq to roll back to; keeping dnsmasq" >&2
         else
-            pm_installed dnsmasq && opkg remove dnsmasq
-            opkg install "$pkgfile"
+            if pm_installed dnsmasq; then
+                opkg remove dnsmasq || echo "Warning: could not remove dnsmasq" >&2
+            fi
+            if ! opkg install "$pkgfile"; then
+                echo "Warning: could not install dnsmasq-full; putting dnsmasq back" >&2
+                if [ -n "$basicfile" ]; then
+                    opkg install "$basicfile" || echo "Warning: could not reinstall dnsmasq" >&2
+                fi
+            fi
         fi
     fi
     if [ ! -f /etc/config/dhcp ] && [ -f "$dir/dhcp.config" ]; then
