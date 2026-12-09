@@ -17,17 +17,8 @@ Before every commit, run `scripts/check.sh`. It runs lint, the tests and
 pytest
 ```
 
-The current tests cover:
-
-- length-prefixed ECSP framing;
-- key message type values;
-- legacy authentication calculations;
-- first-adoption and managed-reconnect body shapes;
-- conservative capability advertisement;
-- managed informs;
-- absolute and incremental SET config version handling;
-- state persistence without password material;
-- managed rediscovery identity.
+The tests live in `tests/`, one file per feature. None of them needs a
+network or a device.
 
 ## Lint
 
@@ -48,16 +39,17 @@ open-omada-agent
 ```
 
 Run it on the same network (LAN) as the controller: the agent finds the
-controller by broadcast. You don't need a password in `.env`. Delete the
-example `OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` lines: the controller fills
-these in at adoption. A new device is adopted with `admin` / `admin`. After
+controller by broadcast. You don't need a password in `.env`. Leave
+`OMADA_CONTROLLER_ID` and `OMADA_SITE_ID` commented out, as they are in the
+example: the controller fills these in at adoption. A new device is adopted
+with `admin` / `admin`. After
 adoption the controller sends the site Device Account and the agent saves it
 (see [Device Account authentication](configuration.md#device-account-authentication)).
 The password is never written to the managed-state file.
 
 Use a dedicated lab controller. `--dump-tx` logs complete ECSP JSON, including
-Wi-Fi passwords from the controller's config, so sanitize logs before sharing
-them. To run on an access point, see
+Wi-Fi passwords from the controller's config, so remove those before you share
+a log. To run on an access point, see
 [Install on an OpenWrt access point](install-openwrt.md).
 
 The legacy launcher `python agent.py` is kept for migration. Add `--debug` for
@@ -86,12 +78,12 @@ troubleshooting. Restart with `/etc/init.d/open-omada-agent restart`.
 
 ## Adding a message family
 
-Suggested order:
+A suggested order:
 
-1. add or verify the numeric message type in `adapters/inbound/ecsp/protocol.py`;
-2. capture a minimal request/response pair;
-3. create a body validator/model;
-4. implement a handler without over-acknowledging unsupported behavior;
-5. add tests;
-6. update `protocol-status.md`;
-7. advertise the corresponding component only when appropriate.
+1. Add or check the numeric message type in `adapters/inbound/ecsp/protocol.py`.
+2. Capture a minimal request and response pair.
+3. Write a validator or model for the body.
+4. Write a handler that does not acknowledge behavior the agent doesn't support.
+5. Add tests.
+6. Update `protocol-status.md`.
+7. Advertise the matching component only when that is appropriate.

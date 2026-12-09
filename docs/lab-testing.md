@@ -37,6 +37,7 @@ Look for these lines:
 
 A traceback, or no `INFORM_RESPONSE` after the agent connects, means
 something is wrong.
+
 `--dump-tx` logs the full JSON, which can hold Wi-Fi keys. Remove them before
 you share a log.
 
@@ -82,7 +83,8 @@ Say in the PR when a test needed one and you did not have it.
 
 ## ECSP codes
 
-Codes the agent already handles. The source is the place to check.
+These are the codes the agent already handles. If this table and the source
+disagree, the source is right.
 
 | Field | Code | Meaning | Source |
 |-------|------|---------|--------|
