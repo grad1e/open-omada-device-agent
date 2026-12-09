@@ -233,6 +233,45 @@ def test_set_response_can_report_local_config_failure_without_advancing_version(
     }
 
 
+def test_set_failed_only_by_unknown_keys_marks_only_those_sections():
+    request = {
+        "header": {"seq": 88, "type": 4096},
+        "body": {
+            "sequenceId": 14,
+            "configVersion": 7,
+            "ssid_2G": {"ssid": [{"id": 5, "ssidName": "example"}]},
+            "led": {"enable": 1},
+            "futureFeature": {"enable": 1},
+        },
+    }
+
+    body = _set_response_body(
+        request, current_config_version=2, errcode=CONFIG_ERROR, failed_keys=("futureFeature",)
+    )
+
+    assert body["errcode"] == 1
+    assert body["ssid_2G"] == {"errCode": 0, "ssid": [{"id": 5, "errCode": 0}]}
+    assert body["led"] == {"errCode": 0}
+    assert body["futureFeature"] == {"errCode": 1}
+
+
+def test_failed_keys_come_only_from_unknown_keys_when_ports_succeed():
+    from open_omada_device_agent.application.configuration import ApplyDeviceConfiguration
+
+    def port(result):
+        return SimpleNamespace(reconcile=lambda _u, _c: result)
+
+    def execute(result):
+        update = parse_config_body({"led": {"enable": 1}, "futureFeature": {"enable": 1}})
+        return ApplyDeviceConfiguration(
+            capability_detector=lambda: None, platform_ports=(), command_ports=(port(result),)
+        ).execute(update)
+
+    assert execute(ApplyConfigurationResult(True, True)).failed_keys == ("futureFeature",)
+    # A port error cannot be tied to a section: every section fails.
+    assert execute(ApplyConfigurationResult(True, True, "partly failed")).failed_keys == ()
+
+
 def test_set_response_derives_absolute_version_from_config_version_inc():
     request = {
         "header": {"seq": 88, "type": 4096},
@@ -582,7 +621,10 @@ def test_describe_config_update_reports_domains_without_secrets():
 def test_apply_config_update_rejects_unhandled_keys_without_fake_ack():
     update = parse_config_body({"unsupportedCommand": {"enabled": True}})
 
-    assert _apply_config_update(update, services=build_runtime(AgentSettings.from_environment())) == CONFIG_ERROR
+    assert _apply_config_update(update, services=build_runtime(AgentSettings.from_environment())) == (
+        CONFIG_ERROR,
+        ("unsupportedCommand",),
+    )
 
 
 def test_set_response_keeps_version_for_one_off_commands():

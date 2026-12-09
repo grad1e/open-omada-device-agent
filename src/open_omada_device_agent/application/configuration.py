@@ -28,6 +28,9 @@ class ApplyConfigurationResult:
     applied: bool
     changed: bool = False
     error: str = ""
+    # Set when the SET failed only because of these top-level keys: every
+    # other section was applied.
+    failed_keys: tuple[str, ...] = ()
 
 class ApplyDeviceConfiguration:
     def __init__(self, *, capability_detector: CapabilityDetector, platform_ports: tuple[ConfigurationPort, ...], command_ports: tuple[ConfigurationPort, ...], allow_ack_only_config: bool = False) -> None:
@@ -86,5 +89,10 @@ class ApplyDeviceConfiguration:
         if errors:
             if changed and len(errors) > len(soft_errors):
                 errors.append("supported domains were applied first")
-            return ApplyConfigurationResult(False, changed, "; ".join(errors))
+            failed_keys: tuple[str, ...] = ()
+            if not soft_errors:
+                failed_keys = tuple(update.unhandled_keys) + (
+                    () if self._allow_ack_only_config else tuple(update.ack_only_keys)
+                )
+            return ApplyConfigurationResult(False, changed, "; ".join(errors), failed_keys)
         return ApplyConfigurationResult(True, changed)

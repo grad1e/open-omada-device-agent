@@ -100,6 +100,7 @@ def _set_response_body(
     *,
     current_config_version: int | None = None,
     errcode: int = CONFIG_OK,
+    failed_keys: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Build the ECSP V2 BaseConfigResponse for a SET_REQUEST.
 
@@ -173,32 +174,37 @@ def _set_response_body(
         "errcode": int(errcode),
         "configVersion": response_version,
     }
-    response.update(_section_results(body, errcode=int(errcode)))
+    response.update(_section_results(body, errcode=int(errcode), failed_keys=failed_keys))
     return response
 
 
 _SET_META_KEYS = frozenset({"sequenceId", "configVersion", "configVersionInc"})
 
 
-def _section_results(body: dict[str, Any], *, errcode: int) -> dict[str, Any]:
+def _section_results(
+    body: dict[str, Any], *, errcode: int, failed_keys: tuple[str, ...] = ()
+) -> dict[str, Any]:
     """One ``{"errCode": n}`` per config section of the SET, as an EAP replies.
 
     An EAP225 lists each section it was sent, and for an SSID section each
     SSID id too: ``{"ssid_2G": {"ssid": [{"id": 5, "errCode": 0}],
     "errCode": 0}}`` (Observed: lab controller log, 2026-12-09). With the
     ``uiConfigSync`` component the controller marks each listed section as
-    applied or failed. The agent applies a SET as a whole, so every section
-    gets the SET's own result.
+    applied or failed. A section gets the SET's own result, except when the
+    SET failed only because of ``failed_keys`` (keys the agent does not
+    support): then the other sections were applied and get 0.
     """
+    failed = set(failed_keys)
     results: dict[str, Any] = {}
     for key, value in body.items():
         if key in _SET_META_KEYS or not isinstance(value, dict):
             continue
-        section: dict[str, Any] = {"errCode": errcode}
+        section_err = errcode if not failed or key in failed else CONFIG_OK
+        section: dict[str, Any] = {"errCode": section_err}
         ssids = value.get("ssid")
         if key.startswith("ssid_") and isinstance(ssids, list):
             section["ssid"] = [
-                {"id": item["id"], "errCode": errcode}
+                {"id": item["id"], "errCode": section_err}
                 for item in ssids
                 if isinstance(item, dict) and "id" in item
             ]

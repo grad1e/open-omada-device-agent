@@ -107,13 +107,16 @@ def _apply_site_time_zone(body: dict[str, Any], *, services: ManagedSessionServi
         log.warning("Could not apply the site time zone: %s", result.error)
 
 
-def _apply_config_update(update: ApplyDeviceConfigurationCommand, *, services: ManagedSessionServices) -> int:
+def _apply_config_update(
+    update: ApplyDeviceConfigurationCommand, *, services: ManagedSessionServices
+) -> tuple[int, tuple[str, ...]]:
+    """The SET's errcode, and the keys that alone made it fail (if known)."""
     result = services.configuration.execute(update)
     if not result.applied:
         log.error("AP configuration reconciliation failed: %s", result.error)
-        return CONFIG_ERROR
+        return CONFIG_ERROR, tuple(result.failed_keys)
     log.info("AP configuration reconciliation completed: changed=%s", result.changed)
-    return CONFIG_OK
+    return CONFIG_OK, ()
 
 
 def _send_set_response(
@@ -128,10 +131,11 @@ def _send_set_response(
     """Acknowledge a controller SET_REQUEST and return version/sequence."""
     request_header = request.get("header") or {}
     errcode = CONFIG_OK
+    failed_keys: tuple[str, ...] = ()
     try:
         update = parse_set_request(request)
         log.info("Parsed AP SET_REQUEST domains: %s", _describe_config_update(update))
-        errcode = _apply_config_update(update, services=services)
+        errcode, failed_keys = _apply_config_update(update, services=services)
     except ValueError as exc:
         errcode = CONFIG_ERROR
         log.warning("Could not parse AP config domains in SET_REQUEST: %s", exc)
@@ -145,7 +149,7 @@ def _send_set_response(
         remember_user_account(request.get("body"), services.settings.device_account_file, controller_id)
     try:
         response_body = _set_response_body(
-            request, current_config_version=current_config_version, errcode=errcode
+            request, current_config_version=current_config_version, errcode=errcode, failed_keys=failed_keys
         )
     except (RuntimeError, TypeError, ValueError) as exc:
         # For example an incremental SET before any config version is known
@@ -348,7 +352,7 @@ def _handle_portal_auth_request(
     try:
         update = parse_portal_auth_request(request)
         log.info("Parsed AP EVENT_PORTAL_AUTH domains: %s", _describe_config_update(update))
-        errcode = _apply_config_update(update, services=services)
+        errcode, _failed = _apply_config_update(update, services=services)
     except ValueError as exc:
         errcode = CONFIG_ERROR
         log.warning("Could not parse AP EVENT_PORTAL_AUTH body: %s", exc)
