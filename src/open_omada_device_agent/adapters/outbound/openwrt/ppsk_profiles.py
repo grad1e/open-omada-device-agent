@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -38,7 +39,7 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.wireless.domain import PpskKey
 from ....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChange, PpskProfileKey
 from ....shared.domain import SecretValue
-from .acl import CHECK_SECONDS, RECHECK_SECONDS, SsidInterfaces, parse_ssid_interfaces, wifi_devices
+from .acl import CHECK_SECONDS, RECHECK_SECONDS
 from .command_runner import CommandRunner, SubprocessRunner
 from .nftables import replace_table_script
 
@@ -50,8 +51,10 @@ RATE_TABLE = "openomada_ppsk_rates"
 METER_TIMEOUT = "5m"
 NO_KEY_ACTIVE = "none"
 
-# SSID id -> (down, up) Kbps
-SsidLimits = dict[int, tuple[int, int]]
+# Profile id -> (down, up) Kbps
+ProfileLimits = dict[int, tuple[int, int]]
+_UCI_PROFILE = re.compile(r"^wireless\.([A-Za-z0-9_]+)\.openomada_ppsk_profile='?(\d+)'?$")
+_IFNAME = re.compile(r"^[A-Za-z0-9_.-]{1,15}$")
 
 
 def active_label(profile: PpskProfile, now: datetime) -> str:
@@ -98,7 +101,9 @@ class PpskProfileStore:
             if profile.deleted:
                 profiles.pop(profile.profile_id, None)
             else:
-                profiles[profile.profile_id] = profile
+                # The operation is not saved, so a profile read back from the
+                # file compares equal to the same profile sent again.
+                profiles[profile.profile_id] = replace(profile, operation=None)
         if profiles == self._profiles:
             return False
         self._profiles = profiles
@@ -115,6 +120,22 @@ class PpskProfileStore:
         if wlans == update.wlans:
             return update
         return replace(update, wlans=wlans)
+
+    def with_all_keys(self, update: ApplyDeviceConfigurationCommand) -> ApplyDeviceConfigurationCommand:
+        """The update with every key of each PPSK v3 profile, active or not.
+
+        For the checks: a key that becomes active later is written by the
+        once-a-minute expiry check, which runs no checks of its own.
+        """
+        wlans = []
+        for wlan in update.wlans:
+            profile_id = wlan.security.ppsk_profile_id
+            profile = self._profiles.get(profile_id) if profile_id is not None else None
+            if profile is not None and wlan.security.ppsk_active_keys is not None:
+                keys = tuple(PpskKey(key=key.key, mac=key.mac, vlan=key.vlan) for key in profile.keys)
+                wlan = replace(wlan, security=replace(wlan.security, ppsk_keys=keys))
+            wlans.append(wlan)
+        return replace(update, wlans=tuple(wlans))
 
     def keys(self, profile: PpskProfile, now: datetime) -> tuple[PpskKey, ...]:
         """The keys to write for the profile now (a random one when none is active)."""
@@ -143,12 +164,15 @@ class PpskProfileStore:
         security = replace(security, ppsk_keys=self.keys(profile, now), ppsk_active_keys=label)
         return replace(wlan, security=security)
 
-    def limits(self) -> SsidLimits:
-        found: SsidLimits = {}
+    def limits(self) -> ProfileLimits:
+        """Limits by profile. They apply to the SSID sections the agent
+        wrote with that profile, not to the profile's ``ssidId``, so an SSID
+        that leaves PPSK loses the limit at once."""
+        found: ProfileLimits = {}
         for profile in self._profiles.values():
             down, up = profile.limits()
-            if profile.ssid_id is not None and (down or up):
-                found[profile.ssid_id] = (down, up)
+            if down or up:
+                found[profile.profile_id] = (down, up)
         return found
 
     def _update_rates(self) -> None:
@@ -227,14 +251,15 @@ def kbps_to_bytes_per_second(kbps: int) -> int:
     return max(1, int(kbps) * 1000 // 8)
 
 
-def build_rate_table(limits: SsidLimits, interfaces: SsidInterfaces) -> str | None:
-    """The netdev table for the limits, or None when nothing is limited here."""
-    by_ssid: dict[int, set[str]] = {}
-    for (ssid_id, _radio), names in interfaces.items():
-        by_ssid.setdefault(ssid_id, set()).update(names)
+def build_rate_table(limits: ProfileLimits, interfaces: Mapping[int, tuple[str, ...]]) -> str | None:
+    """The netdev table for the limits, or None when nothing is limited here.
+
+    ``interfaces`` maps a profile to the interfaces of the SSIDs that use it,
+    including the per-VLAN interfaces hostapd adds for keys with a VLAN.
+    """
     lines: list[str] = []
-    for ssid_id, (down, up) in sorted(limits.items()):
-        names = sorted(by_ssid.get(ssid_id, ()))
+    for profile_id, (down, up) in sorted(limits.items()):
+        names = sorted(set(interfaces.get(profile_id, ())))
         if not names:
             continue
         devices = ", ".join(f'"{name}"' for name in names)
@@ -244,7 +269,7 @@ def build_rate_table(limits: SsidLimits, interfaces: SsidInterfaces) -> str | No
         ):
             if kbps <= 0:
                 continue
-            name = f"{direction}_{ssid_id}"
+            name = f"{direction}_{profile_id}"
             lines.extend(
                 (
                     f"  set {name} {{ type ether_addr; flags dynamic; timeout {METER_TIMEOUT}; }}",
@@ -261,6 +286,52 @@ def build_rate_table(limits: SsidLimits, interfaces: SsidInterfaces) -> str | No
     return "\n".join([f"table netdev {RATE_TABLE} {{", *lines, "}"]) + "\n"
 
 
+def profile_interfaces(
+    status_json: str, uci_show: str, devices: Iterable[str]
+) -> dict[int, tuple[str, ...]]:
+    """Profile id -> interfaces of the SSID sections that use it.
+
+    A key with a VLAN puts its clients on a per-VLAN interface that hostapd
+    adds, named ``<ifname>.<vlan>`` (Observed: ``phy1-ap1.20``). Those that
+    exist now (``devices``) are added too.
+    """
+    profiles: dict[str, int] = {}
+    for line in uci_show.splitlines():
+        match = _UCI_PROFILE.match(line.strip())
+        if match:
+            profiles[match.group(1)] = int(match.group(2))
+    present = tuple(devices)
+    found: dict[int, set[str]] = {}
+    for section, names in section_ifnames(status_json).items():
+        profile_id = profiles.get(section)
+        if profile_id is None:
+            continue
+        for name in names:
+            if not _IFNAME.match(name):
+                continue
+            found.setdefault(profile_id, set()).add(name)
+            found[profile_id].update(
+                other for other in present
+                if other.startswith(name + ".") and other[len(name) + 1:].isdigit() and _IFNAME.match(other)
+            )
+    return {profile_id: tuple(sorted(names)) for profile_id, names in found.items()}
+
+
+def net_devices(sys_net: Path = Path("/sys/class/net")) -> tuple[tuple[str, str], ...]:
+    """(name, ifindex) of every network interface that exists now."""
+    found = []
+    try:
+        entries = sorted(sys_net.iterdir())
+    except OSError:
+        return ()
+    for entry in entries:
+        try:
+            found.append((entry.name, (entry / "ifindex").read_text().strip()))
+        except OSError:
+            continue
+    return tuple(found)
+
+
 class PpskRateLimits:
     """Keeps the PPSK rate table loaded across Wi-Fi reloads (like the ACL table)."""
 
@@ -274,7 +345,7 @@ class PpskRateLimits:
         self._runner = runner or SubprocessRunner()
         self._sys_net = sys_net
         self._clock = clock
-        self._limits: SsidLimits = {}
+        self._limits: ProfileLimits = {}
         self._enabled = False
         self._devices: tuple[tuple[str, str], ...] | None = None
         self._checked_at = 0.0
@@ -282,7 +353,7 @@ class PpskRateLimits:
         self._failed: tuple[str, str] | None = None
         self._lock = threading.Lock()
 
-    def set_limits(self, limits: SsidLimits) -> None:
+    def set_limits(self, limits: ProfileLimits) -> None:
         with self._lock:
             if limits != self._limits:
                 self._limits = dict(limits)
@@ -302,10 +373,11 @@ class PpskRateLimits:
         return thread
 
     def sync(self) -> bool:
-        """Rebuild the table when the limits or the Wi-Fi interfaces change. Never raises."""
+        """Rebuild the table when the limits, the SSID sections or the
+        interfaces change. Never raises."""
         try:
             with self._lock:
-                devices = wifi_devices(self._sys_net)
+                devices = net_devices(self._sys_net)
                 due = self._clock() - self._checked_at >= RECHECK_SECONDS
                 if devices == self._devices and not due:
                     return False
@@ -318,11 +390,11 @@ class PpskRateLimits:
         self._checked_at = self._clock()
         table = None
         if self._enabled and self._limits:
-            interfaces = self._interfaces()
+            names = [name for name, _ in devices]
+            interfaces = self._interfaces(names)
             if interfaces is None:
                 self._devices = None
                 return False
-            names = {name for name, _ in devices}
             if any(name not in names for found in interfaces.values() for name in found):
                 self._devices = None
                 return False
@@ -347,16 +419,16 @@ class PpskRateLimits:
         if table is None:
             log.info("PPSK rate table removed")
         else:
-            log.info("PPSK rate table loaded for %d SSID(s)", len(self._limits))
+            log.info("PPSK rate table loaded for %d profile(s)", len(self._limits))
         return True
 
-    def _interfaces(self) -> SsidInterfaces | None:
+    def _interfaces(self, devices: list[str]) -> dict[int, tuple[str, ...]] | None:
         status = self._runner.run(["ubus", "call", "network.wireless", "status"])
         uci = self._runner.run(["uci", "-q", "show", "wireless"])
         if status.returncode != 0 or uci.returncode != 0:
             log.warning("PPSK rates: could not read the Wi-Fi interfaces")
             return None
-        return parse_ssid_interfaces(status.stdout, uci.stdout)
+        return profile_interfaces(status.stdout, uci.stdout, devices)
 
 
 def section_ifnames(status_json: str) -> dict[str, tuple[str, ...]]:

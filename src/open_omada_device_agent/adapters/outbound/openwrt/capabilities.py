@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import platform as platform_module
 import re
 import shutil
 import subprocess
@@ -47,6 +48,12 @@ BRIDGE_LIMIT_PROBE = (
 )
 
 
+def kernel_at_least(release: str, version: tuple[int, int]) -> bool:
+    """True when a kernel release such as ``6.12.112`` is ``version`` or newer."""
+    match = re.match(r"(\d+)\.(\d+)", release or "")
+    return bool(match) and (int(match.group(1)), int(match.group(2))) >= version
+
+
 def detect_platform_capabilities(
     *,
     env: Mapping[str, str] | None = None,
@@ -54,6 +61,7 @@ def detect_platform_capabilities(
     command_output: CommandOutput | None = None,
     command_succeeds: CommandSucceeds | None = None,
     status_led: Callable[[], StatusLed | None] = find_status_led,
+    kernel_release: Callable[[], str] = platform_module.release,
 ) -> PlatformCapabilities:
     values = env if env is not None else os.environ
     which = command_exists or shutil.which
@@ -247,10 +255,13 @@ def detect_platform_capabilities(
             values, "OMADA_CAP_ACL", openwrt and has_uci and which("nft") is not None
         ),
         # PPSK profiles with rate limits and expiry (SET ``ppskV3``). Needs
-        # PPSK, and nft for the rate limits.
+        # PPSK, and nft with the netdev egress hook for the rate limits
+        # (Linux 5.16; OpenWrt 23.05 has 5.15).
         supports_ppsk_v3=_feature(
             values, "OMADA_CAP_PPSK_V3",
-            _feature(values, "OMADA_CAP_PPSK", openwrt and has_uci) and which("nft") is not None,
+            _feature(values, "OMADA_CAP_PPSK", openwrt and has_uci)
+            and which("nft") is not None
+            and kernel_at_least(kernel_release(), (5, 16)),
         ),
         supports_ipv6_settings=_feature(
             values, "OMADA_CAP_IPV6", openwrt and has_uci and which("odhcp6c") is not None
