@@ -116,6 +116,7 @@ echo "Deploying Open Omada agent source to $OPENWRT_HOST:$REMOTE_DIR"
 # shellcheck disable=SC2086
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$PROJECT_ROOT" -cf - src/open_omada_device_agent agent.py pyproject.toml README.md docs \
     .env.example scripts/openwrt/open-omada-agent.init scripts/openwrt/full-wpad.sh \
+    scripts/openwrt/udhcpc-option-138.sh \
     | ssh $SSH_OPTS "$OPENWRT_HOST" "mkdir -p '$REMOTE_DIR' && tar -C '$REMOTE_DIR' -xf -"
 
 if [ "$INSTALL_PACKAGES" -ne 0 ]; then
@@ -312,6 +313,26 @@ from open_omada_device_agent.cli import main
 sys.exit(main())
 LAUNCHER
 chmod 755 "$REMOTE_AGENT"
+
+# DHCP option 138: a controller in another subnet is found from the
+# address the DHCP server names, as on an EAP. Install the udhcpc hook and
+# ask the LAN's DHCP client for option 138. netifd applies the change at
+# the next network reload, which the agent's start does: the LAN restarts
+# once for a few seconds.
+mkdir -p /etc/udhcpc.user.d
+cp "$REMOTE_DIR/scripts/openwrt/udhcpc-option-138.sh" /etc/udhcpc.user.d/open-omada-option-138
+chmod 755 /etc/udhcpc.user.d/open-omada-option-138
+if [ "$(uci -q get network.lan.proto || true)" = dhcp ]; then
+    reqopts=$(uci -q get network.lan.reqopts || true)
+    case " $reqopts " in
+        *" 138 "*) ;;
+        *)
+            uci set network.lan.reqopts="${reqopts:+$reqopts }138"
+            uci commit network
+            echo "Asking DHCP for option 138 (controller address); the LAN restarts once for a few seconds"
+            ;;
+    esac
+fi
 
 # Boot service: install it, or replace it when the repository's version
 # changed. A local AGENT_ARGS line (e.g. --debug) is kept.

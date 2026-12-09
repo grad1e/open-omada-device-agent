@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- A controller in another subnet can now find the AP through DHCP option
+  138, as with an EAP. The agent also sends each discovery to the addresses
+  in option 138. `deploy-openwrt.sh` asks the LAN's DHCP client for it and
+  installs a hook. The first deploy restarts the LAN for a few seconds.
 - A Guest Network SSID now keeps its clients off the LAN, as on an EAP:
   traffic to private addresses is dropped, except DNS and DHCP. Its
   clients are reported as guests. `OMADA_CAP_GUEST_NETWORK=false` turns

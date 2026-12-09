@@ -63,10 +63,14 @@ controller stops answering, the agent broadcasts again (still as an adopted
 AP), so a controller whose address changed can find it. After a Forget it
 broadcasts again as a new AP.
 
-A broadcast does not cross a router, so the controller must be on the AP's
-LAN. A controller in another subnet or in the cloud cannot find the AP (see
-"Controller in another subnet" under Parked work in
-[protocol-status.md](protocol-status.md)). `OMADA_CONTROLLER_HOST` from
+A broadcast does not cross a router. For a controller in another subnet,
+set DHCP option 138 on the AP's DHCP server to the controller's address, as
+for an EAP. The agent then also sends each discovery to that address. On
+OpenWrt, `deploy-openwrt.sh` sets this up: it asks the LAN's DHCP client for
+option 138 and installs a hook that hands the value to the agent. The
+change takes effect at the next network reload, which the agent's start
+does, so the LAN restarts once for a few seconds on that first deploy. A
+cloud controller still cannot find the AP. `OMADA_CONTROLLER_HOST` from
 older versions is ignored, and the agent logs a warning when it is set.
 
 `OMADA_DEVICE_IP=local` (the default) advertises the address this host uses to
