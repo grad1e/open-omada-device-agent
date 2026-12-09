@@ -22,7 +22,13 @@ from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .uci_batch import run_uci_batch
 from .management_vlan import management_vlan_id, untagged_network
-from .vlan_bridge import ssid_vlans_in_use, stale_vlan_bridge_lines, vlan_bridge_lines
+from .vlan_bridge import (
+    LAN_BRIDGE,
+    VLAN_BRIDGE_PREFIX,
+    ssid_vlans_in_use,
+    stale_vlan_bridge_lines,
+    vlan_bridge_lines,
+)
 from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
     _radio_advanced_lines,
@@ -393,12 +399,10 @@ def validate_update(
         if wlan.vlan.vlan_id is not None and not capabilities.supports_ssid_vlan:
             errors.append("SSID VLAN requested but platform capability is disabled")
         errors.extend(_vlan_pool_errors(wlan))
-        # Dynamic VLAN, Option 82 and RADIUS are refused whatever their
-        # OMADA_CAP_* switch says: nothing writes them yet, and accepting
-        # them would tell the controller a setting works that is not applied.
-        # The change that adds one of them removes its refusal here.
-        if wlan.vlan.dynamic_vlan_mode is not None and wlan.vlan.dynamic_vlan_mode != 0:
-            errors.append("dynamic VLAN is not implemented")
+        errors.extend(_dynamic_vlan_errors(wlan, capabilities))
+        # Option 82 is refused whatever OMADA_CAP_OPTION82 says: nothing
+        # writes it yet, and accepting it would tell the controller a setting
+        # works that is not applied.
         if wlan.vlan.dhcp_option82 is not None and wlan.vlan.dhcp_option82.enabled:
             errors.append("DHCP Option 82 is not implemented")
         if wlan.portal.enabled and not capabilities.supports_portal:
@@ -878,6 +882,8 @@ def _wlan_lines(
             lines.append(_set("wireless", section, "owe_transition", "1"))
     else:
         lines.append(_set("wireless", section, "encryption", "none"))
+    if _dynamic_vlan(wlan) and capabilities.supports_dynamic_vlan:
+        lines.extend(_dynamic_vlan_lines(section))
     if wlan.load_balance:
         # 802.11k neighbour and beacon reports, plus 802.11v BSS transition
         # management when hostapd has it (wpad-basic refuses bss_transition and
@@ -887,6 +893,45 @@ def _wlan_lines(
         if capabilities.supports_80211v:
             lines.append(_set("wireless", section, "bss_transition", "1"))
     return tuple(lines)
+
+
+# ``dyVlanMode`` 1: the RADIUS profile's "VLAN Assignment for Wireless
+# Network" is on (Observed: lab, 6.3.0.112). Other values are Unknown.
+DYNAMIC_VLAN_RADIUS = 1
+
+
+def _dynamic_vlan(wlan: WirelessNetwork) -> bool:
+    return wlan.vlan.dynamic_vlan_mode == DYNAMIC_VLAN_RADIUS
+
+
+def _dynamic_vlan_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+    mode = wlan.vlan.dynamic_vlan_mode
+    if mode is None or mode == 0:
+        return []
+    if mode != DYNAMIC_VLAN_RADIUS:
+        return [f"unsupported dyVlanMode {mode}"]
+    if not capabilities.supports_dynamic_vlan:
+        return ["dynamic VLAN requested but platform capability is disabled"]
+    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
+        return ["dynamic VLAN is only supported with WPA-Enterprise"]
+    return []
+
+
+def _dynamic_vlan_lines(section: str) -> tuple[str, ...]:
+    """Let hostapd put each client on the VLAN its RADIUS server names.
+
+    ``dynamic_vlan`` 1: a client without a VLAN stays on the SSID's own
+    network. For VLAN ``<id>`` hostapd adds the client's interface
+    (``<ifname>.<id>``) to bridge ``br-ovlan<id>`` with port ``br-lan.<id>``,
+    creating both when needed, the same names SSID VLAN uses. It removes
+    what it created when the last client on that VLAN leaves.
+    """
+    return (
+        _set("wireless", section, "dynamic_vlan", "1"),
+        _set("wireless", section, "vlan_tagged_interface", LAN_BRIDGE),
+        _set("wireless", section, "vlan_bridge", VLAN_BRIDGE_PREFIX),
+        _set("wireless", section, "vlan_naming", "1"),
+    )
 
 
 def _open_agent_ssid(options: Mapping[str, str]) -> bool:

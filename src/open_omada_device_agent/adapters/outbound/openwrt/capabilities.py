@@ -164,7 +164,9 @@ def detect_platform_capabilities(
         # SSID VLAN: a bridge per VLAN on an 802.1Q device on br-lan. OpenWrt
         # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
         supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),
-        supports_dynamic_vlan=_feature(values, "OMADA_CAP_DYNAMIC_VLAN", False),
+        # Dynamic VLAN: hostapd puts each RADIUS client on its VLAN, with the
+        # same bridges as SSID VLAN. It needs RADIUS, so hostapd with EAP.
+        supports_dynamic_vlan=_feature(values, "OMADA_CAP_DYNAMIC_VLAN", openwrt and has_uci and hostapd_eap),
         # Management VLAN: network.lan moves to the VLAN bridge, with the IP
         # Settings rollback (management_vlan.py, ip_settings.py).
         supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", openwrt and has_uci),

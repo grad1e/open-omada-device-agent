@@ -14,12 +14,13 @@ from collections.abc import Mapping
 from .uci_syntax import WirelessState, _set
 
 LAN_BRIDGE = "br-lan"
+VLAN_BRIDGE_PREFIX = "br-ovlan"
 
 _VLAN_SECTION = re.compile(r"^openomada_vlan(\d+)(_dev)?$")
 
 
 def vlan_bridge_name(vlan_id: int) -> str:
-    return f"br-ovlan{vlan_id}"
+    return f"{VLAN_BRIDGE_PREFIX}{vlan_id}"
 
 
 def vlan_bridge_lines(vlan_id: int) -> tuple[str, ...]:
