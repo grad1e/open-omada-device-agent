@@ -5,29 +5,30 @@
 
 ## Context
 
-The flat package made adoption responsible for protocol, configuration,
-platform commands, clients, portal, persistence, and informs. Extending device
-families would multiply conditionals in the central session.
+In the flat package, adoption did everything: protocol, configuration,
+platform commands, clients, portal, persistence and informs. Each new device
+family would have added more conditionals to that one central session.
 
 ## Decision
 
-Organize domain concepts by device, lifecycle, wireless, networking, clients,
-and portal contexts. Application use cases define structural ports. Concrete
-platform dependencies are wired in a small composition root. Keep temporary
-compatibility façades so protocol behavior can migrate incrementally.
+Group the domain into device, lifecycle, wireless, networking, clients and
+portal contexts. Application use cases define structural ports. Platform code
+is wired up in one small composition root. For a while, keep compatibility
+façades (re-export modules at the old import paths), so protocol code can
+move over step by step.
 
 Update: the re-export façades were removed. See architecture.md, "Import
 paths".
 
 ## Consequences
 
-Domain behavior is testable without OpenWrt and the managed session no longer
-constructs configuration adapters. Some flat façades and collectors remain
-until callers migrate; architecture tests prevent dependencies from turning
-outward again.
+Domain behavior can be tested without OpenWrt, and the managed session no
+longer builds configuration adapters. At the time of this decision, some flat
+façades and collectors stayed until their callers moved. Architecture tests
+stop dependencies from pointing outward again.
 
-The aggregate configuration workflow deliberately lives in the top-level application
-orchestration package, not the Device context, because it coordinates
-Wireless, Networking, Clients, Portal, and device-command intents.
-Lifecycle receives configuration, Inform, and persistence dependencies through
-ports; it does not import the composition root or platform collectors.
+The configuration workflow that spans contexts lives in the top-level
+`application` package, not in the Device context. That is on purpose: it
+coordinates Wireless, Networking, Clients, Portal and device-command intents.
+Lifecycle gets its configuration, Inform and persistence dependencies through
+ports. It does not import the composition root or the platform collectors.

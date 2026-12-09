@@ -272,7 +272,7 @@ All notable changes to this project are documented in this file.
   gives the commands to turn it off. The agent does not change the setting
   itself.
 
-- Non-Stick Roaming from the site settings. The agent asks a client to roam
+- Non-Stick Roaming from the site settings now works. The agent asks a client to roam
   with an 802.11v request when its signal stays below -72 dBm for about
   10 seconds. The client picks the AP, which can be a real EAP. It is never
   disconnected unless Force Disassociation is on, which the 6.3 web UI does
@@ -280,8 +280,8 @@ All notable changes to this project are documented in this file.
   `wpad` package, not usteer, and keeps working while the controller is away.
   If the AP already reported these settings before this update, save Site
   Settings > Wireless Features once so the setting reaches it.
-- Band Steering from the site settings, through `usteer` when it is
-  installed. It asks 2.4 GHz clients to move to 5 GHz with 802.11v requests.
+- Band Steering from the site settings now works through `usteer`, when it
+  is installed. It asks 2.4 GHz clients to move to 5 GHz with 802.11v requests.
   It needs the full `wpad` package and both bands. Balance works like Prefer
   5 GHz. usteer is stopped while Band Steering is off, including right after
   it is installed. If you already run usteer with your own settings, the
@@ -294,24 +294,23 @@ All notable changes to this project are documented in this file.
   settings the controller held back reach the AP without a new Save. The
   first start after this update does this too; the lab sync restarted no
   radio.
-- Probe Response Threshold. A Custom value set under Management Frame Control
-  in the site settings now reaches the radio as `rssi_ignore_probe_request`, so
-  the AP ignores probe requests weaker than it. Off and Auto remove it. The
+- A Custom Probe Response Threshold, set under Management Frame Control in
+  the site settings, now reaches the radio as `rssi_ignore_probe_request`. The
+  AP then ignores probe requests weaker than it. Off and Auto remove it. The
   radio restarts briefly when it changes. The maximum probe response
   retransmission is still not applied: OpenWrt has no matching option.
-- Airtime Fairness. The option under Management Frame Control in the site
-  settings now reaches the radio as `airtime_mode` 1. Off removes it. The
+- Airtime Fairness, under Management Frame Control in the site settings,
+  now reaches the radio as `airtime_mode` 1. Off removes it. The
   radio restarts briefly when it changes.
-- Beacon Interval. A Custom value set under Management Frame Control in the
-  site settings now reaches the radio as `beacon_int`. Auto removes it. The
+- A Custom Beacon Interval, set under Management Frame Control in the site
+  settings, now reaches the radio as `beacon_int`. Auto removes it. The
   radio restarts briefly when the value changes. RTS Threshold and
   fragmentation are still not applied: the lab AP's driver refuses RTS.
-- DTIM Period. The value set under Management Frame Control in the site
-  settings now reaches the AP as `dtim_period` on the managed SSIDs of each
-  radio. Before, it was accepted and ignored. OpenWrt's own default is 2, and
+- The DTIM Period set under Management Frame Control in the site settings
+  now reaches the AP as `dtim_period` on the managed SSIDs of each radio. Before, it was accepted and ignored. OpenWrt's own default is 2, and
   the controller's is 1, so managed SSIDs change to 1 at the next SET that
   carries the setting.
-- Lock to AP. When a client is locked to other APs, the controller sends
+- Lock to AP now works. When a client is locked to other APs, the controller sends
   LOCK_TO_AP_BLOCK to this AP, and the agent bans the client on every SSID
   and band, the same way as Block. LOCK_TO_AP_UNBLOCK lifts it. Block and
   Lock to AP are kept apart, so unlocking a blocked client keeps it blocked.
@@ -327,7 +326,7 @@ All notable changes to this project are documented in this file.
   zone with NAT to the `lan` zone, and points portal SSIDs and openNDS at it.
   No more SSH steps for the portal. Off by default because it changes the
   firewall.
-- OWE (Enhanced Open) SSIDs. When the AP's hostapd has OWE and OpenWrt has
+- OWE (Enhanced Open) SSIDs now work. When the AP's hostapd has OWE and OpenWrt has
   the `owe_transition` option (OpenWrt 25.12), a None SSID with OWE on is
   written as an open SSID plus a hidden OWE SSID named `<name>OWE`. Phones
   that support OWE join the encrypted one, others the open one. It uses two
@@ -336,7 +335,7 @@ All notable changes to this project are documented in this file.
   the controller sends OWE only to APs that do (as `securityMode` 9).
   `OMADA_CAP_OWE=false` turns it off, and OWE SSIDs are then refused as
   before. Clients on the open SSID are listed and counted too.
-- `scripts/setup-openwrt.sh`: a setup wizard. It asks a few questions,
+- There is now a setup wizard, `scripts/setup-openwrt.sh`. It asks a few questions,
   detects the access point (and the JIDU6101 settings), sets a root password
   if there is none, sets the AP's address, writes `.env.ap`, runs the deploy
   script, then walks through adoption and the Device Account password. It
@@ -382,8 +381,8 @@ All notable changes to this project are documented in this file.
   or `OMADA_CAP_80211R=false` turns them off. Unknown version, cipher
   (including TKIP only) or PMF codes are refused. Each SET logs the SSID
   security settings (no keys).
-- `docs/protocol-status.md`: a "Parked work" section listing known gaps
-  that are deliberately on hold, why, and what would unblock them, and the
+- `docs/protocol-status.md` has a "Parked work" section. It lists the known
+  gaps that are on hold on purpose, why, and what would unblock them, and the
   tests that still need a real EAP or switch.
 - `OMADA_DEVICE_MODEL=auto` picks the Omada AP model closest to the AP's
   radios (bands, spatial streams, widest channel, Wi-Fi generation, transmit
@@ -391,8 +390,8 @@ All notable changes to this project are documented in this file.
   fixed model the closest one is logged as a hint. The table holds only those
   facts; `scripts/export-omada-models.sh` and `scripts/gen_omada_models.py`
   regenerate it, and NOTICE and AGENTS.md rule 1 describe what it may hold.
-- README: "Install on an OpenWrt access point", a step-by-step guide from a
-  freshly reset OpenWrt device to an adopted AP.
+- The README has a step-by-step guide, "Install on an OpenWrt access point",
+  that goes from a freshly reset OpenWrt device to an adopted AP.
 - `scripts/deploy-openwrt.sh --env FILE` copies a local settings file to the AP
   as `.env`. The script now installs `python3`, `python3-dotenv` and
   `python3-psutil`, writes the `/usr/bin/open-omada-agent` launcher, and
@@ -475,25 +474,27 @@ All notable changes to this project are documented in this file.
   `iw reg get` reports a DFS region (FCC, ETSI or JP). Under `DFS-UNSET`
   (for example country IN in wireless-regdb) they stay hidden, because
   hostapd cannot run radar detection and would disable the radio.
-- OpenWrt procd service (`scripts/openwrt/open-omada-agent.init`) to start
-  the agent at boot and restart it after a crash. Output goes to the system
+- A procd service (`scripts/openwrt/open-omada-agent.init`) starts the agent
+  at boot and restarts it after a crash. Output goes to the system
   log (`logread -e open_omada`, tagged `open-omada-agent`), not a file in
   `/tmp` (RAM on OpenWrt). `scripts/deploy-openwrt.sh` restarts that service
   when it is enabled.
 - `--workdir DIR` changes to DIR before the agent loads `.env` and its managed
   state file; the procd service uses it to start the agent directly.
-- AP `SET_REQUEST` domain parsing for radios, SSIDs, VLAN, portal policy, LED,
-  and Wi-Fi control LED keys.
-- OpenWrt UCI reconciliation for supported radio/SSID/PSK and opt-in SSID VLAN
-  configuration.
-- Platform capability detection, so unsupported AP features are not
-  acknowledged as applied.
-- DHCP lease backed client inform reporting.
-- Captive portal session lifecycle, nftables policy rendering, and minimal
-  RADIUS PAP authentication primitives.
-- OpenWrt wireless telemetry for `wSettings_*` and `ssidStats_*` inform keys.
-- `FORGET_REQUEST` and `FORGET_REQUEST_NO_RESET` handling.
-- Optional sysfs LED brightness adapter for `led.enable`.
+- The agent reads the radio, SSID, VLAN, portal policy, LED and Wi-Fi
+  control LED keys of an AP `SET_REQUEST`.
+- Supported radio, SSID and PSK settings, and opt-in SSID VLANs, are written
+  to OpenWrt UCI.
+- The agent detects what the platform can do, so it does not report
+  unsupported AP features as applied.
+- Clients from the DHCP lease file are reported in the inform.
+- Captive portal sessions, nftables portal rules, and minimal RADIUS PAP
+  authentication helpers.
+- The inform carries OpenWrt wireless telemetry in the `wSettings_*` and
+  `ssidStats_*` keys.
+- The agent handles `FORGET_REQUEST` and `FORGET_REQUEST_NO_RESET`.
+- `led.enable` can switch the LED through an optional sysfs brightness
+  adapter.
 - Block and Unblock from the controller now work like on an EAP, with no
   setting needed. A blocked client cannot join any SSID on any band until it
   is unblocked. The agent bans the MAC in hostapd on every interface
@@ -908,8 +909,9 @@ All notable changes to this project are documented in this file.
 - `docs/protocol-status.md` is split into one section per feature, with one
   fact per bullet, so each fact can be edited on its own line. The tables now
   link to the sections. No facts were changed.
-- README status table: the agent-built portal guest network, Unauthorize,
-  client actions (Reconnect, Block, Unblock) and single-SSID edits.
+- The README status table now lists the agent-built portal guest network,
+  Unauthorize, client actions (Reconnect, Block, Unblock) and single-SSID
+  edits.
 - `docs/configuration.md`: `OMADA_DEVICE_NAME` is optional. Controller 6.3 lists
   the AP by its MAC, and portal clients see the controller's login page, not
   the openNDS gateway name (Observed: lab portal test, 6.3.0.112).
@@ -935,9 +937,9 @@ All notable changes to this project are documented in this file.
   coding agents.
 - First adoption verifies against factory `admin` / `admin`; the site Device
   Account applies after adoption. `OMADA_DEVICE_IP` is displayed as-is.
-- ECSP protocol and lifecycle docs reworked around Mermaid sequence
-  diagrams for transport, ordering, authentication, configuration,
-  reconnect and managed-rediscovery flows.
+- The ECSP protocol and lifecycle docs now use Mermaid sequence diagrams
+  for transport, ordering, authentication, configuration, reconnect and
+  managed-rediscovery flows.
 - `docs/lab-testing.md`: how to check a change on a lab AP and controller.
   It covers the deploy, the agent log lines to watch, counting controller
   errors, the commands that show the effect on the AP, Force Provision, and
@@ -951,6 +953,11 @@ All notable changes to this project are documented in this file.
   `tests/` has uncommitted changes.
 - `docs/protocol-status.md` records which keys SYSTEM_NEGOTIATION carried on
   a managed reconnect (no `configVersion`, no `sequenceId`).
+- The architecture, lifecycle, protocol overview, wire format and research
+  docs and the ADRs are reworded in plainer English. The lifecycle and
+  protocol overview pages now cover the GET, NOTIFY, Forget and portal auth
+  messages the agent handles, and the architecture page lists every
+  configuration port.
 
 ## 0.1.0-alpha.1 - 2026-08-22
 

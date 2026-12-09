@@ -1,19 +1,19 @@
 # Device Lifecycle
 
-This page covers the lifecycle the reference AP agent implements. Protocol
-exchanges are mostly drawn as Mermaid sequence diagrams, so message direction,
-transport, ordering, and controller state transitions are visible at a glance.
+This page walks through the lifecycle the AP agent implements, from first
+adoption to reconnects. Most exchanges are drawn as Mermaid sequence diagrams,
+so you can see who sends what, over which transport and in what order.
 
 ## Diagram conventions
 
-The docs use three diagram types:
+The docs use three kinds of diagram:
 
-- `sequenceDiagram` for ECSP exchanges and device lifecycle flows;
-- `stateDiagram-v2` for local state transitions;
+- `sequenceDiagram` for ECSP exchanges and lifecycle flows.
+- `stateDiagram-v2` for local state changes.
 - `flowchart` for software architecture and static relationships.
 
-Unless a diagram says otherwise, `UDP` refers to ECSP discovery traffic and
-`TLS/TCP` refers to the ECSP management channel.
+Unless a diagram says otherwise, `UDP` means ECSP discovery traffic and
+`TLS/TCP` means the ECSP management channel.
 
 ## First adoption
 
@@ -64,44 +64,50 @@ sequenceDiagram
 
 ### Discovery
 
-The device sends `DISCOVERY` over UDP. For site-scoped operation,
-`header.dest` is set to the Site ID while `controllerSetting.controllerId`
-retains the logical Controller ID.
+The agent broadcasts `DISCOVERY` over UDP on the LAN, as an EAP does, and
+adopts with the controller that answers. During managed rediscovery it also
+sends each `DISCOVERY` straight to the saved controller. For site-scoped
+operation, `header.dest` is the Site ID and `controllerSetting.controllerId`
+keeps the logical Controller ID.
 
 ### Pre-adoption
 
-The controller returns `PRE_ADOPT_REQUEST` with the TCP management/adoption
-port. The agent uses that port when present instead of a hard-coded value.
+The controller answers with `PRE_ADOPT_REQUEST`, which carries the TCP
+management and adoption port. The agent uses that port when it is there,
+not a fixed one. If the agent knows no controller ID and the request has
+no `header.dest`, it reads the ID from the controller's `/api/info` page. It
+also asks `/api/info` during managed rediscovery when the request carries no
+ID.
 
 ### Pre-connect
 
-The first-adoption request uses `rebuild=0`. The managed reconnect path uses
-`rebuild=1`.
+The first adoption sends `rebuild=0`. A managed reconnect sends `rebuild=1`.
 
 ### Mutual verification
 
-The agent requests the Device Account username when needed. It uses the site
-Device Account it saved at adoption. If none is saved, it uses
-`OMADA_DEVICE_USERNAME` and `OMADA_DEVICE_PASSWORD`.
-Credential rejection is recoverable and does not terminate the supervisor.
+The agent asks for the Device Account username when it needs it. It uses
+the site Device Account it saved at adoption. If none is saved, it uses
+`OMADA_DEVICE_USERNAME` and `OMADA_DEVICE_PASSWORD`. A rejected password is
+not fatal: the supervisor keeps running and tries again.
 
-For a factory-state device (`isFactory=true`) the controller verifies against
-the factory default `admin` / `admin`; the site Device Account applies only after
-adoption has provisioned it (Observed on Controller 6.2.14.11 and 6.3.0.111).
+For a factory-state device (`isFactory=true`), the controller checks the
+factory default `admin` / `admin`. The site Device Account applies only after
+adoption has set it up (Observed on Controller 6.2.14.11 and 6.3.0.111).
 See [Device Account authentication](configuration.md#device-account-authentication).
 
 ### Negotiation and sync
 
-`DEVICE_NEGOTIATION` advertises the reference profile and a conservative
-component map. `SYSTEM_NEGOTIATION` returns controller-side configuration,
-versioning, timing, and component information. The agent acknowledges the
-initial synchronization with `INIT_SYNC_RESULT`.
+`DEVICE_NEGOTIATION` advertises the device profile and a conservative
+component map. `SYSTEM_NEGOTIATION` returns the controller's configuration,
+versions, timing and component information. The agent confirms the initial
+sync with `INIT_SYNC_RESULT`.
 
 ## Managed operation
 
-After `INIT_SYNC_RESULT_ACK`, the device enters its long-lived managed session.
-It sends periodic informs and acknowledges the configuration requests it
-understands.
+After `INIT_SYNC_RESULT_ACK`, the device stays in its managed session. It
+sends informs on a timer and answers each `SET_REQUEST`. The reply carries a
+non-zero `errcode` when the SET has an unsupported key or a setting fails to
+apply. The supported settings in the same SET are still applied.
 
 ```mermaid
 sequenceDiagram
@@ -119,23 +125,32 @@ sequenceDiagram
 
     opt Controller applies configuration
         MGR->>D: SET_REQUEST
-        D->>D: Validate envelope and update config state
-        D-->>MGR: SET_RESPONSE(errcode=0)
+        D->>D: Validate envelope and apply supported settings
+        D-->>MGR: SET_RESPONSE(errcode)
     end
 
-    opt Unsupported or research-stage message
-        MGR->>D: GET / NOTIFY / REPORT-related message
-        D->>D: Log without claiming unsupported behavior
+    opt GET or NOTIFY the agent does not support
+        MGR->>D: GET_REQUEST / NOTIFY_REQUEST
+        D-->>MGR: GET_RESPONSE / NOTIFY_REPLY with an error code
+    end
+
+    opt Controller forgets the device
+        MGR->>D: FORGET_REQUEST
+        D-->>MGR: FORGET_RESPONSE
+        D->>D: Clear managed state and end the session
     end
 ```
 
-The managed loop also persists non-secret reconnect and configuration metadata,
-so a restart does not need a fresh manual adoption.
+The agent does not reply to a `NOTIFY_REQUEST` with `nre=1`. The managed
+loop also handles `EVENT_PORTAL_AUTH` for the captive portal.
+
+The loop saves non-secret reconnect and configuration data as it goes, so a
+restart does not need a new manual adoption.
 
 ## Configuration versions
 
-Two configuration versioning forms have been validated: absolute
-`configVersion` and incremental `configVersionInc`.
+Two forms of configuration version have been validated: the absolute
+`configVersion` and the incremental `configVersionInc`.
 
 ```mermaid
 sequenceDiagram
@@ -161,25 +176,26 @@ sequenceDiagram
 
 ## Restart and reconnect
 
-A successful managed session writes a local state file containing only:
+A successful managed session writes a local state file. It holds only:
 
-- device MAC;
-- controller host and logical identifier;
-- management port;
-- site identifier;
-- Device Account username;
-- last configuration version;
-- last configuration sequence identifier;
-- state schema version and update timestamp.
+- the device MAC
+- the controller host and logical identifier
+- the management port
+- the site identifier
+- the Device Account username
+- the last configuration version
+- the last configuration sequence identifier
+- the ECSP V2 components advertised in that session
+- the state schema version and the time of the last update
 
 The state file holds no password. The site Device Account is kept in a
-separate file, `.omada-device-account-<mac>.json`, readable by root only. It
-holds the password as an MD5 hash.
+separate file, `.omada-device-account-<mac>.json`, that only root can read.
+It holds the password as an MD5 hash.
 
 ### Direct managed reconnect
 
-When persisted state is available, the agent first tries to resume the
-management session directly, without sending a factory-style discovery.
+When it has saved state, the agent first tries to resume the management
+session directly, without a factory-style discovery.
 
 ```mermaid
 sequenceDiagram
@@ -209,12 +225,12 @@ sequenceDiagram
 
 ### Managed rediscovery
 
-A controller can retain the visible device record while expiring transient ECSP
-context. In that case direct pre-connect attempts can be rejected before
-`PRE_CONNECT_INFO_RESPONSE` is emitted.
+A controller can keep the device record you see in its UI while it drops
+the short-lived ECSP context behind it. Direct pre-connect attempts can then
+be rejected before any `PRE_CONNECT_INFO_RESPONSE`.
 
-The supervisor therefore limits direct reconnect attempts and falls back to a
-managed rediscovery using the same MAC with `isFactory=false`.
+So the supervisor allows only a few direct reconnect attempts. After that it
+falls back to a managed rediscovery with the same MAC and `isFactory=false`.
 
 ```mermaid
 sequenceDiagram
@@ -256,8 +272,11 @@ sequenceDiagram
     MGR-->>D: Managed session restored
 ```
 
-This recovery path keeps the already-managed identity, so nobody has to click
-**Adopt** again after a normal process restart.
+This path keeps the identity the controller already manages, so nobody has
+to click **Adopt** again after a normal restart.
+
+A Forget is different. It clears the managed state, and discovery starts
+again as a factory device (`isFactory=true`).
 
 ## Lifecycle summary
 
@@ -273,5 +292,6 @@ stateDiagram-v2
     Rediscovering --> Managed: context recovered
 
     Managed --> Reconnecting: transport/session lost
+    Managed --> Discovering: FORGET clears managed state
     Managed --> [*]: agent stopped
 ```

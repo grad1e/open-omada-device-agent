@@ -1,7 +1,8 @@
 # Research Methodology
 
-Open Omada is an interoperability project. Protocol documentation should be
-reproducible without distributing proprietary vendor code.
+Open Omada exists so that other devices can work with an Omada controller.
+Anyone should be able to reproduce what the protocol docs say without the
+project shipping proprietary vendor code.
 
 ## Evidence levels
 
@@ -9,10 +10,10 @@ Use these labels in issues and protocol notes:
 
 | Label | Meaning |
 | --- | --- |
-| **Observed** | Directly present in a packet capture, controller log, or device output |
-| **Validated** | Reproduced by an independent implementation in a controlled lab |
-| **Inferred** | Strongly suggested by behavior, but not yet independently proven |
-| **Unknown** | Field or state exists but semantics are unresolved |
+| Observed | Seen directly in a packet capture, controller log or device output |
+| Validated | Reproduced by an independent implementation in a controlled lab |
+| Inferred | Strongly suggested by behavior, but not yet proven independently |
+| Unknown | The field or state exists, but what it means is not known yet |
 
 ## Preferred workflow
 
@@ -26,41 +27,41 @@ flowchart LR
     V -->|no| H
 ```
 
-Good evidence includes sanitized:
+Good evidence, with private details removed, includes:
 
-- ECSP message envelopes;
-- packet timing and transport direction;
-- controller state transitions;
-- error codes and message types;
-- minimal reproducible test scripts.
+- ECSP message envelopes
+- packet timing and transport direction
+- controller state changes
+- error codes and message types
+- small test scripts that reproduce the behavior
 
 ## Clean-room boundary
 
 Do not commit:
 
-- decompiled vendor source files;
-- firmware images;
-- vendor certificates or private keys;
-- proprietary web assets;
-- copied implementation bodies from non-public vendor code.
+- decompiled vendor source files
+- firmware images
+- vendor certificates or private keys
+- proprietary web assets
+- code copied from non-public vendor code
 
-Documentation may describe independently discovered wire behavior, field
-names required for interoperability, numeric message IDs, and behavioral
-observations.
+The docs may describe wire behavior you found yourself, the field names
+needed to work with the controller, numeric message IDs, and what you saw
+the controller or device do.
 
 ## Sanitization
 
-Before attaching captures or logs to an issue, remove or replace:
+Before you attach captures or logs to an issue, remove or replace:
 
-- public/private IP addresses when they identify a deployment;
-- controller/site identifiers;
-- usernames;
-- passwords and password-derived secrets;
-- cookies, bearer tokens, session IDs, and API tokens;
-- device serial numbers when sensitive;
-- unrelated client MAC addresses and user traffic.
+- public or private IP addresses that identify a network
+- controller and site identifiers
+- usernames
+- passwords and anything derived from them
+- cookies, bearer tokens, session IDs and API tokens
+- device serial numbers, when they are sensitive
+- MAC addresses of unrelated clients, and user traffic
 
-Prefer synthetic examples such as:
+Use made-up examples such as:
 
 ```text
 controller.example.net

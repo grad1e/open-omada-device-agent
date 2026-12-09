@@ -2,18 +2,17 @@
 
 ## Purpose
 
-ECSP is the device-management protocol between Omada-managed network devices
-and an Omada controller. It carries discovery, adoption,
-authentication, configuration synchronization, periodic telemetry, commands,
-and device notifications.
+ECSP is the protocol an Omada controller uses to manage its devices. It
+carries discovery, adoption, authentication, configuration sync, periodic
+telemetry, commands and device notifications.
 
-Open Omada Device Agent implements the device side of the subset documented
+Open Omada Device Agent implements the device side of the part described
 here.
 
 ## Transport model
 
-The observed lifecycle uses UDP for discovery and a TLS-protected TCP session
-for management. The sequence below shows the transport handoff rather than the
+Discovery runs over UDP, and management over a TCP session inside TLS. The
+diagram below shows only the switch from one transport to the other, not the
 full adoption handshake.
 
 ```mermaid
@@ -35,13 +34,13 @@ sequenceDiagram
     MGR-->>D: Length-prefixed ECSP response
 ```
 
-Port numbers are controller-configurable. Treat them as defaults, not
-protocol constants.
+The controller can change these port numbers. Treat them as defaults, not
+fixed parts of the protocol.
 
 ## ECSP message envelope
 
-Each message contains a `header` object and, when applicable, a `body` object.
-A representative device-to-controller message looks like:
+Each message has a `header` object, and a `body` object when there is
+something to carry. A typical message from the device looks like this:
 
 ```json
 {
@@ -64,29 +63,37 @@ Header fields:
 
 | Field | Meaning |
 | --- | --- |
-| `seq` | Device/message sequence used for correlation in several request/response flows |
+| `seq` | Message sequence number. Several request and response pairs use it to match a reply to its request |
 | `version` | ECSP protocol version string |
-| `verCap` | Bit-capability field for ECSP protocol versions |
+| `verCap` | Bit field of the ECSP protocol versions the sender supports |
 | `device` | Device family, for example `ap` |
 | `mac` | Device MAC address |
 | `type` | Numeric ECSP message type |
-| `error` | Message-level result/error code |
-| `dest` | Controller- or site-scoped destination identifier |
-| `timestamp` | Millisecond timestamp when supplied by the sender |
+| `error` | Result or error code for the whole message |
+| `dest` | Destination identifier, either the controller or a site |
+| `timestamp` | Time in milliseconds, when the sender includes it |
 
-## Message families currently modeled
+## Message types
 
 | Message | Decimal | Hex | Direction in current flow |
 | --- | ---: | ---: | --- |
 | `DISCOVERY` | 1 | `0x000001` | Device → Controller |
 | `PRE_ADOPT_REQUEST` | 2 | `0x000002` | Controller → Device |
 | `PRE_CONNECT_INFO` | 3 | `0x000003` | Device → Controller |
+| `NOTIFY_REQUEST` | 80 | `0x000050` | Both directions |
+| `EVENT_PORTAL_AUTH` | 128 | `0x000080` | Controller → Device |
+| `NOTIFY_REPLY` | 144 | `0x000090` | Device → Controller |
 | `INFORM_REQUEST` | 256 | `0x000100` | Device → Controller |
+| `EVENT_PORTAL_AUTH_RESPONSE` | 352 | `0x000160` | Device → Controller |
 | `INFORM_RESPONSE` | 512 | `0x000200` | Controller → Device |
 | `SET_REQUEST` | 4096 | `0x001000` | Controller → Device |
 | `SET_RESPONSE` | 8192 | `0x002000` | Device → Controller |
+| `FORGET_REQUEST` | 16384 | `0x004000` | Controller → Device |
+| `FORGET_RESPONSE` | 20480 | `0x005000` | Device → Controller |
 | `GET_REQUEST` | 24576 | `0x006000` | Controller → Device |
 | `GET_RESPONSE` | 28672 | `0x007000` | Device → Controller |
+| `FORGET_REQUEST_NO_RESET` | 131072 | `0x020000` | Controller → Device |
+| `FORGET_RESPONSE_NO_RESET` | 196608 | `0x030000` | Device → Controller |
 | `PRE_CONNECT_INFO_RESPONSE` | 1048576 | `0x100000` | Controller → Device |
 | `DEVICE_VERIFY_INFO` | 1048577 | `0x100001` | Device → Controller |
 | `DEVICE_VERIFY_RESPONSE` | 1048578 | `0x100002` | Controller → Device |
@@ -94,19 +101,21 @@ Header fields:
 | `DEVICE_NEGOTIATION` | 1048580 | `0x100004` | Device → Controller |
 | `SYSTEM_NEGOTIATION` | 1048581 | `0x100005` | Controller → Device |
 | `INIT_SYNC_RESULT` | 1048582 | `0x100006` | Device → Controller |
+| `NOTIFY_REQUEST_V2` | 1048583 | `0x100007` | Controller → Device |
+| `NOTIFY_REPLY_V2` | 1048584 | `0x100008` | Device → Controller |
 | `VERIFY_RESULT_ACK` | 1048585 | `0x100009` | Controller → Device |
 | `INIT_SYNC_RESULT_ACK` | 1048586 | `0x10000A` | Controller → Device |
 | `REPORT` | 1376256 | `0x150000` | Device → Controller |
 
-The enum in `adapters/inbound/ecsp/protocol.py` includes additional known identifiers, but implementation
-status is tracked separately in [protocol-status.md](protocol-status.md).
+The enum in `adapters/inbound/ecsp/protocol.py` lists a few more known
+identifiers. What each one does in the agent today is tracked in
+[protocol-status.md](protocol-status.md).
 
 ## Site-scoped discovery
 
-The tested Controller 6.2 and 6.3 families distinguishes a logical controller identifier
-from a site-scoped destination identifier.
-
-The current agent keeps these concepts separate:
+The tested Controller 6.2 and 6.3 releases tell apart a logical controller
+identifier and a site-scoped destination identifier. The agent keeps the two
+apart too:
 
 ```mermaid
 flowchart TD
@@ -119,11 +128,11 @@ flowchart TD
     SID --> DEST
 ```
 
-This matters because a device discovered without the proper site-scoped
-destination can remain in a pending scope that is not surfaced like a normal
-site device.
+This matters because a device discovered without the right site-scoped
+destination can get stuck in a pending scope, where it does not show up like
+a normal site device.
 
-The resulting discovery exchange is:
+The discovery exchange then looks like this:
 
 ```mermaid
 sequenceDiagram
@@ -144,11 +153,11 @@ sequenceDiagram
 
 ## Authentication
 
-The current implementation supports the validated legacy V2 `cipherType=5`
-branch. It derives an uppercase MD5 hex of the password, then uses SHA-256 for
-the request and response proofs.
+The agent supports the legacy V2 `cipherType=5` branch, which has been
+validated. It takes the uppercase MD5 hex of the password, then uses SHA-256
+for the proofs in the request and the response.
 
-Conceptually:
+In outline:
 
 ```text
 password_hash = UPPERHEX(MD5(password))
@@ -156,9 +165,9 @@ first_hash    = UPPERHEX(SHA256(username + password_hash))
 auth          = UPPERHEX(SHA256(first_hash + random_key))
 ```
 
-The handshake is mutual: the device proves knowledge of the configured Device
-Account credential and validates the controller-side proof before reporting
-successful system verification.
+Both sides prove themselves. The device shows it knows the Device Account
+password, and it checks the controller's proof before it reports that system
+verification passed.
 
 ```mermaid
 sequenceDiagram
@@ -177,14 +186,14 @@ sequenceDiagram
     MGR-->>D: VERIFY_RESULT_ACK(error=0)
 ```
 
-This legacy branch exists for interoperability. It is not a recommendation to
-use MD5 in new authentication protocols.
+The agent uses this legacy branch only to work with the controller. Don't
+take it as advice to use MD5 in a new authentication protocol.
 
 ## Capability negotiation
 
-After verification, the device advertises component versions in
-`DEVICE_NEGOTIATION`. The controller returns its configuration and component
-view in `SYSTEM_NEGOTIATION`.
+After verification, the device lists its component versions in
+`DEVICE_NEGOTIATION`. The controller answers with its configuration and its
+view of the components in `SYSTEM_NEGOTIATION`.
 
 ```mermaid
 sequenceDiagram
@@ -201,11 +210,11 @@ sequenceDiagram
     MGR-->>D: INIT_SYNC_RESULT_ACK(error=0)
 ```
 
-Open Omada advertises a component only when the agent applies it. If the agent claims a
-component without implementing its command/inform semantics, the controller can
-provision state the agent cannot apply correctly.
+Open Omada advertises a component only when the agent applies it. If the
+agent claimed a component it does not implement, the controller could send
+settings the agent cannot apply correctly.
 
 ## Lifecycle documentation
 
-The first-adoption, managed reconnect, rediscovery, configuration, and runtime
-sequences are in [Device lifecycle](device-lifecycle.md).
+The first adoption, managed reconnect, rediscovery, configuration and
+runtime sequences are in [Device lifecycle](device-lifecycle.md).
