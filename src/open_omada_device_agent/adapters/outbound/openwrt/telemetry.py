@@ -693,10 +693,12 @@ def _hostapd_ssid_stats(
     raw_clients = hostapd_status.get("clients")
     if not isinstance(raw_clients, Mapping):
         return None
+    # Skip stations hostapd still lists after they left (assoc false), as the
+    # client list does, so clntNum matches the clients sent.
     clients = tuple(
         raw_client
         for raw_client in raw_clients.values()
-        if isinstance(raw_client, Mapping)
+        if isinstance(raw_client, Mapping) and raw_client.get("assoc") is not False
     )
     stats: dict[str, object] = {"ssid": ssid, "clntNum": len(clients)}
     down = sum(_counter(_mapping(client.get("bytes")), "tx", "tx_bytes") for client in clients)
@@ -828,9 +830,20 @@ def _omada_tx_power(value: object) -> str | None:
     return f"{dbm}dBm"
 
 
+def _interface_address(ifname: object, sys_net: Path = Path("/sys/class/net")) -> str | None:
+    """The MAC address of a network interface, from sysfs."""
+    if not isinstance(ifname, str) or not ifname or "/" in ifname:
+        return None
+    try:
+        return (sys_net / ifname / "address").read_text().strip() or None
+    except OSError:
+        return None
+
+
 def _ssid_stats(
     interface: Mapping[str, Any],
     ssid_ids: Mapping[str, int],
+    sys_net: Path = Path("/sys/class/net"),
 ) -> dict[str, object] | None:
     config = _mapping(interface.get("config"))
     ssid = config.get("ssid") or interface.get("ssid")
@@ -841,7 +854,14 @@ def _ssid_stats(
         "ssid": str(ssid),
         "clntNum": _station_count(interface),
     }
-    bssid = interface.get("bssid") or config.get("bssid") or config.get("macaddr")
+    # netifd reports a BSSID only when macaddr is set in UCI; an EAP always
+    # sends one, so fall back to the interface's own address.
+    bssid = (
+        interface.get("bssid")
+        or config.get("bssid")
+        or config.get("macaddr")
+        or _interface_address(interface.get("ifname"), sys_net)
+    )
     if bssid:
         try:
             stats["bssid"] = to_omada(str(bssid))

@@ -72,6 +72,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- INFORM `ssidStats` now always carries the SSID's `bssid`, read from the
+  interface when netifd has none, as an EAP sends. Its client count also
+  leaves out stations hostapd still lists after they left, so it matches
+  the client list.
 - Guest Network clients can no longer reach the AP or LAN hosts at their
   IPv6 link-local (`fe80::`) or IPv4 link-local (`169.254.0.0/16`)
   addresses. ICMPv6 still passes, so the guest's own IPv6 works. Not tested
