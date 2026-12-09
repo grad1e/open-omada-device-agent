@@ -224,6 +224,9 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Non-Stick Roaming now backs off from a client that ignores its roam
+  requests: after 3 requests it waits 10 minutes, then longer, up to an
+  hour. An accepted roam resets it.
 - The AP now sends its telemetry (INFORM) as often as the controller asks,
   as an EAP does: about every 30 seconds on controller 6.3, instead of every
   3 seconds. It also sends one right after each config change, with the

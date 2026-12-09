@@ -73,6 +73,16 @@ LOW_READS = 3  # reads in a row below the level, POLL_SECONDS apart
 SETTLE_SECONDS = 60.0  # leave a client alone for its first minute
 REQUEST_INTERVAL_SECONDS = 60.0
 KICK_BACKOFF_SECONDS = 300.0
+# A client still here after this many requests in a row is asked less often:
+# 10 minutes, then 20 and 40, then at most once an hour, until it accepts a
+# roam. Seen at home: a phone ignored every request for 20 minutes. What an
+# EAP does here is Unknown; these values are a guess (Inferred).
+UNANSWERED_REQUESTS = 3
+UNANSWERED_BACKOFF_SECONDS = 600.0
+UNANSWERED_BACKOFF_MAX_SECONDS = 3600.0
+# Forget a client's count after this long without a request, or when it
+# leaves this AP.
+UNANSWERED_FORGET_SECONDS = 7200.0
 # Both in beacon intervals (about 100 ms each), as usteer sends them.
 VALIDITY_PERIOD = 100
 DISASSOC_TIMER = 100
@@ -137,12 +147,22 @@ class _Client:
 
 
 @dataclass
+class _Unanswered:
+    """Requests a client got in a row without roaming, by MAC across this AP's interfaces."""
+
+    count: int = 0
+    last_request: float = 0.0
+    wait_until: float = 0.0
+
+
+@dataclass
 class NonStickPolicy:
     """Decides which clients to ask to roam; no I/O, so tests can drive it."""
 
     threshold: int = THRESHOLD_DBM
     _clients: dict[tuple[str, str], _Client] = field(default_factory=dict)
     _kicked: dict[str, float] = field(default_factory=dict)
+    _unanswered: dict[str, _Unanswered] = field(default_factory=dict)
 
     def step(
         self,
@@ -155,6 +175,11 @@ class NonStickPolicy:
         requests: list[RoamRequest] = []
         self._kicked = {
             mac: at for mac, at in self._kicked.items() if now - at < KICK_BACKOFF_SECONDS
+        }
+        self._unanswered = {
+            mac: entry
+            for mac, entry in self._unanswered.items()
+            if now - entry.last_request < UNANSWERED_FORGET_SECONDS
         }
         for iface, clients in clients_by_iface.items():
             for mac, info in clients.items():
@@ -176,15 +201,21 @@ class NonStickPolicy:
                     state.low_reads < LOW_READS
                     or now - state.first_seen < SETTLE_SECONDS
                     or (state.last_request is not None and now - state.last_request < REQUEST_INTERVAL_SECONDS)
+                    or now < self._unanswered.get(mac, _Unanswered()).wait_until
                 ):
                     continue
                 disassociate = force and mac not in self._kicked
                 if disassociate:
                     self._kicked[mac] = now
                 state.last_request = now
+                self._count_request(mac, now)
                 requests.append(RoamRequest(iface, mac, signal, disassociate))
         for key in set(self._clients) - seen:
             del self._clients[key]
+        # A client that left this AP did roam (each AP runs its own agent),
+        # so it starts with a clean count if it comes back.
+        here = {mac for _iface, mac in seen}
+        self._unanswered = {mac: entry for mac, entry in self._unanswered.items() if mac in here}
         return requests
 
     def forget_clients(self) -> None:
@@ -199,6 +230,31 @@ class NonStickPolicy:
         """hostapd refused the request: nobody was told to leave, so no back-off."""
         if request.disassociate:
             self._kicked.pop(request.mac, None)
+        entry = self._unanswered.get(request.mac)
+        if entry is not None:
+            entry.count = max(0, entry.count - 1)
+            entry.wait_until = 0.0
+
+    def accepted(self, mac: str) -> None:
+        """The client accepted a roam request: ask it at the usual pace again."""
+        self._unanswered.pop(mac, None)
+
+    def _count_request(self, mac: str, now: float) -> None:
+        entry = self._unanswered.setdefault(mac, _Unanswered())
+        entry.count += 1
+        entry.last_request = now
+        if entry.count >= UNANSWERED_REQUESTS:
+            wait = min(
+                UNANSWERED_BACKOFF_SECONDS * 2 ** (entry.count - UNANSWERED_REQUESTS),
+                UNANSWERED_BACKOFF_MAX_SECONDS,
+            )
+            entry.wait_until = now + wait
+            log.info(
+                "Non-Stick: %s did not roam after %d requests; next request in %d min",
+                mac,
+                entry.count,
+                round(wait / 60),
+            )
 
 
 class OpenWrtSoftRoaming:
@@ -340,6 +396,7 @@ class OpenWrtSoftRoaming:
         if self._watch is not None:
             for roam in self._watch.take():
                 self._leaving[(roam.iface, roam.mac)] = _PendingLeave(now)
+                self._policy.accepted(roam.mac)
         for key, pending in list(self._leaving.items()):
             iface, mac = key
             info = snapshot.get(iface, {}).get(mac)
