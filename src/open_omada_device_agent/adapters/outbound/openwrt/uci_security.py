@@ -1,7 +1,6 @@
 """SSID security UCI: security modes, PSK, OWE, PMF and 802.11r."""
 from __future__ import annotations
 
-import ipaddress
 import re
 
 from ....application.contracts import PlatformCapabilities
@@ -13,6 +12,7 @@ from ....contexts.wireless.domain import (
     WirelessSecurity,
 )
 from ....shared.domain import SecretValue
+from .addresses import is_plain_ip
 from .uci_syntax import _set, _truthy, uci_quote
 
 
@@ -375,11 +375,7 @@ def _coa_errors(security: WirelessSecurity, capabilities: PlatformCapabilities) 
 
 
 def _is_ip(host: str) -> bool:
-    try:
-        ipaddress.ip_address(host)
-        return True
-    except ValueError:
-        return False
+    return is_plain_ip(host)
 
 
 def _valid_radius_host(host: str) -> bool:

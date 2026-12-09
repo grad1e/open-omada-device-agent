@@ -72,6 +72,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A scoped IPv6 address (`fe80::1%zone`) from the controller is now refused
+  in the IPv6 setting, RADIUS server hosts and the portal URL. Text after
+  `%` passed the address check, so it could add a second `uci batch` line
+  (for example one that rewrote `network.lan`). The IPv6 batch also quotes
+  every value now.
 - On a first adoption the agent no longer saves the controller's config
   version before any config is applied. If the session dropped before the
   first full sync applied, the controller could skip sending it again.

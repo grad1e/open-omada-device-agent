@@ -15,6 +15,7 @@ from .... import config
 from ....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ....contexts.clients.domain import ClientPortalState, WirelessClientState
 from ....shared.domain import MacAddress
+from .addresses import is_plain_ip
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
@@ -421,9 +422,7 @@ def _allow_portal_host(
     if parsed is None or not host:
         return fqdns, preauth_rules
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
+    if not is_plain_ip(host):
         if not _HOSTNAME.fullmatch(host):
             log.warning("Portal login page host %r is not a plain host name; not allowed before login", host)
             return fqdns, preauth_rules
