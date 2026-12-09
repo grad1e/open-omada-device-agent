@@ -20,6 +20,10 @@ AP_COMPONENTS_V2: dict[str, str] = {
     "time": "1.0",
     "informInterval": "1.2",
     "devInform": "2.0",
+    # Per-section config sync: the controller marks each section a SET
+    # reply lists, and reads cfgResults from INFORMs. An EAP225 reports
+    # 1.1 (Observed: lab controller log, 2026-12-09).
+    "uiConfigSync": "1.1",
 }
 
 AP_WLAN_COMPONENTS_V2: dict[str, str] = {

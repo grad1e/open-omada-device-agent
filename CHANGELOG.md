@@ -25,6 +25,9 @@ All notable changes to this project are documented in this file.
   The controller keeps it in its AP statistics.
 - The AP now reports its CPU and radio temperatures, CPU use per core, and
   its Wi-Fi send and receive rates, as an EAP does.
+- The controller now shows the config sync result of each section, as for
+  an EAP: the SET reply lists every section, and a reply lost to a dropped
+  connection is sent again after the AP reconnects (`cfgResults`).
 - Each client now has a Wi-Fi mode (for example 11ac or 11ax) and an
   activity rate in the controller, as with an EAP.
 - Clients now get an association time score. The agent times each join from

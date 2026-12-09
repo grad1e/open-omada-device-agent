@@ -237,6 +237,11 @@ Status: 🟡
   - A one-off command (`rogueApScan`) does not start a retry.
   - This also works when the full sync at adoption fails. The agent has no version yet, so it answers the next incremental SET from version 0 instead of failing it.
 - Common controller defaults such as `ssh`, `lldp`, `ipGroup`, `ipv6Group`, `lanSetting`, `logSetting`, and the scheduler globals are accepted as passive when they do not require OpenWrt changes.
+- Per-section results and config sync (`uiConfigSync` 1.1):
+  - The SET reply lists each section it was sent with `{"errCode": n}`, and an SSID section also lists each SSID id: `{"ssid_2G": {"ssid": [{"id": 5, "errCode": 0}], "errCode": 0}}`. This is what an EAP225 replies (Observed: lab controller log, 2026-12-09). The agent applies a SET as a whole, so every section gets the SET's own result.
+  - The agent reports the `uiConfigSync` component at 1.1, as the EAP225 does. With it the controller marks each section listed in a SET reply as applied or failed (Observed: controller 6.3.0.112 code). Sections the controller never sends to the AP show as "not supported" (status INFO) instead of success.
+  - `cfgResults` in INFORM: `{"setResults": [<SET reply>, ...]}`. The EAP225 sent it after a reconnect, with the result of a `lanSetting` SET whose reply never reached the controller (Observed: lab controller log, 2026-12-09). The agent keeps each SET reply until the controller answers an INFORM sent after it. TCP delivers in order, so that answer proves the reply arrived. The first INFORM after a SET reply asks for an answer for this reason. Replies still unconfirmed when a session ends are sent in the next session's first INFORM. At most 16 are kept. When an EAP sends `cfgResults` in other cases is Unknown.
+  - Validated (lab Jio, 2026-12-09, 6.3.0.112): after the change the controller sent a full sync, and every section in the reply ended as success or "not supported", none as failed or configuring. Then the Jio's packets to the controller were dropped right after a full-sync SET arrived, so its reply was lost. After the drop was lifted, the first INFORM of the new session carried `cfgResults` with that reply, the controller answered it, and later INFORMs left it out. No controller errors.
 
 ### WLAN/radio config
 
@@ -1025,7 +1030,7 @@ What would unblock it (est. 1 to 2 hours each):
 2. `guest`: parse the guest network flag from the SSID config and send 1 for its clients.
 3. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
-### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `cfgResults`, `ipv6List`, `wSettings` extras)
+### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `ipv6List`, `wSettings` extras)
 
 Why it is parked:
 
@@ -1033,7 +1038,6 @@ Why it is parked:
   - `cckphyerror` and `ofdmphyerror` in `radioTraffic_*`: counts per INFORM, real values on 2.4 GHz. The lab Jio's driver (mt76) has no PHY error counter in debugfs or `ethtool -S`.
   - `txMulP` and `txMulB` in `radioTraffic_*`: multicast sent per radio. The controller names them multicast packets and multicast traffic. The EAP225's values do not fit packets and bytes (fewer than 4 per packet), and its 2.4 GHz values fell to 0 mid-run, so the unit is Unknown.
   - `chanRec`: the EAP sends it empty, and only the controller's anomaly checks read it.
-  - `cfgResults`: `{"setResults": [...]}`, one entry per recent SET in the shape of a SET reply: `sequenceId`, `configVersion`, `errcode` and an `{"errCode": "0"}` object per section (Observed: EAP225 in the lab controller log, 2026-12-09). The controller reads it only from an AP that reports the `uiConfigSync` component (Observed: controller 6.3.0.112 code). It then tracks a sync state per section (Configuring, Success, Fail). The agent does not report that component, so the controller takes the result from the SET reply alone, and sending `cfgResults` would change nothing.
   - In `wSettings_*`: `chanNf`, `interRxUti`, `region` and `aiRoamingOffset`. Over 420 EAP225 INFORMs (lab logs, 2026-11-25 to 2026-12-09): `chanNf` was -100 or -101 on 5 GHz (the same as that radio's `nf`) and always 0 on 2.4 GHz; `interRxUti` was 0 to 3, mostly on 5 GHz; `aiRoamingOffset` was always 0; `region` was always 841. The controller's INFORM classes have no field for `chanNf` or `interRxUti`, so it drops them (Observed: controller 6.3.0.112 code). It stores `region` and `aiRoamingOffset` with the device. `aiRoamingOffset` belongs to AI roaming, which the agent does not support. What 841 means is Unknown.
   - In `deviceInfo`: `ipv6List`, the AP's IPv6 addresses as strings. The controller keeps them with the device IP. The lab EAPs have IPv6 off (`ipv6Enable` false), and the controller log hides the values, so the string format is Unknown.
 
@@ -1043,8 +1047,7 @@ What would unblock it:
 2. `txMulP`/`txMulB` (est. 1 to 2 hours after the unit is known): find the unit from a controller view that shows them, or from an EAP with steady traffic. Count with an nftables egress counter on each Wi-Fi interface.
 3. `chanRec`: see a real EAP send a non-empty `chanRec` first.
 4. `ipv6List` (est. 2 hours): turn IPv6 on for an EAP in the lab controller and read the value in the API or UI, then send the addresses from `ip -6 addr` on the bridge. The SET key that turns IPv6 on may need handling too.
-5. `cfgResults` (est. 2 to 3 hours): decide first whether the agent should report the `uiConfigSync` component. Then keep the last SET results per section and send them in each INFORM. Check in the lab that a failed section shows as failed and a later good SET clears it. Which INFORMs an EAP sends them in, and when it stops, is Unknown.
-6. `wSettings` `region`: find what 841 stands for (the EAP225 is a US model, the lab country is IN), then send the same code. `chanNf` and `interRxUti` need nothing while the controller drops them.
+5. `wSettings` `region`: find what 841 stands for (the EAP225 is a US model, the lab country is IN), then send the same code. `chanNf` and `interRxUti` need nothing while the controller drops them.
 
 ### Non-Stick removal after an accepted roam
 

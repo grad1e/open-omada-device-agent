@@ -153,11 +153,42 @@ def _set_response_body(
         else applied_version
     )
 
-    return {
+    response: dict[str, Any] = {
         "sequenceId": int(sequence_id),
         "errcode": int(errcode),
         "configVersion": response_version,
     }
+    response.update(_section_results(body, errcode=int(errcode)))
+    return response
+
+
+_SET_META_KEYS = frozenset({"sequenceId", "configVersion", "configVersionInc"})
+
+
+def _section_results(body: dict[str, Any], *, errcode: int) -> dict[str, Any]:
+    """One ``{"errCode": n}`` per config section of the SET, as an EAP replies.
+
+    An EAP225 lists each section it was sent, and for an SSID section each
+    SSID id too: ``{"ssid_2G": {"ssid": [{"id": 5, "errCode": 0}],
+    "errCode": 0}}`` (Observed: lab controller log, 2026-12-09). With the
+    ``uiConfigSync`` component the controller marks each listed section as
+    applied or failed. The agent applies a SET as a whole, so every section
+    gets the SET's own result.
+    """
+    results: dict[str, Any] = {}
+    for key, value in body.items():
+        if key in _SET_META_KEYS or not isinstance(value, dict):
+            continue
+        section: dict[str, Any] = {"errCode": errcode}
+        ssids = value.get("ssid")
+        if key.startswith("ssid_") and isinstance(ssids, list):
+            section["ssid"] = [
+                {"id": item["id"], "errCode": errcode}
+                for item in ssids
+                if isinstance(item, dict) and "id" in item
+            ]
+        results[key] = section
+    return results
 
 
 def _get_response_body(request: dict[str, Any], *, errcode: int = CONFIG_ERROR) -> dict[str, Any]:
