@@ -1534,8 +1534,12 @@ Why it is parked:
 What would unblock it:
 
 1. Done (lab, 2026-12-09): the 15 thresholds and the UI mapping, above.
-2. Watch the EAP225 (1 h, lab): walk a phone between the two APs until it bounces. Check what the EAP sends (`roamRec`, `connRec`, `log`) and whether it refuses or holds the client.
-3. Build (about half a day): count each client's joins and leaves per AP from the hostapd events the agent already watches. When a client passes the thresholds, stop Non-Stick and band steering from moving it for a while, and refuse it for a short time if the EAP does that. Unit tests with a fake hostapd.
+2. Done (lab, 2026-12-09 20:36 to 20:58 IST, controller 6.3.0.112, Ping-Pong on with the threshold at 4): a walk test with two phones (one Android, one iPhone) between the lab Jio and the EAP225, in different rooms. In a first, slow round each phone moved 4 times in 8.5 minutes, below the threshold. In a second round the iPhone moved 6 times in about 2 minutes, and was back on the Jio 2 to 11 s after each time it left. The Android phone moved fewer times. The EAP225 logged two joins for each phone within 30 s. Observed:
+   - The EAP225 accepted every join. Each `connRec` join had auth, association and 4-way handshake all ending in success (`0x10000001`, `0x20000001`, `0x50000001`). Each leave was `0x60010007` (step 3), the same code in the slow and the fast round. So it did not refuse or hold a bouncing client.
+   - It sent no new record. Its only `roamRec` was one in the slow round: `succCnt` 0, `failCnt` 1 for the Android phone. Its channel and transmit power did not change. The controller logged no Ping-Pong event.
+   - Not seen: whether the EAP225 marked the phones at all. A mark may only change something this test did not look at, such as steering. This EAP225's firmware may also ignore the setting (Unknown).
+   - The test was not clean: the Jio's own Non-Stick asked the phones to roam at -76 to -86 dBm, and some moves followed those requests.
+3. Build: only if a real EAP is seen doing something. The EAP225 did nothing visible, so copying an EAP is not possible yet. An agent-only option (Inferred, not EAP behaviour): count each client's joins per AP from hostapd events, and stop Non-Stick and band steering from moving a client that passes the thresholds, so the agent does not add to the bouncing. About half a day, with unit tests using a fake hostapd. Next real data: the same walk with the EAP650 at home.
 4. Lab check (30 min): the bouncing phone settles on one AP, and the agent logs why.
 
 ### AI Roaming
@@ -1550,7 +1554,7 @@ Why it is parked:
 
 What would unblock it:
 
-1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys. Started 2026-12-09 19:15 IST: AI Roaming and Ping-Pong are on in the lab. The SET carried `aiRoaming` 1 and no new keys (Observed).
+1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys. Started 2026-12-09 19:15 IST: AI Roaming and Ping-Pong are on in the lab. The SET carried `aiRoaming` 1 and no new keys (Observed). First value (Observed, lab, 2026-12-09): the EAP225's 5 GHz `aiRoamingOffset` went from 0 to 84 at 20:44, in the first INFORM after two phones joined it, and was 82 from 20:51. Its 2.4 GHz offset stayed 0, and no client was on 2.4 GHz. What the number means is still Unknown.
 2. If the offset changes: work out what it moves (Inferred: a roaming signal threshold), then apply it to Non-Stick's threshold (est. 2 h).
 3. If nothing changes: the EAP225 may not support it. Try the EAP650 at home, and look for a new SET key or component that carries the neighbour data.
 
