@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The agent now notices a controller that stopped answering. Every INFORM
+  asks for a reply, as an EAP does, and after 6 unanswered INFORMs in a row
+  (about 3 minutes) the agent reconnects. With no client connected, the
+  INFORM now says so with empty client lists, as an EAP does.
 - PPSK v3: PPSK profiles now apply their rate limit to each client of the
   SSID and their key expiry (Permanent, Valid Dates, Validity Length,
   Daily). Keys outside their time are removed, and that SSID's clients are

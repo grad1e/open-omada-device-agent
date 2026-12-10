@@ -85,9 +85,15 @@ class InformAssembler:
         # Controller 6.3.0.111 client insights unbox ``rssi`` for every client;
         # hostapd reports a station without ``signal`` for a moment after it
         # (re)associates, so it is reported again from the next inform.
-        clients = (
-            tuple(client for client in self._clients() if client.rssi is not None) if take("clients") else ()
-        )
+        seen = tuple(self._clients()) if take("clients") else None
+        clients = tuple(client for client in seen or () if client.rssi is not None)
+        if seen is not None and not seen:
+            # No client at all: say so with empty lists, as the EAP225 does
+            # (Observed: lab, 6.3.0.112). A client that only lacks ``rssi``
+            # for a moment leaves the lists out instead, so it does not drop
+            # off the controller and come back.
+            body["clients"] = []
+            body["portalAuthClients"] = []
         if clients:
             projected_clients = self._client_projection(clients)
             body["clients"] = projected_clients
@@ -99,8 +105,7 @@ class InformAssembler:
                 for client, projected in zip(clients, projected_clients, strict=False)
                 if client.portal_state is ClientPortalState.AUTHENTICATED
             ]
-            if portal_clients:
-                body["portalAuthClients"] = portal_clients
+            body["portalAuthClients"] = portal_clients
         # One read gives all of these; they share one interval on the EAP.
         wireless_due = [take(family) for family in WIRELESS_FAMILIES]
         if any(wireless_due):

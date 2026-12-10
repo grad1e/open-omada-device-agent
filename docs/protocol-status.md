@@ -213,6 +213,9 @@ Status: 🟡
 
 - `upTime` as `"<days> days HH:MM:SS"` and `lanInfo.rate` as an integer string (Validated: lab, no controller errors).
 - Clients without `rssi` are left out until hostapd reports one.
+- With no client at all, the agent sends `clients: []` and `portalAuthClients: []`, as the EAP225 does (Observed: lab, 6.3.0.112). When there are clients but none has an `rssi` yet, both lists are left out, so a client that is still joining does not drop off the controller and come back.
+- Every INFORM sets `needReply` 1, as the EAP225 does. After 6 unanswered INFORMs in a row (about 3 minutes) the agent drops the session and reconnects, so a controller that went away without closing the connection is noticed.
+  - Validated (lab Jio, 6.3.0.112, 2026-12-10): every INFORM got an INFORM_RESPONSE, with no new controller errors. With the controller's replies dropped on the Jio for 5 minutes, the agent gave up after 6 unanswered INFORMs (about 3 minutes), kept trying, and was back in session within a minute of the replies coming through again.
 - Interval: the agent sends an INFORM every `informInterval.base` × 10 s, from SYSTEM_NEGOTIATION, and one about 1 s after each SET reply so the SET's `cfgResults` are not held back.
   - Wire format (Observed: lab, 6.3.0.112): `informInterval` is a map of steps per INFORM key, for example `{"base": 3, "wSettings_2G": 15, "chanRec": 6, "bSteerRec": 30, ...}`.
   - One step is 10 s (Inferred: the EAP225, given that map, sends about every 30 s, `chanRec` about every 60 s, `wSettings_*` about every 150 s and `bSteerRec` about every 300 s).
@@ -1372,9 +1375,9 @@ What the EAP225 does that the agent does not, ranked by value:
 
    The agent now does the same, except `chanRec`, `mesh`, `roamRec` and `bSteerRec`, which it does not send.
 3. Cost on the AP. One INFORM on a two-radio AP runs about 25 commands. Two collectors each run `ubus call network.wireless status`, hostapd `get_clients`, `iw station dump` and `iw survey dump`. One shared snapshot per INFORM would about halve that (Inferred from the code).
-4. `needReply`. The EAP225 sets `needReply` 1 on every INFORM. The agent sets it only on the first INFORM and after a SET, so it has no way to notice a controller that stopped answering.
+4. Done: `needReply` 1 on every INFORM, with a reconnect after 6 unanswered INFORMs. See [Inform](#inform).
 5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. Partly done: the agent now sends its next INFORM about 1 s after a SET reply, but a full one, not a small one.
-6. Empty lists. The EAP225 sends `clients: []` and `portalAuthClients: []`. The agent leaves out an empty `clients`.
+6. Done: `clients: []` and `portalAuthClients: []` when there is no client. See [Inform](#inform).
 7. Small differences. Only the agent sends `deviceInfo.p2p`, `supportBridge`, `mainMac`, and `wSettings` `staNum` and `busyUti`. It sends `cpuUti` and `memUti` as decimals, while the EAP225 sends whole numbers. The EAP225's INFORM header `seq` keeps counting across reconnects, but the agent's starts again.
 8. Other things seen once (Unknown how much they matter):
    - an EAP SET_RESPONSE without `configVersion`
@@ -1386,8 +1389,7 @@ Doc corrections from the same captures (Observed): `connRec` goes out about ever
 What would unblock it (each step is its own PR, with a lab check: deploy, then 10 minutes with no new controller errors and the AP still online):
 
 1. One telemetry snapshot shared by both collectors (est. 2 h).
-2. `needReply` on every INFORM with a reconnect after a few missed replies, and `clients: []` when empty (est. 1.5 h).
-3. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
+2. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
 
 ### Non-Stick removal after an accepted roam
 

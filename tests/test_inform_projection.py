@@ -121,7 +121,7 @@ def test_only_logged_in_portal_clients_are_reported_as_portal_authed():
 
     body = assembler.build(need_reply=False, uptime=0)
 
-    assert "portalAuthClients" not in body
+    assert body["portalAuthClients"] == []
 
 
 def test_inform_adds_connection_records_when_there_are_some() -> None:
@@ -225,3 +225,31 @@ def test_temperature_and_wifi_rates_move_into_device_info():
     assert body["deviceInfo"]["rxRate"] == 3300
     assert body["deviceInfo"]["cpuDetail"] == {"cpuNum": 2, "cpuUtiArray": [3, 1]}
     assert not {"temp", "txRate", "rxRate"} & body.keys()
+
+
+def _client_assembler(clients):
+    return InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: clients,
+        client_projection=lambda found: [{"mac": "02-00-00-00-00-01"} for _ in found],
+        wireless_projection=lambda: {},
+    )
+
+
+def test_no_client_sends_empty_lists_like_an_eap():
+    body = _client_assembler(()).build(need_reply=True, uptime=1)
+    assert body["clients"] == []
+    assert body["portalAuthClients"] == []
+
+
+def test_client_without_rssi_leaves_the_lists_out():
+    client = WirelessClientState(mac="02:00:00:00:00:01", rssi=None)
+    body = _client_assembler((client,)).build(need_reply=True, uptime=1)
+    assert "clients" not in body
+    assert "portalAuthClients" not in body
+
+
+def test_clients_left_out_when_not_due():
+    body = _client_assembler(()).build(need_reply=True, uptime=1, take=lambda key: key != "clients")
+    assert "clients" not in body

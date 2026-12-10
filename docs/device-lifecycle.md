@@ -117,10 +117,9 @@ sequenceDiagram
     participant MGR as Omada Controller
 
     loop Inform interval
-        D->>MGR: INFORM_REQUEST
-        opt needReply = 1
-            MGR-->>D: INFORM_RESPONSE
-        end
+        D->>MGR: INFORM_REQUEST (needReply = 1)
+        MGR-->>D: INFORM_RESPONSE
+        Note over D: 6 unanswered in a row: reconnect
     end
 
     opt Controller applies configuration
