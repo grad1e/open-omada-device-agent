@@ -529,7 +529,8 @@ Status: 🟡
 - Rate limits: the profile's limit applies to each client of the SSID sections the agent wrote with that profile (`openomada_ppsk_profile`), by MAC, in the nftables netdev table `openomada_ppsk_rates`. An SSID that leaves PPSK loses the limit when it is rebuilt. A per-client meter (`update @set { ether saddr limit rate over N bytes/second }`) gives each client its own limit, so no client list is needed. Upload is counted on ingress of the SSID interfaces and download on egress. A key with a VLAN puts its clients on an interface hostapd adds, such as `phy1-ap1.20` (Observed), so the table also hooks those that exist, and is rebuilt when one appears. Broadcast and multicast frames are not limited. Kbps convert to bytes as for per-client limits (`kbps * 1000 / 8`). If keys of one profile ever had different limits, the lowest is used. A background check loads the table again whenever the interfaces change (name or ifindex), as for the EAP ACL. A per-client limit from the client's own Rate Limit applies too, and the lower one wins.
 - The SET reply lists each profile: `{"ppskV3": {"errCode": 0, "ppsks": [{"id", "errCode"}]}}` (Inferred: controller reply class; it also has `errmsg` and `ssidId`, which the agent leaves out).
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): after the deploy the full sync sent `ppskV3` and the agent wrote both keys of PpskTest from the profile, the second on VLAN 20, on both bands. hostapd's PSK files had 2 entries each. The rate table loaded with 2000 Kbps down and 3 Mbps up on `phy0-ap1` and `phy1-ap1`. The state file was mode 0600. Daily 00:00-01:20: at 01:20:50 the once-a-minute check wrote `none` on both bands, and each PSK file kept one random key, with both SSIDs still on the air. Daily from 01:26: the SET wrote `none`, and at 01:26:52 the check wrote both keys back, with no disconnect. Setting Permanent and the Default limit removed the rate table. 0 new controller errors (only the restart's `CONNECTED_ERROR`).
-- Not tested: a phone joining with a key from PPSK v3, the measured speed under a limit, and a client being disconnected when its key expires (the lab had no PPSK client). See [PPSK v3 phone test](#ppsk-v3-phone-test).
+- Validated (phone test, lab Jio, 6.3.0.112, 2026-12-10): a phone joined PpskTest with a key from PPSK v3. With the profile at 2000 Kbps down and 1000 up, a speed test gave 1.9 Mbps down and 1 Mbps up. With Daily ending at 23:14, the agent wrote `none` on both bands at 23:14, the phone dropped at that minute, and it could not join again ("wrong password"). Set back to Permanent, the keys were written again and the phone joined. The Wi-Fi reload had already dropped the phone, so the agent's own disconnect found 0 clients.
+- Not tested: a key that expires while another key of the same profile stays active.
 
 #### SSID rate limits
 
@@ -541,7 +542,8 @@ Status: 🟡
 - Client Rate Limit: each client of the SSID gets its own limit through a per-client meter, as for PPSK v3. SSID Rate Limit: one limit for all clients of the SSID on that band of this AP. What a real EAP counts is Unknown. Both are in the nftables netdev table `openomada_ssid_rates`, on the SSID's interfaces and the per-VLAN interfaces hostapd adds. Upload is counted on ingress, download on egress. Broadcast and multicast frames are not limited. Kbps convert to bytes as for per-client limits (`kbps * 1000 / 8`). Excess traffic is dropped. A client's own Rate Limit and a PPSK v3 limit apply too, and the lowest wins.
 - The agent saves the limits in `.omada-ssid-rates-<mac>.json`, because an SSID edit sends only that SSID. A full sync replaces them. A background check loads the table again when the interfaces change, as for PPSK v3.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with a Custom Client Rate Limit of 3000 Kbps down and 1600 up and a Custom SSID Rate Limit of 20000 Kbps down on PpskTest, the SET got error 0. The table had a per-client meter of 375000 and 200000 bytes/s and an SSID limit of 2500000 bytes/s on `phy0-ap1` and `phy1-ap1`. After the table was deleted and the agent restarted, it came back from the saved file. 0 controller errors.
-- Not tested: the measured speed of a phone under each limit. See [SSID rate limit phone test](#ssid-rate-limit-phone-test).
+- Validated (phone test, lab Jio, 2026-12-10): with a Client Rate Limit of 3000 Kbps down and 1600 up, a phone measured 2.9 Mbps down and 1.6 Mbps up. With only an SSID Rate Limit of 5000 Kbps down, it measured 4.8 Mbps down, and upload was not limited.
+- Not tested: the SSID Rate Limit shared by two clients at once.
 
 ### Management VLAN config
 
@@ -829,7 +831,8 @@ Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and 
 - Tested:
   - Unit tests: parsing, UCI lines, the exception link and its saved state, the table, and the channel limit.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a SET with `chUtil` 60, `arpCastEn` true and `mode` 7 wrote `proxy_arp`, the limit and the mode on both bands, `SET_RESPONSE` error 0, and the table loaded on `phy0-ap1` and `phy1-ap1`. Temporary counters showed the egress chain sees the SSID's traffic and drops only multicast. The table loads again after an agent restart.
-- Not tested: a client on the SSID (multicast on the air, Bonjour and IPv6 with ND filtered, clients reaching each other with `ap_isolate`), the channel limit under real load, and the exception group on the AP.
+- Observed (lab Jio, 2026-12-10): with mode 7 (IGMP, mDNS, Others) on PpskTest, the Mac on the LAN announced an mDNS service. In 14 seconds 23 mDNS packets went out on the 5 GHz interface of an unfiltered SSID and 1 on PpskTest's. An iPhone on PpskTest still listed the Mac for Screen Mirroring. iPhones can also find a Mac over AWDL, Apple's direct Wi-Fi link, which does not pass through the AP, so this does not show the filter failed (Inferred).
+- Not tested: discovery from a client on the SSID with a device that has no direct link, IPv6 with ND filtered, clients reaching each other with `ap_isolate`, the channel limit under real load, and the exception group on the AP. See [SSID multicast phone test](#ssid-multicast-phone-test).
 - Known limits:
   - A MAC group linked before this version (or while the switch was off) arrives only with the next full sync or group change.
   - Dynamic VLAN and PPSK VLAN interfaces (such as `phy1-ap1.20`) are not filtered.
@@ -1071,10 +1074,10 @@ Status: 🟡
 - Refused: a rule that names an unknown group, a group with port masks (`portMasks`), a bad subnet or protocol, and any rule while `OMADA_CAP_ACL=false`. Groups alone are always accepted, because every full sync sends them.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a Permit rule from two SSIDs to `IPGroup_Any` came in a full sync, loaded as one line on the 4 SSID interfaces, and was saved. The agent answered with no error.
 - Validated (same Jio): `nft -c` accepted the tables built for SSID, network, IP group, IP-Port group and IPv6-Port group rules with TCP, UDP and ICMP.
+- Validated (phone test, lab Jio, 2026-12-10): with the lab rule set to Deny, an Android phone on the SSID could not open an IPv4-only site. Set back to Permit, the site opened again.
 
 Not tested:
 
-- That a Deny rule drops a real client's traffic. The Guest Network uses the same hook and was tested with a phone.
 - IPv6 rules and port groups sent by the controller (only built from captured formats).
 - A full sync with no `acl` key clears all rules. That the controller leaves the key out when there are no rules is Inferred.
 - What a real EAP does with replies, and with traffic between two of its own clients.
@@ -1095,7 +1098,10 @@ Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and 
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): the lab rule (Deny `blocked.example.com` and `*.example.net` on one SSID) started one instance and loaded the tables on both of the SSID's interfaces, with `SET_RESPONSE` error 0. The instance answered 0.0.0.0 for both blocked names, and real addresses for `example.net` and `openwrt.org`. Two phones on the SSID first sent only DNS over TLS. Once port 853 was dropped they sent plain DNS: 13 queries in about a minute were redirected and each got an answer from the instance (conntrack), and the phones stayed connected. A restart left the old instance running, so the agent now stops it at start (BusyBox has no `pkill`). The controller logged no errors.
   - Validated (lab Jio, 2026-12-10, polling and hardening fixes): after a full `wifi` restart the filter was back 7 s later. A killed filter dnsmasq was started again. Adding a URL to the rule gave SET error 0, with one instance on port 5354 that answered `::` for the new name.
 - Permit (Observed: lab Jio, 6.3.0.112, 2026-12-10): switching the lab rule to Permit sent `policy` 1, and the SET reply had no error. With only Permit rules on an SSID the agent stops filtering it, because the default is to allow (logged `URL filter: off`).
-- Not tested: opening a blocked site from a phone, IPv6 DNS, and a phone on an SSID with both Permit and Deny rules.
+- Validated (phone test, lab Jio, 2026-12-10): with `example.org` added to the rule, an Android phone on the SSID could not open it. Android had to have Private DNS set to Automatic, as a fixed Private DNS server failed on the SSID ("private DNS server cannot be accessed").
+- Observed (same test): an iPhone on the SSID still opened `example.org`. It had a DNS app and profile (removed for the test) and sent DNS to public resolvers on port 853, which was dropped, and port 53, which went to the filter. It never asked for `example.org` in plain DNS, so it most likely got the address over DNS over HTTPS or from a cache (Inferred). A phone that uses its own encrypted DNS gets past this filter.
+- Observed: `*.example.net` does not block `example.net` itself. Browsers asked only for `example.net` when `www.example.net` was typed, so the site opened. Add both names to block both.
+- Not tested: IPv6 DNS, and a phone on an SSID with both Permit and Deny rules.
 - Known limits:
   - Only SSIDs bridged into the LAN bridge (`OMADA_OPENWRT_LAN_BRIDGE`, default `br-lan`) are filtered. An SSID on a VLAN bridge is skipped with one warning.
   - If `/tmp/resolv.conf.d/resolv.conf.auto` has no `nameserver` (a static IP with no DNS server set), nothing is redirected and the SET reports an error, so client DNS keeps working.
@@ -1370,8 +1376,6 @@ Known gaps that are not being worked on now, and why.
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
-- [PPSK v3 phone test](#ppsk-v3-phone-test)
-- [SSID rate limit phone test](#ssid-rate-limit-phone-test)
 - [SSID multicast phone test](#ssid-multicast-phone-test)
 - [RADIUS MAC authentication](#radius-mac-authentication)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
@@ -1593,29 +1597,11 @@ What would unblock it:
 
 - Test it on a real EAP (see below), then build the same on OpenWrt (est. 1–2 h if it is TTL-based), or refuse the option while it is unsupported (est. 20 min).
 
-### PPSK v3 phone test
-
-PPSK v3 was checked on the lab Jio without a client (see [PPSK v3](#ppsk-v3-rate-limits-and-expiry)). Whether a phone gets the limit, and is disconnected when its key expires, is not tested. Unblock: a phone and the lab controller (est. 30 min).
-
-1. Set the PPSK profile to Custom limits, 2000 Kbps down and 1 Mbps up, and Permanent.
-2. Join PpskTest with a phone using the first key. Run a speed test: expect about 2 Mbps down and 1 Mbps up.
-3. Set the profile to Daily with an end time 2 minutes from now. Expect the phone to drop at that minute and fail to join again.
-4. Set it back to Permanent: the phone joins again.
-5. Put the profile back to Permanent and Default limits.
-
-### SSID rate limit phone test
-
-[SSID rate limits](#ssid-rate-limits) were checked on the lab Jio without a client. Unblock: a phone (two for the SSID limit) and the lab controller (est. 30 min).
-
-1. Join PpskTest with a phone. Its Client Rate Limit is 3000 Kbps down and 1600 up. Run a speed test: expect about 3 Mbps down and 1.6 Mbps up.
-2. Set the Client Rate Limit to Default and the SSID Rate Limit to 5000 Kbps down. Run a speed test on two phones at once: expect about 5 Mbps down together.
-3. Set both back to Default.
-
 ### SSID multicast phone test
 
-[SSID multicast options](#ssid-multicast-options) were checked on the lab Jio without a client. Unblock: two phones on the lab SSID and the lab controller (est. 45 min).
+[SSID multicast options](#ssid-multicast-options) were checked on the lab Jio, and with one iPhone for mDNS. An iPhone can find a Mac without the AP, so step 1 needs a device that only uses the network, such as a Chromecast or a network printer. Unblock: such a device, two phones on the lab SSID and the lab controller (est. 45 min).
 
-1. On PpskTest, set filtering to mDNS only. Expect AirPlay or Chromecast discovery to fail from a phone on PpskTest and work again with filtering off.
+1. On PpskTest, set filtering to mDNS only. Expect discovery of the Chromecast or printer to fail from a phone on PpskTest and work again with filtering off.
 2. Add one phone's MAC to the exception group. Expect that phone's mDNS to reach the other phone.
 3. With ARP-to-Unicast on (`ap_isolate`), ping one phone from the other: expect replies.
 4. Filter ND: expect the phone to lose its IPv6 address, as the UI warns. Then turn ND off.
