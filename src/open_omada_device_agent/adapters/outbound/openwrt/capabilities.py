@@ -169,6 +169,11 @@ def detect_platform_capabilities(
         # 2025.08.26, two radios) every Disconnect-Request dropped the client
         # and then crashed hostapd, so all Wi-Fi restarted (Observed).
         supports_radius_coa=hostapd_eap and _feature(values, "OMADA_CAP_RADIUS_COA", False),
+        # RADIUS MAC authentication: hostapd's macaddr_acl 2, which OpenWrt
+        # writes for an open or WPA-Personal SSID with an auth_server
+        # (Observed: OpenWrt 25.12 ap.uc iface_ppsk). It needs hostapd's
+        # RADIUS client, so hostapd with EAP.
+        supports_radius_mac_auth=hostapd_eap and _feature(values, "OMADA_CAP_RADIUS_MAC_AUTH", True),
         # SSID VLAN: a bridge per VLAN on an 802.1Q device on br-lan. OpenWrt
         # kernels have 802.1Q built in (Observed: OpenWrt 25.12).
         supports_ssid_vlan=_feature(values, "OMADA_CAP_SSID_VLAN", openwrt and has_uci),
@@ -318,6 +323,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_radius",
         "supports_wpa3_enterprise_192",
         "supports_radius_coa",
+        "supports_radius_mac_auth",
         "supports_ssid_vlan",
         "supports_reboot",
         "supports_ppsk",

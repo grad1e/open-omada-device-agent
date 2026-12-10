@@ -31,6 +31,9 @@ class PlatformCapabilities:
     # RADIUS CoA/Disconnect (hostapd radius_das). Off by default: it crashed
     # hostapd on OpenWrt 25.12 (see capabilities.py).
     supports_radius_coa: bool = False
+    # RADIUS MAC authentication (``macAuth``) on open and WPA-Personal SSIDs:
+    # hostapd asks the RADIUS server about each client's MAC address.
+    supports_radius_mac_auth: bool = False
     supports_ssid_vlan: bool = False
     supports_dynamic_vlan: bool = False
     supports_ppsk: bool = False

@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- RADIUS MAC authentication on open and WPA-Personal SSIDs. hostapd asks
+  the RADIUS server about each client's MAC address. Only the
+  `aabbccddeeff` format with the MAC as password works. Other formats,
+  Empty Password, LDAP and VLAN Assignment are refused. Turn it off with
+  `OMADA_CAP_RADIUS_MAC_AUTH=false`.
 - SSID rate limits: the SSID's Client Rate Limit (each client) and SSID
   Rate Limit (all its clients together). On by default with `nft` and Linux
   5.16 or newer. Turn it off with `OMADA_CAP_SSID_RATE_LIMITS=false`.

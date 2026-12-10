@@ -6,6 +6,8 @@ from collections.abc import Mapping
 
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import (
+    MAC_AUTH_FORMATS,
+    MAC_AUTH_RADIUS,
     SECURITY_WPA_ENTERPRISE,
     PpskKey,
     RadioBand,
@@ -357,7 +359,7 @@ def _enterprise_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities
         errors.append("RADIUS accounting is on, but no accounting server could be read")
     errors.extend(_radius_server_errors("accounting", security.radius_acct_servers))
     if security.radius_mac_auth is not None:
-        errors.append("RADIUS MAC authentication is not supported")
+        errors.append("RADIUS MAC authentication is not supported on a WPA-Enterprise SSID")
     if any(server.radsec for server in (*security.radius_auth_servers, *security.radius_acct_servers)):
         errors.append("RadSec (RADIUS over TLS) is not supported")
     if security.radius_proxy:
@@ -403,6 +405,73 @@ def _radius_server_errors(role: str, servers: tuple[RadiusServer, ...]) -> list[
     if len({(server.port, server.secret.reveal()) for server in servers}) > 1:
         errors.append(f"RADIUS {role} servers with different ports or secrets are not supported on OpenWrt")
     return errors
+
+
+# hostapd sends the client's MAC address as twelve lower-case hex digits,
+# and the same text as the password (Inferred: hostapd ieee802_11_auth.c,
+# RADIUS_ADDR_FORMAT). It has no setting for another format or an empty
+# password, so only that combination is applied.
+MAC_AUTH_HOSTAPD_FORMAT = 0
+
+
+def mac_auth_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities, portal: bool) -> list[str]:
+    """Why RADIUS MAC authentication of an open or WPA-Personal SSID cannot be applied."""
+    auth = wlan.security.radius_mac_auth
+    if auth is None:
+        return []
+    mode = wlan.security.security_mode
+    if mode not in (None, SECURITY_NONE, SECURITY_WPA_PERSONAL) or _owe_requested(wlan):
+        if mode == SECURITY_WPA_ENTERPRISE:
+            return []  # refused with the WPA-Enterprise checks
+        return ["RADIUS MAC authentication is only supported on open and WPA-Personal SSIDs"]
+    if not capabilities.supports_radius_mac_auth:
+        return ["RADIUS MAC authentication needs hostapd with RADIUS (full wpad), or OMADA_CAP_RADIUS_MAC_AUTH is off"]
+    errors = []
+    if auth.auth_type not in (None, MAC_AUTH_RADIUS):
+        errors.append("MAC authentication through LDAP is not supported")
+    if auth.mac_format not in (None, MAC_AUTH_HOSTAPD_FORMAT):
+        shown = MAC_AUTH_FORMATS.get(auth.mac_format, f"code {auth.mac_format}")
+        errors.append(
+            f"MAC Address Format {shown} is not supported: OpenWrt sends {MAC_AUTH_FORMATS[MAC_AUTH_HOSTAPD_FORMAT]}"
+        )
+    if auth.empty_password:
+        errors.append("MAC authentication with an empty password is not supported: OpenWrt sends the MAC as password")
+    if portal:
+        errors.append("MAC authentication together with a portal is not supported")
+    if auth.proxy:
+        errors.append("RADIUS Proxy through the controller is not supported")
+    if not auth.servers:
+        errors.append("RADIUS MAC authentication without a RADIUS server")
+    if any(server.radsec for server in (*auth.servers, *auth.acct_servers)):
+        errors.append("RadSec (RADIUS over TLS) is not supported")
+    errors.extend(_radius_server_errors("authentication", auth.servers))
+    errors.extend(_radius_server_errors("accounting", auth.acct_servers))
+    interim = auth.acct_interim_seconds
+    if interim is not None and interim not in ACCT_INTERIM_RANGE:
+        errors.append(f"accounting interim update period {interim} s is outside 60-86400")
+    nas_id = auth.nas_id or ""
+    if any(char in "\n\r\0" for char in nas_id) or len(nas_id.encode()) > RADIUS_TEXT_MAX_BYTES:
+        errors.append("MAC authentication NAS ID is too long or has a line break")
+    return errors
+
+
+def mac_auth_lines(section: str, wlan: WirelessNetwork) -> tuple[str, ...]:
+    """RADIUS servers for MAC authentication; OpenWrt then writes macaddr_acl 2."""
+    auth = wlan.security.radius_mac_auth
+    if auth is None or not auth.servers:
+        return ()
+    lines = [f"add_list wireless.{section}.auth_server='{uci_quote(server.host)}'" for server in auth.servers]
+    lines.append(_set("wireless", section, "auth_port", str(auth.servers[0].port)))
+    lines.append(_set("wireless", section, "auth_secret", auth.servers[0].secret.reveal()))
+    if auth.acct_servers:
+        lines += [f"add_list wireless.{section}.acct_server='{uci_quote(server.host)}'" for server in auth.acct_servers]
+        lines.append(_set("wireless", section, "acct_port", str(auth.acct_servers[0].port)))
+        lines.append(_set("wireless", section, "acct_secret", auth.acct_servers[0].secret.reveal()))
+        if auth.acct_interim_seconds:
+            lines.append(_set("wireless", section, "acct_interval", str(auth.acct_interim_seconds)))
+    if auth.nas_id:
+        lines.append(_set("wireless", section, "nasid", auth.nas_id))
+    return tuple(lines)
 
 
 def _coa_errors(security: WirelessSecurity, capabilities: PlatformCapabilities) -> list[str]:
