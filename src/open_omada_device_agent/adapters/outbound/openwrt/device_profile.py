@@ -233,6 +233,11 @@ class GenericOpenWrtAccessPointProfile:
             # supportOwe (Observed: Controller 6.3.0.112 ApDevCapV2 field; an
             # AP without it gets the OWE SSID as plain None).
             cap["supportOwe"] = True
+        if self._capabilities.supports_wlan_optimization:
+            # Optimize Now then sends one background scan of every channel
+            # instead of one SET per channel (Observed: lab, 6.3.0.112;
+            # ApDevCapV2 field, and an EAP225-Outdoor on firmware 5.3.1 has it).
+            cap["supportBackground"] = 1
         if self._capabilities.supports_mcast_mgmt:
             # The controller sends an SSID's own multiCast values only to an AP
             # with supportMcastMgmt 1, and its defaults to others (Observed:

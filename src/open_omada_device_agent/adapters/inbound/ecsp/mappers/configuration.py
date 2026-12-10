@@ -507,6 +507,11 @@ def _parse_channel_deploy(raw: Any) -> tuple[ChannelDeployRequest, ...]:
         item = _require_mapping(item, f"channelDeploy.{key}")
         radio_id = _optional_int(item.get("radioId"))
         channel = _optional_int(item.get("channel"))
+        scan_type = _optional_int(item.get("type"))
+        if scan and scan_type == 1 and radio_id is None and channel is None:
+            # Background scan: every radio, every channel (Observed: lab,
+            # 6.3.0.112, {"scanChannel": {"cmdId": 1, "type": 1}}).
+            radio_id, channel = -1, 0
         if radio_id is None or channel is None:
             raise ValueError(f"channelDeploy.{key} needs radioId and channel")
         requests.append(
@@ -515,7 +520,7 @@ def _parse_channel_deploy(raw: Any) -> tuple[ChannelDeployRequest, ...]:
                 radio_id=radio_id,
                 channel=channel,
                 cmd_id=_optional_int(item.get("cmdId")),
-                scan_type=_optional_int(item.get("type")),
+                scan_type=scan_type,
             )
         )
     return tuple(requests)
