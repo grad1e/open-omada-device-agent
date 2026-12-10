@@ -26,7 +26,9 @@ with one of these:
 
 With no `OMADA_CAP_*` line in `.env`, the agent should act as an EAP would:
 it reports every feature the AP can apply and applies what the controller
-sends. A switch is only there to override that default.
+sends, with the two exceptions in AGENTS.md rule 5 (no portal on the uplink
+bridge, and no controller SSH settings). A switch is only there to override
+that default.
 
 - A feature is on by default when the AP has what it needs (packages, kernel,
   hardware). The agent checks this at startup, so a missing tool turns the
