@@ -52,6 +52,11 @@ from .uci_security import (
     ppsk_station_lines,
     stale_ppsk_station_lines,
     _enterprise_lines,
+    coa_lines,
+    COA_CLIENT_OPTION,
+    COA_LOCAL_CLIENT,
+    COA_LOCAL_PORT,
+    coa_wanted,
     mac_auth_errors,
     mac_auth_lines,
     _fast_transition_lines,
@@ -723,10 +728,21 @@ def build_uci_batch(
             off = schedule.ssid_off(ssid_id, band, now)
             lines.extend(_schedule_lines(section, wireless_state[section], off))
     lines.extend(stale_ppsk_station_lines(wireless_state, rebuilt | omitted | set(removed)))
+    coa_ports = _coa_ports(active_wlans, kept, wireless_state)
+    for section in sorted(kept):
+        lines.extend(_kept_coa_lines(section, wireless_state.get(section, {}), coa_ports.get(section)))
     for wlan in active_wlans:
         lines.extend(
             _wlan_lines(
-                wlan, capabilities, portal_network, radios, untagged, device_mac, device_name, controller_host
+                wlan,
+                capabilities,
+                portal_network,
+                radios,
+                untagged,
+                device_mac,
+                device_name,
+                controller_host,
+                coa_port=coa_ports.get(_wlan_section(wlan)),
             )
         )
         band_index = MAC_FILTER_BANDS.get(wlan.band)
@@ -980,6 +996,7 @@ def _wlan_lines(
     device_mac: str = "",
     device_name: str = "",
     controller_host: str = "",
+    coa_port: int | None = None,
 ) -> tuple[str, ...]:
     section = _wlan_section(wlan)
     device = _radio_section(wlan.band, wlan.radio_id, radios or {})
@@ -1036,7 +1053,7 @@ def _wlan_lines(
     elif wlan.security.security_mode == SECURITY_PPSK_WITHOUT_RADIUS and capabilities.supports_ppsk:
         lines.extend(_ppsk_lines(section, wlan))
     elif wlan.security.security_mode == SECURITY_WPA_ENTERPRISE:
-        lines.extend(_enterprise_lines(section, wlan, device_mac, device_name, controller_host))
+        lines.extend(_enterprise_lines(section, wlan, device_mac, device_name, controller_host, coa_port))
     elif _owe_requested(wlan) and capabilities.supports_owe:
         # OpenWrt forces PMF (ieee80211w 2) for owe. With owe_transition it
         # also runs an open SSID with this name and a hidden OWE SSID named
@@ -1137,6 +1154,37 @@ def _missing_radio_errors(
     bands += [advanced.band for advanced in update.radio_advanced]
     bands += [wlan.band for wlan in _active_wlans(update, capabilities)]
     return [f"no wifi-device with the {band.value} band in UCI" for band in dict.fromkeys(bands) if band not in radios]
+
+
+def _coa_ports(
+    active_wlans: Sequence[WirelessNetwork],
+    kept: Mapping[str, RadioBand],
+    wireless_state: Mapping[str, Mapping[str, str]],
+) -> dict[str, int]:
+    """A local CoA port for each SSID section that listens for CoA.
+
+    hostapd crashed after a Disconnect-Request when two SSID sections both
+    listened on port 3799, and each listener finds only the clients of its
+    own SSID section (Observed: lab, OpenWrt 25.12.6, wpad-mbedtls
+    2025.08.26). So each section gets its own local port, and the agent's
+    relay passes requests from port 3799 to all of them (coa_relay.py).
+    """
+    wanted = {_wlan_section(wlan) for wlan in active_wlans if coa_wanted(wlan.security)}
+    listening = {section for section in kept if wireless_state.get(section, {}).get("dae_client")}
+    return {section: COA_LOCAL_PORT + index for index, section in enumerate(sorted(wanted | listening))}
+
+
+def _kept_coa_lines(section: str, options: Mapping[str, str], port: int | None) -> list[str]:
+    """Move a section this SET does not rebuild to its local CoA port."""
+    client = options.get(COA_CLIENT_OPTION) or options.get("dae_client", "")
+    if port is None or not client or client == COA_LOCAL_CLIENT or not options.get("dae_secret"):
+        return []
+    lines = coa_lines(section, client, options.get("dae_secret", ""), port)
+    current = [
+        _set("wireless", section, name, options.get(name, ""))
+        for name in ("dae_client", "dae_secret", "dae_port", COA_CLIENT_OPTION)
+    ]
+    return [] if lines == current else lines
 
 
 def _wlan_section(wlan: WirelessNetwork) -> str:

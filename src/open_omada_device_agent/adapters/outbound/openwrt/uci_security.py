@@ -316,7 +316,13 @@ GROUP_REKEY_RANGE = range(30, 86401)
 ACCT_INTERIM_RANGE = range(60, 86401)
 # RADIUS CoA/Disconnect port. The controller sends no port; 3799 is the
 # RFC 5176 port and OpenWrt's default (Inferred: what an EAP listens on).
+# The agent listens for CoA on the standard port and passes each request to
+# hostapd's per-SSID listeners on local ports from COA_LOCAL_PORT up
+# (coa_relay.py). COA_CLIENT_OPTION keeps the RADIUS server allowed to send.
 COA_PORT = 3799
+COA_LOCAL_PORT = 3800
+COA_LOCAL_CLIENT = "127.0.0.1"
+COA_CLIENT_OPTION = "openomada_coa_client"
 # ``wpaEntNasid.mode`` (Observed): 0 = "Default (TP-Link: MAC Address)",
 # 1 = "Follow Device Name", 2 = "Custom" with ``nasid``.
 NAS_ID_MAC = 0
@@ -560,14 +566,34 @@ def _proxy_errors(
 
 
 
+COA_OPTIONS = ("dae_client", "dae_secret", "dae_port", COA_CLIENT_OPTION)
+
+
+def coa_lines(section: str, client: str, secret: str, port: int) -> list[str]:
+    """hostapd's CoA listener for one SSID section, reached through the relay."""
+    return [
+        _set("wireless", section, "dae_client", COA_LOCAL_CLIENT),
+        _set("wireless", section, "dae_secret", secret),
+        _set("wireless", section, "dae_port", str(port)),
+        _set("wireless", section, COA_CLIENT_OPTION, client),
+    ]
+
+
+def coa_wanted(security: WirelessSecurity) -> bool:
+    """Whether this SSID asks for a CoA listener (hostapd's dae_* options)."""
+    return (
+        security.security_mode == SECURITY_WPA_ENTERPRISE
+        and security.coa_requested
+        and security.coa_secret is not None
+        and bool(security.radius_auth_servers)
+    )
+
+
 def _coa_errors(security: WirelessSecurity, capabilities: PlatformCapabilities) -> list[str]:
     if not security.coa_requested:
         return []
     if not capabilities.supports_radius_coa:
-        return [
-            "RADIUS CoA is off on this AP (it crashed hostapd on OpenWrt 25.12); "
-            "set OMADA_CAP_RADIUS_COA=true to try it"
-        ]
+        return ["RADIUS CoA is off on this AP (OMADA_CAP_RADIUS_COA=false)"]
     secret = security.coa_secret.reveal() if security.coa_secret is not None else ""
     if not secret:
         return ["RADIUS CoA is on, but it has no password"]
@@ -624,7 +650,12 @@ def _nas_identifier(security: WirelessSecurity, device_mac: str, device_name: st
 
 
 def _enterprise_lines(
-    section: str, wlan: WirelessNetwork, device_mac: str = "", device_name: str = "", controller_host: str = ""
+    section: str,
+    wlan: WirelessNetwork,
+    device_mac: str = "",
+    device_name: str = "",
+    controller_host: str = "",
+    coa_port: int | None = None,
 ) -> tuple[str, ...]:
     security = wlan.security
     encryption = _enterprise_encryption(wlan)
@@ -636,12 +667,8 @@ def _enterprise_lines(
         lines += _radius_lines(section, "acct", acct, security.radius_proxy, controller_host)
         if security.acct_interim_seconds:
             lines.append(_set("wireless", section, "acct_interval", str(security.acct_interim_seconds)))
-    if security.coa_requested and security.coa_secret is not None:
-        lines += [
-            _set("wireless", section, "dae_client", auth[0].host),
-            _set("wireless", section, "dae_secret", security.coa_secret.reveal()),
-            _set("wireless", section, "dae_port", str(COA_PORT)),
-        ]
+    if coa_port is not None and coa_wanted(security):
+        lines += coa_lines(section, auth[0].host, security.coa_secret.reveal(), coa_port)
     nas_id = _nas_identifier(security, device_mac, device_name)
     if nas_id:
         lines.append(_set("wireless", section, "nasid", nas_id))
