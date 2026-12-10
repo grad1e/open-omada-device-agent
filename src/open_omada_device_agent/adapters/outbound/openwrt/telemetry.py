@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from ....contexts.clients.domain import ClientRadioBand, WirelessClientState
+from ....contexts.clients.domain import ClientRadioBand, ClientReadIncomplete, WirelessClientState
 from ....contexts.wireless.domain import RadioBand
 from ....shared.domain import MacAddress
 from ....util.mac_format import to_omada
@@ -262,15 +262,15 @@ class OpenWrtHostapdClientTelemetry:
         try:
             result = self._runner.run(["ubus", "call", "network.wireless", "status"])
         except OSError:
-            return ()
+            raise ClientReadIncomplete("ubus network.wireless status failed")
         if result.returncode != 0 or not result.stdout.strip():
-            return ()
+            raise ClientReadIncomplete("ubus network.wireless status failed")
         try:
             status = json.loads(result.stdout)
         except json.JSONDecodeError:
-            return ()
+            raise ClientReadIncomplete("ubus network.wireless status failed")
         if not isinstance(status, Mapping):
-            return ()
+            raise ClientReadIncomplete("ubus network.wireless status failed")
 
         clients: list[WirelessClientState] = []
         interfaces = hostapd_interfaces(status, self._runner)
@@ -310,6 +310,10 @@ class OpenWrtHostapdClientTelemetry:
             clients = list(with_association_times(clients, self._association_times.times()))
         if self._activity is not None:
             clients = list(self._activity.apply(clients, complete=complete))
+        if not clients and (not complete or not interfaces):
+            # A failed read, or one during a Wi-Fi reload with no hostapd
+            # interface yet, must not tell the controller every client left.
+            raise ClientReadIncomplete("no hostapd interface answered")
         return tuple(sorted(clients, key=lambda client: client.mac))
 
     def _station_connected_seconds(self, ifname: str) -> dict[str, int]:

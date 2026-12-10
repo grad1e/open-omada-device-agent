@@ -121,7 +121,8 @@ def test_only_logged_in_portal_clients_are_reported_as_portal_authed():
 
     body = assembler.build(need_reply=False, uptime=0)
 
-    assert body["portalAuthClients"] == []
+    # Left out, not [], so a failed openNDS read cannot log guests out.
+    assert "portalAuthClients" not in body
 
 
 def test_inform_adds_connection_records_when_there_are_some() -> None:
@@ -253,3 +254,25 @@ def test_client_without_rssi_leaves_the_lists_out():
 def test_clients_left_out_when_not_due():
     body = _client_assembler(()).build(need_reply=True, uptime=1, take=lambda key: key != "clients")
     assert "clients" not in body
+
+
+def test_a_failed_client_read_leaves_the_lists_out():
+    from open_omada_device_agent.contexts.clients.domain import ClientReadIncomplete
+
+    def fail():
+        raise ClientReadIncomplete("ubus failed")
+
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=fail,
+        client_projection=lambda clients: [],
+        wireless_projection=lambda: {},
+    )
+    body = assembler.build(need_reply=False, uptime=0)
+    assert "clients" not in body and "portalAuthClients" not in body
+
+
+def test_no_client_at_all_sends_empty_lists():
+    body = _assembler().build(need_reply=False, uptime=0)
+    assert body["clients"] == [] and body["portalAuthClients"] == []

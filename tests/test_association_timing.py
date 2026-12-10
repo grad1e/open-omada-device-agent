@@ -3,6 +3,9 @@ from __future__ import annotations
 import json
 import threading
 
+import pytest
+
+from open_omada_device_agent.contexts.clients.domain import ClientReadIncomplete
 from open_omada_device_agent.adapters.outbound.openwrt.association_timing import (
     MAX_JOINS,
     PENDING_SECONDS,
@@ -223,7 +226,8 @@ def test_failed_read_keeps_join_times() -> None:
     clock.now += 0.030
     times.handle("phy1-ap0", HostapdEvent("sta-authorized", MAC))
 
-    assert OpenWrtHostapdClientTelemetry(_FailingRunner(), times).collect() == ()
+    with pytest.raises(ClientReadIncomplete):
+        OpenWrtHostapdClientTelemetry(_FailingRunner(), times).collect()
     assert times.times() == {MAC: 30}
     times.watch([])
 
