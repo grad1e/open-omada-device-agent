@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- RADIUS Proxy: with Proxy on in the RADIUS profile, the AP sends RADIUS
+  to the controller's RADIUS Proxy Server, which forwards it. Works for
+  WPA-Enterprise and RADIUS MAC authentication. Turn it off with
+  `OMADA_CAP_RADIUS_PROXY=false`.
 - RADIUS MAC authentication on open and WPA-Personal SSIDs. hostapd asks
   the RADIUS server about each client's MAC address. Only the
   `aabbccddeeff` format with the MAC as password works. Other formats,

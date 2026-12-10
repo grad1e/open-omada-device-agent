@@ -95,8 +95,11 @@ class OpenWrtUciAdapter:
         device_name: str | None = None,
         ppsk_profiles: PpskProfileStore | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        controller_host: Callable[[], str | None] | None = None,
     ) -> None:
         self._sleep = sleep
+        # RADIUS Proxy: the controller's address, where the AP sends RADIUS.
+        self._controller_host_source = controller_host
         self._runner = runner or SubprocessRunner()
         # PPSK v3 profiles: fill each SSID's keys and follow key expiry.
         self._ppsk = ppsk_profiles
@@ -139,7 +142,9 @@ class OpenWrtUciAdapter:
         if capacity_warning:
             log.warning(capacity_warning)
         errors = validate_update(
-            self._ppsk.with_all_keys(update) if self._ppsk is not None else update, capabilities
+            self._ppsk.with_all_keys(update) if self._ppsk is not None else update,
+            capabilities,
+            self._controller_host(),
         )
         for wlan in update.wlans:
             log.info(
@@ -231,6 +236,7 @@ class OpenWrtUciAdapter:
             clean_vlans=read_state is not None,
             device_mac=self._device_mac,
             device_name=self._device_name,
+            controller_host=self._controller_host(),
         )
         if not batch:
             self._commit_state(mac_filter, schedule)
@@ -484,6 +490,10 @@ class OpenWrtUciAdapter:
             return None
         return parse_uci_show(result.stdout)
 
+    def _controller_host(self) -> str:
+        source = self._controller_host_source
+        return (source() or "") if source is not None else ""
+
     def _current_htmodes(
         self,
         update: ApplyDeviceConfigurationCommand,
@@ -504,6 +514,7 @@ class OpenWrtUciAdapter:
 def validate_update(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
+    controller_host: str = "",
 ) -> tuple[str, ...]:
     errors: list[str] = []
     if (update.radios or update.wlans) and not capabilities.supports_wlan_config:
@@ -528,7 +539,7 @@ def validate_update(
         errors.extend(ssid_condition_errors(wlan.condition, capabilities))
         if wlan.portal.enabled and not capabilities.supports_portal:
             errors.append("portal WLAN requested but platform capability is disabled")
-        errors.extend(_security_mode_errors(wlan, capabilities))
+        errors.extend(_security_mode_errors(wlan, capabilities, controller_host))
         if _wlan_psk_key(wlan) is not None:
             errors.extend(_psk_errors(wlan, capabilities))
         if wlan.load_balance and not capabilities.supports_80211k:
@@ -541,7 +552,7 @@ def validate_update(
             wlan.security.radius_auth is not None or wlan.security.radius_accounting is not None
         ):
             errors.append("RADIUS for an SSID is only supported with WPA-Enterprise")
-        errors.extend(mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled))
+        errors.extend(mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled, controller_host=controller_host))
     if update.radio_advanced and not capabilities.supports_wlan_config:
         errors.append("platform does not support WLAN configuration")
     for advanced in update.radio_advanced:
@@ -593,6 +604,7 @@ def build_uci_batch(
     clean_vlans: bool = True,
     device_mac: str = "",
     device_name: str = "",
+    controller_host: str = "",
 ) -> tuple[str, ...]:
     lines: list[str] = []
     mac_filter = mac_filter or MacFilterState()
@@ -709,7 +721,9 @@ def build_uci_batch(
     lines.extend(stale_ppsk_station_lines(wireless_state, rebuilt | omitted | set(removed)))
     for wlan in active_wlans:
         lines.extend(
-            _wlan_lines(wlan, capabilities, portal_network, radios, untagged, device_mac, device_name)
+            _wlan_lines(
+                wlan, capabilities, portal_network, radios, untagged, device_mac, device_name, controller_host
+            )
         )
         band_index = MAC_FILTER_BANDS.get(wlan.band)
         if band_index is not None:
@@ -961,6 +975,7 @@ def _wlan_lines(
     untagged: str = "lan",
     device_mac: str = "",
     device_name: str = "",
+    controller_host: str = "",
 ) -> tuple[str, ...]:
     section = _wlan_section(wlan)
     device = _radio_section(wlan.band, wlan.radio_id, radios or {})
@@ -1017,7 +1032,7 @@ def _wlan_lines(
     elif wlan.security.security_mode == SECURITY_PPSK_WITHOUT_RADIUS and capabilities.supports_ppsk:
         lines.extend(_ppsk_lines(section, wlan))
     elif wlan.security.security_mode == SECURITY_WPA_ENTERPRISE:
-        lines.extend(_enterprise_lines(section, wlan, device_mac, device_name))
+        lines.extend(_enterprise_lines(section, wlan, device_mac, device_name, controller_host))
     elif _owe_requested(wlan) and capabilities.supports_owe:
         # OpenWrt forces PMF (ieee80211w 2) for owe. With owe_transition it
         # also runs an open SSID with this name and a hidden OWE SSID named
@@ -1028,7 +1043,7 @@ def _wlan_lines(
     else:
         lines.append(_set("wireless", section, "encryption", "none"))
     if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
-        lines.extend(mac_auth_lines(section, wlan))
+        lines.extend(mac_auth_lines(section, wlan, controller_host))
     if _dynamic_vlan(wlan) and capabilities.supports_dynamic_vlan:
         lines.extend(_dynamic_vlan_lines(section))
     if wlan.load_balance:

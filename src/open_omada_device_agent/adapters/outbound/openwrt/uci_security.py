@@ -11,6 +11,7 @@ from ....contexts.wireless.domain import (
     SECURITY_WPA_ENTERPRISE,
     PpskKey,
     RadioBand,
+    RadiusProxy,
     RadiusServer,
     WirelessNetwork,
     WirelessSecurity,
@@ -62,7 +63,9 @@ def _wlan_psk_key(wlan: WirelessNetwork) -> SecretValue | None:
     return key if key is not None and key.reveal() else None
 
 
-def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+def _security_mode_errors(
+    wlan: WirelessNetwork, capabilities: PlatformCapabilities, controller_host: str = ""
+) -> list[str]:
     security = wlan.security
     mode = security.security_mode
     if _owe_requested(wlan):
@@ -76,7 +79,7 @@ def _security_mode_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilit
     if mode is None:
         return []
     if mode == SECURITY_WPA_ENTERPRISE:
-        return [f"SSID {wlan.name!r}: {error}" for error in _enterprise_errors(wlan, capabilities)]
+        return [f"SSID {wlan.name!r}: {error}" for error in _enterprise_errors(wlan, capabilities, controller_host)]
     if mode == SECURITY_PPSK_WITHOUT_RADIUS and capabilities.supports_ppsk:
         return [f"SSID {wlan.name!r}: {error}" for error in _ppsk_errors(wlan, capabilities)]
     if mode == SECURITY_PPSK_WITHOUT_RADIUS:
@@ -339,7 +342,9 @@ def _enterprise_encryption(wlan: WirelessNetwork) -> str:
     return ENTERPRISE_ENCRYPTION[key]
 
 
-def _enterprise_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+def _enterprise_errors(
+    wlan: WirelessNetwork, capabilities: PlatformCapabilities, controller_host: str = ""
+) -> list[str]:
     """Why OpenWrt cannot apply this WPA-Enterprise SSID. Never echoes a secret."""
     security = wlan.security
     if not capabilities.supports_wpa_enterprise:
@@ -362,8 +367,16 @@ def _enterprise_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities
         errors.append("RADIUS MAC authentication is not supported on a WPA-Enterprise SSID")
     if any(server.radsec for server in (*security.radius_auth_servers, *security.radius_acct_servers)):
         errors.append("RadSec (RADIUS over TLS) is not supported")
-    if security.radius_proxy:
-        errors.append("RADIUS Proxy through the controller is not supported")
+    errors.extend(
+        _proxy_errors(
+            security.radius_proxy,
+            (*security.radius_auth_servers, *security.radius_acct_servers),
+            controller_host,
+            capabilities,
+        )
+    )
+    if security.radius_proxy is not None and security.coa_requested:
+        errors.append("RADIUS CoA together with RADIUS Proxy is not supported")
     interim = security.acct_interim_seconds
     if security.acct_interim_requested and interim is None:
         errors.append("accounting interim update is on, but no interval was sent")
@@ -414,7 +427,9 @@ def _radius_server_errors(role: str, servers: tuple[RadiusServer, ...]) -> list[
 MAC_AUTH_HOSTAPD_FORMAT = 0
 
 
-def mac_auth_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities, portal: bool) -> list[str]:
+def mac_auth_errors(
+    wlan: WirelessNetwork, capabilities: PlatformCapabilities, portal: bool, controller_host: str = ""
+) -> list[str]:
     """Why RADIUS MAC authentication of an open or WPA-Personal SSID cannot be applied."""
     auth = wlan.security.radius_mac_auth
     if auth is None:
@@ -438,8 +453,7 @@ def mac_auth_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities, p
         errors.append("MAC authentication with an empty password is not supported: OpenWrt sends the MAC as password")
     if portal:
         errors.append("MAC authentication together with a portal is not supported")
-    if auth.proxy:
-        errors.append("RADIUS Proxy through the controller is not supported")
+    errors.extend(_proxy_errors(auth.proxy, (*auth.servers, *auth.acct_servers), controller_host, capabilities))
     if not auth.servers:
         errors.append("RADIUS MAC authentication without a RADIUS server")
     if any(server.radsec for server in (*auth.servers, *auth.acct_servers)):
@@ -455,23 +469,95 @@ def mac_auth_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities, p
     return errors
 
 
-def mac_auth_lines(section: str, wlan: WirelessNetwork) -> tuple[str, ...]:
+def mac_auth_lines(section: str, wlan: WirelessNetwork, controller_host: str = "") -> tuple[str, ...]:
     """RADIUS servers for MAC authentication; OpenWrt then writes macaddr_acl 2."""
     auth = wlan.security.radius_mac_auth
     if auth is None or not auth.servers:
         return ()
-    lines = [f"add_list wireless.{section}.auth_server='{uci_quote(server.host)}'" for server in auth.servers]
-    lines.append(_set("wireless", section, "auth_port", str(auth.servers[0].port)))
-    lines.append(_set("wireless", section, "auth_secret", auth.servers[0].secret.reveal()))
+    lines = _radius_lines(section, "auth", auth.servers, auth.proxy, controller_host)
     if auth.acct_servers:
-        lines += [f"add_list wireless.{section}.acct_server='{uci_quote(server.host)}'" for server in auth.acct_servers]
-        lines.append(_set("wireless", section, "acct_port", str(auth.acct_servers[0].port)))
-        lines.append(_set("wireless", section, "acct_secret", auth.acct_servers[0].secret.reveal()))
+        lines += _radius_lines(section, "acct", auth.acct_servers, auth.proxy, controller_host)
         if auth.acct_interim_seconds:
             lines.append(_set("wireless", section, "acct_interval", str(auth.acct_interim_seconds)))
     if auth.nas_id:
         lines.append(_set("wireless", section, "nasid", auth.nas_id))
     return tuple(lines)
+
+
+# RADIUS Proxy: the AP sends RADIUS to the controller's RADIUS Proxy Server,
+# with the profile's secret, and names the profile and the real server in one
+# TP-Link Vendor-Specific attribute (vendor 11863): 11 the profile's
+# ``proxyId`` (text), 12 the server's address (text), 13 its port (integer).
+# Without 11 or 12 the controller drops the request (Observed: lab,
+# Controller 6.3.0.112, Access-Request and Accounting-Request sent by hand).
+# OpenWrt joins the items of ``radius_*_req_attr`` with spaces on one hostapd
+# line, so all three go into a single attribute (Observed: OpenWrt 25.12
+# common.uc ``append``; the controller accepted the combined form).
+TPLINK_VENDOR_ID = 11863
+PROXY_VSA_ID = 11
+PROXY_VSA_SERVER = 12
+PROXY_VSA_PORT = 13
+# A RADIUS attribute value holds at most 253 bytes: the vendor id (4), the
+# port (6) and two headers (4) leave 239 for the id and the address.
+PROXY_TEXT_MAX_BYTES = 239
+
+
+def _proxy_sub(vendor_type: int, value: bytes) -> bytes:
+    return bytes((vendor_type, len(value) + 2)) + value
+
+
+def proxy_attribute(proxy: RadiusProxy, server: RadiusServer) -> str:
+    """hostapd's ``radius_*_req_attr`` value (``26:x:<hex>``) for RADIUS Proxy."""
+    value = (
+        TPLINK_VENDOR_ID.to_bytes(4, "big")
+        + _proxy_sub(PROXY_VSA_ID, proxy.proxy_id.encode())
+        + _proxy_sub(PROXY_VSA_SERVER, server.host.encode())
+        + _proxy_sub(PROXY_VSA_PORT, server.port.to_bytes(4, "big"))
+    )
+    return f"26:x:{value.hex()}"
+
+
+def _radius_lines(
+    section: str, role: str, servers: tuple[RadiusServer, ...], proxy: RadiusProxy | None, controller_host: str
+) -> list[str]:
+    """``<role>_server``, ``_port`` and ``_secret`` (``role`` is auth or acct)."""
+    if proxy is None:
+        lines = [f"add_list wireless.{section}.{role}_server='{uci_quote(server.host)}'" for server in servers]
+        lines.append(_set("wireless", section, f"{role}_port", str(servers[0].port)))
+    else:
+        # The controller forwards to the server named in the attribute, so
+        # hostapd's failover to a second server does not happen.
+        lines = [
+            f"add_list wireless.{section}.{role}_server='{uci_quote(controller_host)}'",
+            _set("wireless", section, f"{role}_port", str(proxy.port)),
+            f"add_list wireless.{section}.radius_{role}_req_attr='{proxy_attribute(proxy, servers[0])}'",
+        ]
+    lines.append(_set("wireless", section, f"{role}_secret", servers[0].secret.reveal()))
+    return lines
+
+
+def _proxy_errors(
+    proxy: RadiusProxy | None,
+    servers: tuple[RadiusServer, ...],
+    controller_host: str,
+    capabilities: PlatformCapabilities,
+) -> list[str]:
+    if proxy is None:
+        return []
+    if not capabilities.supports_radius_proxy:
+        return ["RADIUS Proxy is off on this AP (OMADA_CAP_RADIUS_PROXY)"]
+    errors = []
+    if not _is_ip(controller_host):
+        errors.append("RADIUS Proxy needs the controller's IP address, which the agent does not know yet")
+    if not 1 <= proxy.port <= 65535:
+        errors.append("RADIUS Proxy has no valid port")
+    proxy_id = proxy.proxy_id
+    if not proxy_id or not proxy_id.isascii() or not proxy_id.isprintable():
+        errors.append("RADIUS Proxy id from the controller is empty or not plain text")
+    elif any(len(proxy_id.encode()) + len(server.host.encode()) > PROXY_TEXT_MAX_BYTES for server in servers):
+        errors.append("RADIUS Proxy id and server address are too long for one RADIUS attribute")
+    return errors
+
 
 
 def _coa_errors(security: WirelessSecurity, capabilities: PlatformCapabilities) -> list[str]:
@@ -538,20 +624,16 @@ def _nas_identifier(security: WirelessSecurity, device_mac: str, device_name: st
 
 
 def _enterprise_lines(
-    section: str, wlan: WirelessNetwork, device_mac: str = "", device_name: str = ""
+    section: str, wlan: WirelessNetwork, device_mac: str = "", device_name: str = "", controller_host: str = ""
 ) -> tuple[str, ...]:
     security = wlan.security
     encryption = _enterprise_encryption(wlan)
     auth = security.radius_auth_servers
     lines = [_set("wireless", section, "encryption", encryption)]
-    lines += [f"add_list wireless.{section}.auth_server='{uci_quote(server.host)}'" for server in auth]
-    lines.append(_set("wireless", section, "auth_port", str(auth[0].port)))
-    lines.append(_set("wireless", section, "auth_secret", auth[0].secret.reveal()))
+    lines += _radius_lines(section, "auth", auth, security.radius_proxy, controller_host)
     acct = security.radius_acct_servers
     if acct:
-        lines += [f"add_list wireless.{section}.acct_server='{uci_quote(server.host)}'" for server in acct]
-        lines.append(_set("wireless", section, "acct_port", str(acct[0].port)))
-        lines.append(_set("wireless", section, "acct_secret", acct[0].secret.reveal()))
+        lines += _radius_lines(section, "acct", acct, security.radius_proxy, controller_host)
         if security.acct_interim_seconds:
             lines.append(_set("wireless", section, "acct_interval", str(security.acct_interim_seconds)))
     if security.coa_requested and security.coa_secret is not None:

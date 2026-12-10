@@ -191,6 +191,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_WPA3_ENTERPRISE_192` | auto when WPA-Enterprise is on and `hostapd -vsuiteb192` succeeds | Accept WPA3-Enterprise 192-bit SSIDs (`wpa3-192`) |
 | `OMADA_CAP_RADIUS_COA` | `false` | Write the RADIUS profile's CoA (Disconnect) settings as `dae_*`. Off by default: in the lab a Disconnect-Request crashed hostapd and restarted all Wi-Fi when the SSID was on two radios. On one radio it worked. When off, an SSID whose profile has CoA on is refused |
 | `OMADA_CAP_RADIUS_MAC_AUTH` | same as `OMADA_CAP_RADIUS` | Apply RADIUS MAC authentication on open and WPA-Personal SSIDs: OpenWrt then sets hostapd's `macaddr_acl 2`. Only the `aabbccddeeff` format without Empty Password works. When off, those SSIDs are refused |
+| `OMADA_CAP_RADIUS_PROXY` | same as `OMADA_CAP_RADIUS` | Apply a RADIUS profile's RADIUS Proxy: the AP sends RADIUS to the controller's RADIUS Proxy Server with a TP-Link attribute naming the real server. When off, those SSIDs are refused |
 | `OMADA_CAP_RADIUS` | same as `OMADA_CAP_WPA_ENTERPRISE` | Write the SSID's RADIUS authentication and accounting servers. When off, WPA-Enterprise SSIDs are refused |
 | `OMADA_CAP_80211R` | auto when `hostapd -v11r` succeeds | Accept 802.11r fast roaming (FT-PSK and FT-SAE) |
 | `OMADA_CAP_80211K` | auto on OpenWrt with `uci` and hostapd installed | Accept the SSID's Load Balance setting and write `ieee80211k` |

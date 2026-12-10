@@ -34,6 +34,8 @@ class PlatformCapabilities:
     # RADIUS MAC authentication (``macAuth``) on open and WPA-Personal SSIDs:
     # hostapd asks the RADIUS server about each client's MAC address.
     supports_radius_mac_auth: bool = False
+    # RADIUS Proxy: RADIUS goes to the controller's RADIUS Proxy Server.
+    supports_radius_proxy: bool = False
     supports_ssid_vlan: bool = False
     supports_dynamic_vlan: bool = False
     supports_ppsk: bool = False

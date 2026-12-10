@@ -490,7 +490,7 @@ def test_radsec_false_is_accepted():
         {"radiusCoa": {"servers": [{"pwd": COA_SECRET}], "proxyId": "p1"}},
     ],
 )
-def test_radius_proxy_is_refused(overrides):
+def test_radius_proxy_is_refused_when_its_switch_is_off(overrides):
     errors = validate_update(_update(**overrides), _caps())
 
     assert any("RADIUS Proxy" in error for error in errors)

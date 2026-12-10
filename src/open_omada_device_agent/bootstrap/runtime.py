@@ -235,6 +235,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         portal_network=settings.portal_network or startup_bootstrap.portal_network(),
         state_file=settings.wireless_state_file,
         ppsk_profiles=ppsk_profiles,
+        controller_host=controller_host,
     )
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
