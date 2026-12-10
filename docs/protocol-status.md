@@ -1700,14 +1700,17 @@ Why it is parked:
 - OpenWrt has no `wifi-iface` option for RADIUS over TLS. hostapd would need a TLS RADIUS client, or a local RadSec proxy (for example `radsecproxy`, which OpenWrt packages) that the agent runs and points hostapd at.
 - The controller does not send RadSec to the Jio AP at all (Observed: lab, Controller 6.3.0.112, 2026-12-11):
   - A test CA and client certificate were added as Certificate Profiles, and RadSec was turned on for the LabRadius server. On save the controller warned that some devices do not support RadSec. No SET reached the AP.
-  - The controller keeps a per-device RadSec support flag (Inferred: its device queries). What the AP must report to set it is Unknown. It is not in the AP model templates, and neither the EAP225 nor the agent reports a RADIUS component.
+  - What marks an AP as RadSec capable: it reports the `radiusProfile` component at 1.1 or later in DEVICE_NEGOTIATION, over ECSP V2 (Inferred: controller code, 2026-12-11). Without it the controller logs that the AP does not support RadSec and leaves the servers out. The EAP225 and the agent do not report `radiusProfile`.
   - With RADIUS Proxy also on, the profile did not save. With Proxy off it saved.
   - After RadSec was turned on once, the profile stayed marked as RadSec in the controller's database, also with RadSec off on every server. From then on the controller sent SSIDs using that profile to the Jio AP with no RADIUS servers at all, so the agent refused them. A new profile without RadSec fixed it (Observed: lab, 2026-12-11).
-- The controller's message classes have a RADIUS profile section with `ip`, `port`, `pwd`, `domain`, `radSecEnable`, `caCert` and `clientCert` per server (Inferred). The certificates probably come in that section, not in the SSID item.
+- What the controller sends once an AP reports the components (test build on the lab Jio, 2026-12-11; nothing merged):
+  - Observed: with component `cert` 1.0 reported, a full sync sent a `cert` key: `{"profiles": [{"profileId", "name", "type", "content", "privateKey", "format", "operation"}]}`. `type` 0 is the CA and 1 is the client certificate. `content` is the certificate as PEM, and the client entry also carries its private key. The agent refused the key, as it does any key it does not know.
+  - Observed: with `radiusProfile` 1.1 also reported and RadiusTest (WPA-Enterprise, profile without RadSec) on, no `radiusProfile` key came. The SSID items carried the servers as before, with no `radSecEnable` field.
+  - Inferred (controller classes): the `radiusProfile` key has `profiles[]` with `profileId`, `name`, `vlanAssignment`, `requireMessageAuthenticator`, `acctEnable`, `interimUpdate`, `interimUpdateInterval`, `proxyId`, `proxyPort`, `coa`, `operation`, and `authServers[]`/`acctServers[]` with `ip`, `port`, `pwd`, `domain`, `radSecEnable`, `caCert` and `clientCert`. `caCert` and `clientCert` hold a `cert` `profileId`, not the PEM. SSID server entries carry only `radSecEnable`.
 
 What would unblock it:
 
-- Find what the AP reports to be marked as RadSec capable (for example a field in the adopt or negotiation messages), advertise it in a test build only, and capture the SET with the certificates (est. 2–3 h).
+- Capture a SET with RadSec on: in the lab, turn RadSec on for a RADIUS profile that an enabled SSID uses, with a test build that reports `radiusProfile` 1.1 and `cert` 1.0 (est. 30 min). This marks the profile as RadSec for good (see above), so use a profile made for it, not LabRadius2.
 - Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
 
 ### DHCP Option 82
