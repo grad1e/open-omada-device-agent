@@ -69,7 +69,7 @@ from .uci_rates import (
 )
 from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
 from .uci_multicast import multicast_exception_lines, multicast_lines
-from .ssid_condition import condition_pause_lines, ssid_condition_errors, ssid_condition_lines
+from .ssid_condition import COND_OFF_OPTION, condition_pause_lines, ssid_condition_errors, ssid_condition_lines
 from .uci_schedule import SCHEDULE_OFF_OPTION, _schedule_errors, _schedule_lines
 
 
@@ -722,6 +722,14 @@ def build_uci_batch(
                 )
             if schedule.ssid_off(wlan.ssid_id, band_index, now):
                 lines.extend(_schedule_lines(_wlan_section(wlan), {}, True))
+        if (
+            capabilities.supports_ssid_condition
+            and wlan.condition is not None
+            and wireless_state.get(_wlan_section(wlan), {}).get(COND_OFF_OPTION) == "1"
+        ):
+            # Rebuilding the section drops the pause. Keep it, or the SSID
+            # broadcasts until the next check pauses it again.
+            lines.extend(condition_pause_lines(_wlan_section(wlan), {}, True, ()))
         uapsd = radio_uapsd.get(_radio_section(wlan.band, wlan.radio_id, radios))
         if uapsd is not None:
             lines.append(_set("wireless", _wlan_section(wlan), "uapsd", "1" if uapsd else "0"))

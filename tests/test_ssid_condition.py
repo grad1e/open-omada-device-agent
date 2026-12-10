@@ -1,4 +1,6 @@
 """Conditional SSID Broadcast Control (SSID item ``ssidCondCtrl``)."""
+import threading
+
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt.ssid_condition import (
@@ -65,6 +67,18 @@ def test_uci_lines():
     assert "set wireless.openomada_2g_1.openomada_cond_down='50'" in batch
 
 
+def test_a_set_keeps_a_paused_ssid_paused():
+    paused = {"openomada_2g_1": {".type": "wifi-iface", COND_OFF_OPTION: "1", "disabled": "1"}}
+    batch = build_uci_batch(parse_config_body(_body(SEEN)), _caps(supports_ssid_condition=True), wireless_state=paused)
+    rebuilt = batch[batch.index("delete wireless.openomada_2g_1"):]
+    assert "set wireless.openomada_2g_1.disabled='1'" in rebuilt
+    assert "set wireless.openomada_2g_1.openomada_cond_off='1'" in rebuilt
+    # Turning the condition off in the same SET lets the SSID broadcast.
+    off = _body({"ssidCtrlEnable": False})
+    batch = build_uci_batch(parse_config_body(off), _caps(supports_ssid_condition=True), wireless_state=paused)
+    assert "set wireless.openomada_2g_1.openomada_cond_off='1'" not in batch
+
+
 def test_component_version():
     assert ap_components_v2(_caps())["ssid"] == "2.20"
     assert ap_components_v2(_caps(supports_ssid_condition=True))["ssid"] == "2.22"
@@ -105,7 +119,9 @@ def _watch(link):
     decisions = []
 
     def apply(decide):
-        decisions.append(decide("openomada_2g_1", options))
+        result = decide("openomada_2g_1", options)
+        if decide.__name__ == "_decide":
+            decisions.append(result)
         return False
 
     options = _section()
@@ -152,6 +168,33 @@ def test_a_short_blip_does_not_pause():
     clock.now = 60
     watch.check()
     assert decisions == [False, False, False, False]
+
+
+def test_pings_run_outside_the_wireless_lock():
+    lock = threading.Lock()
+    held_during_ping = []
+
+    def apply(decide):
+        with lock:
+            return decide("openomada_2g_1", _section()) is not None
+
+    watch = SsidConditionWatch(apply)
+
+    class Probe:
+        def up(self, track):
+            held_during_ping.append(lock.locked())
+            return True
+
+    watch._probe = Probe()
+    watch.check()
+    watch.check()
+    assert held_during_ping == [False, False]
+
+
+def test_a_track_turned_on_between_passes_waits_a_round():
+    watch = SsidConditionWatch(lambda decide: False)
+    watch._links = {}
+    assert watch._decide("s", _section()) is None
 
 
 def test_settings_gone_resumes_a_marked_section():

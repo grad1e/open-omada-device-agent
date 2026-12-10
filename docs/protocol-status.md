@@ -787,17 +787,15 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
   - Every 5 s it checks the link. Uplink pings the default IPv4 gateway. Internet pings 1.1.1.1 and then 8.8.8.8, and one answer is enough. Both checks are Inferred: what an EAP checks is Unknown.
   - Once the link has failed for the Down Delay, the SSID gets `disabled` 1 and the marker `openomada_cond_off`, then `wifi reload`. Once the link has answered for the Up Delay, both are removed. The WLAN schedule and this check each keep their own marker, so the SSID comes back only when neither holds it off.
   - The SSID is fully off while paused. Its clients are disconnected, so they can move to another AP.
-  - The check runs on its own thread, also while the controller is unreachable. A lock keeps it from writing UCI during a SET or the schedule tick.
+  - The check runs on its own thread, also while the controller is unreachable. A lock keeps it from writing UCI during a SET or the schedule tick. The pings run with the lock released, so a SET does not wait for them. A SET that rebuilds a paused SSID keeps it paused (unit tests only).
   - Pausing one SSID with `ip link set down` does not work: after `up`, the SSID stayed off until the radio restarted (Observed: lab Jio, OpenWrt 25.12). That is why it uses UCI and `wifi reload`, as the schedule does.
 - Tested:
   - Unit tests: parsing, the checks on values, UCI lines, the delays, the schedule interplay, the probes and the UCI apply.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with Internet, Up Delay 40 s and Down Delay 50 s, the Jio's pings to 1.1.1.1 and 8.8.8.8 were blocked with nftables. The SSID went off on both bands 52 s later. After the block was lifted it came back 41 s later, with `disabled` and the marker removed. The other SSID on the radio stayed up. The controller logged no errors.
 - Not tested: a real gateway or internet outage, and how an EAP behaves (see Waiting for a real EAP).
 - Known limits:
-  - A SET that rebuilds a paused SSID brings it back on for up to 5 s, until the next check pauses it again.
   - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
   - With Uplink, an AP with no IPv4 default gateway counts as down, so the SSID stays paused. Set a gateway or use Internet.
-  - The pings run while the UCI lock is held, so a SET may wait up to about 3 s.
 
 ### SSID multicast options
 

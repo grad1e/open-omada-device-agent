@@ -143,6 +143,7 @@ class SsidConditionWatch:
         self._clock = clock
         self._states: dict[str, _LinkState] = {}
         self._links: dict[int, bool] = {}
+        self._tracks = set()
 
     def start(self, interval: float = CHECK_SECONDS, sleep: Callable[[float], None] = time.sleep) -> threading.Thread:
         def run() -> None:
@@ -155,13 +156,25 @@ class SsidConditionWatch:
         return thread
 
     def check(self) -> bool:
-        """One round. Never raises."""
+        """One round. Never raises.
+
+        The pings run between two passes, not inside one, so a SET never
+        waits for them: ``apply`` holds the wireless lock while it runs.
+        """
         try:
-            self._links = {}
+            self._tracks: set[int] = set()
+            self._apply(self._collect)
+            self._links = {track: self._probe.up(track) for track in sorted(self._tracks)}
             return self._apply(self._decide)
         except Exception:  # noqa: BLE001 - a background check must not stop
             log.exception("Conditional SSID Broadcast check failed")
             return False
+
+    def _collect(self, section: str, options: Mapping[str, str]) -> None:
+        """First pass: note which links to check, change nothing."""
+        condition = condition_from_options(options)
+        if condition is not None:
+            self._tracks.add(condition.track)
 
     def _decide(self, section: str, options: Mapping[str, str]) -> bool | None:
         """True to pause the section, False to resume it, None to leave it."""
@@ -171,7 +184,8 @@ class SsidConditionWatch:
             # Settings gone but the marker left: resume it.
             return False if options.get(COND_OFF_OPTION) == "1" else None
         if condition.track not in self._links:
-            self._links[condition.track] = self._probe.up(condition.track)
+            # Turned on between the two passes: check it next round.
+            return None
         up = self._links[condition.track]
         state = self._states.get(section)
         if state is None:
