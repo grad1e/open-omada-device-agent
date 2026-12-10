@@ -42,6 +42,7 @@ from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_f
 from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
 from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
+from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
 from ..adapters.outbound.openwrt.client_observations import (
@@ -170,6 +171,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_guest_network:
         # Keep Guest Network clients off the LAN; follows Wi-Fi reloads.
         GuestNetworkFilter().start()
+    if capabilities.supports_mcast_mgmt:
+        # Multicast filter table and conversion limit; follows Wi-Fi reloads.
+        MulticastFilter().start()
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
     if capabilities.supports_acl:
         # Load the saved rules now and follow Wi-Fi reloads, even while the

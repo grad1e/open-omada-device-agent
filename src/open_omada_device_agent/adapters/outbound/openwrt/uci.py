@@ -68,6 +68,7 @@ from .uci_rates import (
     _rate_control_lines,
 )
 from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
+from .uci_multicast import multicast_exception_lines, multicast_lines
 from .uci_schedule import _schedule_errors, _schedule_lines
 
 
@@ -644,6 +645,10 @@ def build_uci_batch(
                 continue
             policy = mac_filter.policy(ssid_id, band)
             lines.extend(_mac_filter_lines(section, policy, reset=True))
+            if capabilities.supports_mcast_mgmt:
+                lines.extend(
+                    multicast_exception_lines(section, mac_filter.multicast_exceptions(ssid_id, band), reset=True)
+                )
     if schedule_changed:
         # SSIDs this SET does not rebuild still follow the new schedule.
         for section, ssid_id, band in _managed_ssid_sections(wireless_state):
@@ -660,6 +665,12 @@ def build_uci_batch(
         if band_index is not None:
             policy = mac_filter.policy(wlan.ssid_id, band_index)
             lines.extend(_mac_filter_lines(_wlan_section(wlan), policy, reset=False))
+            if capabilities.supports_mcast_mgmt and wlan.multicast is not None and wlan.multicast.filter_mode:
+                lines.extend(
+                    multicast_exception_lines(
+                        _wlan_section(wlan), mac_filter.multicast_exceptions(wlan.ssid_id, band_index), reset=False
+                    )
+                )
             if schedule.ssid_off(wlan.ssid_id, band_index, now):
                 lines.extend(_schedule_lines(_wlan_section(wlan), {}, True))
         uapsd = radio_uapsd.get(_radio_section(wlan.band, wlan.radio_id, radios))
@@ -927,6 +938,8 @@ def _wlan_lines(
     ]
     if wlan.client_isolation is not None:
         lines.append(_set("wireless", section, "isolate", "1" if wlan.client_isolation else "0"))
+    if capabilities.supports_mcast_mgmt:
+        lines.extend(multicast_lines(section, wlan.multicast))
     if wlan.client_isolation and capabilities.supports_guest_network and not wlan.portal.enabled:
         # Guest Network: a fixed interface name lets GuestNetworkFilter keep
         # these clients off the LAN. A portal SSID is on its own routed

@@ -233,6 +233,11 @@ class GenericOpenWrtAccessPointProfile:
             # supportOwe (Observed: Controller 6.3.0.112 ApDevCapV2 field; an
             # AP without it gets the OWE SSID as plain None).
             cap["supportOwe"] = True
+        if self._capabilities.supports_mcast_mgmt:
+            # The controller sends an SSID's own multiCast values only to an AP
+            # with supportMcastMgmt 1, and its defaults to others (Observed:
+            # controller 6.3.0.112 code and lab SETs).
+            cap["supportMcastMgmt"] = 1
         if self._capabilities.supports_ppsk:
             # PPSK without RADIUS (Observed: ApDevCapV2 fields supportPPSK and
             # ppskNum, controller 6.3.0.112; EAP templates report 1 and 128).

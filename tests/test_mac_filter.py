@@ -379,7 +379,9 @@ def test_a_multicast_filter_group_is_not_a_client_filter():
     # (Observed: controller 6.3.0.112 code). It must not become a Deny List.
     rule = {"operation": 1, "ssidId": SSID_ID, "band": 0, "listId": LIST_ID + 1, "type": 1}
     change = parse_config_body({"macFilterAssoc": {"rule": [rule]}}).mac_filter
-    assert change.assoc_rules == ()
+    state = MacFilterState(enabled=True).apply(change, full_sync=False)
+    assert state.assoc == {}
+    assert state.mcast == {(SSID_ID, 0): LIST_ID + 1}
 
     runner = _Runner()
     adapter = OpenWrtUciAdapter(runner)

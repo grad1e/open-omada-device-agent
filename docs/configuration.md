@@ -197,6 +197,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_SSID_VLAN` | on with `uci` | Put an SSID with a VLAN on a bridge with `br-lan.<id>`, so its traffic leaves the LAN ports tagged |
 | `OMADA_CAP_REBOOT` | on with OpenWrt | Reboot from the controller (device list Reboot, Reboot Schedule) |
 | `OMADA_CAP_ACL` | on with `uci` and `nft` | EAP ACL rules, applied with an nftables netdev table on the SSID interfaces |
+| `OMADA_CAP_MCAST_MGMT` | off | SSID Multicast/Broadcast Management: multicast-to-unicast limit, ARP-to-unicast (`proxy_arp`, which also turns on `ap_isolate`) and multicast filtering with an nftables netdev table. Needs `uci` and `nft` |
 | `OMADA_CAP_PPSK` | on with `uci` | PPSK without RADIUS: one OpenWrt `wifi-station` per key |
 | `OMADA_CAP_PPSK_V3` | on with PPSK, `nft` and Linux 5.16 or newer | PPSK v3: keys from PPSK profiles, with the profile's rate limit per client and key expiry |
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |

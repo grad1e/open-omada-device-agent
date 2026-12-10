@@ -28,7 +28,7 @@ from .....contexts.networking.acl import (
 from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan, validate_vlan_id
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
-    MAC_FILTER_ANY_LIST, MAC_FILTER_TYPE_MULTICAST, MacFilterAssocRule, MacFilterChange, MacFilterListRule,
+    MAC_FILTER_ANY_LIST, MCAST_FILTER_ALL, MacFilterAssocRule, MacFilterChange, MacFilterListRule, MulticastSettings,
     CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     PpskKey, WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
@@ -595,6 +595,25 @@ def _parse_ssid_config(band: RadioBand, raw: Any) -> tuple[WirelessNetwork, ...]
     )
 
 
+def _parse_multicast(raw: Any) -> MulticastSettings | None:
+    data = _optional_mapping(raw)
+    if data is None:
+        return None
+    limit = _optional_int(data.get("chUtil"))
+    mode = _optional_int(data.get("mode")) or 0
+    if limit is not None and not 0 <= limit <= 100:
+        raise ValueError(f"multiCast chUtil {limit} is not 0 to 100")
+    if mode & ~MCAST_FILTER_ALL:
+        raise ValueError(f"unsupported multiCast mode {mode}")
+    return MulticastSettings(
+        ipv4_to_unicast=_optional_bool(data.get("multiCastEn")) is not False,
+        ipv6_to_unicast=_optional_bool(data.get("ipv6CastEn")) is not False,
+        channel_limit=100 if limit is None else limit,
+        arp_to_unicast=bool(_optional_bool(data.get("arpCastEn"))),
+        filter_mode=mode,
+    )
+
+
 def _parse_ssid_item(
     band: RadioBand,
     radio_id: int | None,
@@ -615,6 +634,7 @@ def _parse_ssid_item(
         client_isolation=_optional_bool(data.get("ssidIsolation")),
         load_balance=_optional_bool(data.get("loadBalance")),
         rate_control=_rate_control(data),
+        multicast=_parse_multicast(data.get("multiCast")),
         vlan=WirelessVlanIntent(
             vlan_id=vlan_id,
             vlan_pool_ids=tuple(str(value) for value in data.get("vlanPoolIds") or ()),
@@ -925,11 +945,8 @@ def _parse_mac_filter(body: Mapping[str, Any]) -> MacFilterChange | None:
         )
     assoc_rules = []
     for item in _mac_filter_rules(body.get("macFilterAssoc"), "macFilterAssoc"):
-        if _optional_int(item.get("type")) == MAC_FILTER_TYPE_MULTICAST:
-            # A multicast filter group, not a client filter. Without an
-            # ``action`` it would parse as a Deny List and block its MACs.
-            log.info("Ignoring a multicast filter MAC group link (multicast filtering is not applied)")
-            continue
+        # ``type`` 1 links the SSID's multicast filter exception group; it has
+        # no ``action`` and MacFilterState keeps it apart from client filters.
         # No ``listId`` means no list is linked to the SSID on that band
         # (Observed when an SSID without a MAC filter changes bands).
         list_id = _optional_int(item.get("listId"))

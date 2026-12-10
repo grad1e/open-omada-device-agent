@@ -53,6 +53,8 @@ class PlatformCapabilities:
     supports_ipv6_settings: bool = False
     supports_guest_network: bool = False
     supports_acl: bool = False
+    # SSID Multicast/Broadcast Management (devCap supportMcastMgmt).
+    supports_mcast_mgmt: bool = False
     # PPSK v3 (``ppskV3``): keys, VLAN, rate limits and expiry per profile.
     supports_ppsk_v3: bool = False
     supports_roaming: bool = False

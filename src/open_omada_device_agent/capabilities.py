@@ -107,6 +107,10 @@ def ap_components_v2(
         # left them out for an AP that listed only ``acl`` (Observed: lab);
         # the EAP225 lists these four at 1.0.
         components.update({"ipGroup": "1.0", "ipPortGroup": "1.0", "ipv6Group": "1.0", "ipv6PortGroup": "1.0"})
+    if capabilities.supports_mcast_mgmt:
+        # "Multicast Filtering for IPv6" also needs multicastFilter 1.0 or
+        # later (Inferred: controller code). The EAP225 lists 1.0 (Observed).
+        components["multicastFilter"] = "1.0"
     if capabilities.supports_ppsk and capabilities.supports_ppsk_v3:
         # With ppskV3 the controller sends PPSK keys, with their rate limits
         # and expiry, in SET ``ppskV3``, and only the profile id in the SSID
