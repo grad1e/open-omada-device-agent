@@ -32,6 +32,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
 | Reboot | 🟡 The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
 | EAP ACL | 🟡 Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
+| EAP URL filtering | 🧪 Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries | [EAP URL filtering](#eap-url-filtering) |
 | Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
 | IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
@@ -1066,6 +1067,27 @@ Not tested:
 - A full sync with no `acl` key clears all rules. That the controller leaves the key out when there are no rules is Inferred.
 - What a real EAP does with replies, and with traffic between two of its own clients.
 
+### EAP URL filtering
+
+Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and `dnsmasq`.
+
+- Wire format (Observed: lab, EAP225, 6.3.0.112): `urlFiltering: {"rules": [{"id", "index", "operation", "policy", "sources": [{"ssidId", "radioId"}], "urls": [...]}]}`. Changes arrive with `configVersionInc`, and the reply is `{"rules": [{"id", "errCode"}], "errCode"}`. `policy` 0 is Deny (Observed). 1 is Permit (Inferred, as for the EAP ACL). With the switch on, the agent reports the `urlFiltering` 1.0 component. The controller sends the key only to an AP with this component (Inferred: controller code).
+- An AP that only bridges cannot read HTTP or TLS host names with nftables, so the agent filters DNS:
+  - One dnsmasq instance per set of rules, on port 5354 and up, on `br-lan`. It answers 0.0.0.0 and :: for a blocked domain and sends other queries to the AP's own upstream DNS servers.
+  - An nftables netdev table on each filtered SSID interface gives client DNS queries (port 53) the bridge's MAC and a mark, so the bridge hands them to the AP. An inet table redirects the marked queries to the instance's port. Conntrack puts the original DNS server back as the answer's source.
+  - DNS over TLS (port 853) from a filtered SSID is dropped. The lab phones sent only port 853 at first, so without this nothing was filtered (Observed). Android falls back to port 53 when 853 fails.
+- Matching follows dnsmasq (Observed: dnsmasq 2.93 on the Jio). `example.com` blocks the domain and its subdomains. `*.example.com` blocks the subdomains only. A scheme, port or path is dropped. The most specific domain wins, so a Permit rule for `a.example.com` beats a Deny rule for `example.com`. For the same domain, the lower `index` wins. What an EAP matches is Unknown.
+- Rules are saved to `.omada-url-filter-<mac>.json`, so the filter works again after a restart before the controller is back. Instances left by an earlier run are stopped at start.
+- Tested:
+  - Unit tests: parsing, the saved state, URL parsing, rule order, instances, tables, and the cases below.
+  - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): the lab rule (Deny `blocked.example.com` and `*.example.net` on one SSID) started one instance and loaded the tables on both of the SSID's interfaces, with `SET_RESPONSE` error 0. The instance answered 0.0.0.0 for both blocked names, and real addresses for `example.net` and `openwrt.org`. Two phones on the SSID first sent only DNS over TLS. Once port 853 was dropped they sent plain DNS: 13 queries in about a minute were redirected and each got an answer from the instance (conntrack), and the phones stayed connected. A restart left the old instance running, so the agent now stops it at start (BusyBox has no `pkill`). The controller logged no errors.
+- Not tested: opening a blocked site from a phone, IPv6 DNS, and Permit rules.
+- Known limits:
+  - Only SSIDs bridged into `br-lan` are filtered. An SSID on a VLAN bridge is skipped with a warning.
+  - DNS over HTTPS, a resolver on another port, and cached answers are not filtered.
+  - If an instance does not start, its SSIDs are not redirected, so their DNS keeps working, and the SET reports an error.
+  - Stopping the agent leaves the filter running until the next start or reboot.
+
 ### Reboot
 
 Status: 🟡
@@ -1332,7 +1354,7 @@ Known gaps that are not being worked on now, and why.
 - [WLAN Optimization background scan and Adaptive mode](#wlan-optimization-background-scan-and-adaptive-mode)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
-- [URL filtering, speed test and L3 accessibility](#url-filtering-speed-test-and-l3-accessibility)
+- [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
 - [PPSK v3 phone test](#ppsk-v3-phone-test)
 - [SSID multicast phone test](#ssid-multicast-phone-test)
 - [RADIUS MAC authentication](#radius-mac-authentication)
@@ -1575,17 +1597,15 @@ PPSK v3 was checked on the lab Jio without a client (see [PPSK v3](#ppsk-v3-rate
 4. Filter ND: expect the phone to lose its IPv6 address, as the UI warns. Then turn ND off.
 5. Put PpskTest back: IPv6 on, 100 %, ARP off, filtering off, no group.
 
-### URL filtering, speed test and L3 accessibility
+### Speed test and L3 accessibility
 
 Why it is parked:
 
-- URL filtering (SET `urlFiltering`): the controller sends `{"rules": [{"id", "index", "operation", "policy", "sources": [{"ssidId", "radioId"}], "urls": [...]}]}` (Observed: lab, EAP225). An AP that only bridges traffic sees no DNS answers it serves, and nftables cannot match a domain name in HTTP or TLS. Doing it would need DNS interception or a proxy on the AP.
 - Speed test (SET `speedTest`): it runs between a mesh AP and its uplink AP, with `targetIp` and results `txRate`, `rxRate`, `ping` (Inferred from controller code; units Unknown). The agent has no mesh.
 - L3 accessibility (SET `l3Access`, `{"enable": bool}`): it belongs to the portal, not to management. See [Guest logout](#guest-logout-portal-logout-domain).
 
 What would unblock it:
 
-- URL filtering: a DNS-based design (for example redirecting client DNS to dnsmasq on the AP) and a real EAP capture of what it blocks (est. 1 day).
 - Speed test: mesh support first.
 - L3 accessibility: Guest logout first.
 

@@ -8,6 +8,7 @@ from ..contexts.device.domain import (
     WifiControlLedConfig,
 )
 from ..contexts.networking.acl import AclChange
+from ..contexts.networking.url_filter import UrlFilterChange
 from ..contexts.networking.domain import LanIpSetting, LanIpv6Setting, ManagementVlan
 from ..contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from ..contexts.wireless.domain import (
@@ -62,6 +63,7 @@ class ApplyDeviceConfigurationCommand:
     mac_filter: MacFilterChange | None = None
     schedule: ScheduleChange | None = None
     acl: AclChange | None = None
+    url_filter: UrlFilterChange | None = None
     ppsk_profiles: PpskProfileChange | None = None
     passive_keys: tuple[str, ...] = ()
     ack_only_keys: tuple[str, ...] = ()

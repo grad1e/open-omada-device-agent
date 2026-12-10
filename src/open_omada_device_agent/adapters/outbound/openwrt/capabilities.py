@@ -259,6 +259,12 @@ def detect_platform_capabilities(
         # (proxy_arp turns on ap_isolate) and is not yet tested with clients.
         # Conditional SSID Broadcast Control. Off by default: the checks are
         # Inferred, not copied from an EAP.
+        # EAP URL filtering by DNS. Off by default: not tested with a client.
+        supports_url_filter=_feature(values, "OMADA_CAP_URL_FILTER", False)
+        and openwrt
+        and has_uci
+        and which("nft") is not None
+        and which("dnsmasq") is not None,
         supports_ssid_condition=_feature(values, "OMADA_CAP_SSID_CONDITION", False)
         and openwrt
         and has_uci
@@ -328,6 +334,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_acl",
         "supports_mcast_mgmt",
         "supports_ssid_condition",
+        "supports_url_filter",
         "supports_ppsk_v3",
         "supports_roaming",
     ):

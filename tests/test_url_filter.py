@@ -1,0 +1,194 @@
+"""EAP URL filtering by DNS (SET ``urlFiltering``)."""
+import json
+
+import pytest
+
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.url_filter import (
+    OpenWrtUrlFilter,
+    build_url_filter_tables,
+    dnsmasq_command,
+)
+from open_omada_device_agent.adapters.outbound.openwrt.url_filter_rules import (
+    dnsmasq_options,
+    domain_policies,
+    interface_groups,
+    url_host,
+)
+from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.capabilities import ap_components_v2
+from open_omada_device_agent.contexts.networking.url_filter import UrlFilterRule, UrlFilterState
+
+SSID = 180126366
+# The lab rule (Observed: 6.3.0.112, EAP225), with a made-up id.
+LAB = {"id": 1001, "index": 1, "operation": 1, "policy": 0,
+       "sources": [{"ssidId": SSID, "radioId": 0}, {"ssidId": SSID, "radioId": 1}],
+       "urls": ["blocked.example.com", "*.example.net"]}
+CAPS_ON = PlatformCapabilities(platform="openwrt", supports_url_filter=True)
+CAPS_OFF = PlatformCapabilities(platform="openwrt")
+
+
+def _rule(rule_id, index, policy, urls, sources=((SSID, 0),)):
+    return UrlFilterRule(rule_id, index, policy, tuple(sources), tuple(urls))
+
+
+@pytest.mark.parametrize("url,host", [
+    ("blocked.example.com", "blocked.example.com"),
+    ("*.Example.NET", "*.example.net"),
+    ("https://a.example.com:8443/path?q=1", "a.example.com"),
+    ("example.com.", "example.com"),
+    ("/just/a/path", None),
+    ("bad host.example.com", None),
+    ("", None),
+])
+def test_url_host(url, host):
+    assert url_host(url) == host
+
+
+def test_parse_and_state():
+    change = parse_config_body({"urlFiltering": {"rules": [LAB]}, "configVersionInc": 1}).url_filter
+    state = UrlFilterState().apply(change)
+    assert state.rules[1001].sources == ((SSID, 0), (SSID, 1))
+    assert UrlFilterState.from_dict(json.loads(json.dumps(state.to_dict()))) == state
+    delete = parse_config_body({"urlFiltering": {"rules": [{"id": 1001, "operation": 2}]}, "configVersionInc": 2})
+    assert state.apply(delete.url_filter).rules == {}
+    # A full sync without the key clears the rules.
+    full = parse_config_body({"configVersion": 9}).url_filter
+    assert full is not None and state.apply(full).rules == {}
+    assert parse_config_body({"configVersionInc": 3}).url_filter is None
+
+
+def test_lower_index_wins_for_the_same_domain():
+    rules = [_rule(1, 2, 0, ["example.com"]), _rule(2, 1, 1, ["example.com", "ok.example.com"])]
+    assert domain_policies(rules, (SSID, 0)) == (("example.com", 1), ("ok.example.com", 1))
+    assert domain_policies(rules, (SSID, 1)) == ()
+
+
+def test_dnsmasq_options():
+    assert dnsmasq_options((("a.example.com", 1), ("example.com", 0))) == (
+        "--server=/a.example.com/#",
+        "--address=/example.com/0.0.0.0",
+        "--address=/example.com/::",
+    )
+    command = dnsmasq_command(5354, ("--address=/example.com/0.0.0.0",))
+    assert "--port=5354" in command and "--conf-file=/dev/null" in command
+
+
+def test_groups_share_an_instance_and_skip_permit_only():
+    rules = [_rule(1, 1, 0, ["example.com"], [(SSID, 0), (SSID, 1)]), _rule(2, 2, 1, ["ok.example.org"], [(7, 0)])]
+    groups = interface_groups(rules, {"phy0-ap0": (SSID, 0), "phy1-ap0": (SSID, 1), "phy0-ap1": (7, 0)})
+    assert list(groups.values()) == [("phy0-ap0", "phy1-ap0")]
+
+
+def test_tables():
+    table = build_url_filter_tables({"phy0-ap0": (0x4F550000, 5354)}, "02:aa:bb:cc:dd:01")
+    assert 'hook ingress device "phy0-ap0"' in table
+    assert "ether daddr set 02:aa:bb:cc:dd:01 meta pkttype set host meta mark set 0x4f550000" in table
+    assert 'iifname "br-lan" meta mark 0x4f550000 meta l4proto { tcp, udp } th dport 53 redirect to :5354' in table
+    assert "meta l4proto { tcp, udp } th dport 853 drop" in table
+    assert build_url_filter_tables({}, "02:aa:bb:cc:dd:01") is None
+
+
+def test_component_only_with_the_capability():
+    assert ap_components_v2(CAPS_ON)["urlFiltering"] == "1.0"
+    assert "urlFiltering" not in ap_components_v2(CAPS_OFF)
+
+
+STATUS = json.dumps({"radio0": {"interfaces": [{"section": "openomada_2g_1", "ifname": "phy0-ap0"}]}})
+UCI = "wireless.openomada_2g_1=wifi-iface\nwireless.openomada_2g_1.openomada_ssid_id='%d'\n" % SSID
+
+
+class _Runner:
+    def __init__(self):
+        self.calls = []
+
+    def run(self, args, input_text=None, **_):
+        self.calls.append((tuple(args), input_text))
+        if args[0] == "ubus":
+            return CommandResult(0, STATUS)
+        if args[0] == "uci":
+            return CommandResult(0, UCI)
+        return CommandResult(0)
+
+    def scripts(self):
+        return [text for args, text in self.calls if args[0] == "nft"]
+
+
+class _Process:
+    def __init__(self, command, alive=True):
+        self.command = command
+        self.alive = alive
+        self.terminated = False
+
+    def poll(self):
+        return None if self.alive else 1
+
+    def terminate(self):
+        self.terminated = True
+        self.alive = False
+
+
+def _sys_net(tmp_path):
+    (tmp_path / "br-lan").mkdir()
+    (tmp_path / "br-lan" / "address").write_text("02:aa:bb:cc:dd:01\n")
+    port = tmp_path / "phy0-ap0"
+    (port / "phy80211").mkdir(parents=True)
+    (port / "ifindex").write_text("9\n")
+    (port / "master").symlink_to(tmp_path / "br-lan")
+    return tmp_path
+
+
+def _update(rules, inc=1):
+    return parse_config_body({"urlFiltering": {"rules": rules}, "configVersionInc": inc})
+
+
+def test_reconcile_starts_dnsmasq_and_loads_tables(tmp_path):
+    runner, spawned = _Runner(), []
+    adapter = OpenWrtUrlFilter(tmp_path / "state.json", runner=runner, sys_net=_sys_net(tmp_path),
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    result = adapter.reconcile(_update([LAB]), CAPS_ON)
+    assert result.applied and result.changed
+    assert "--address=/blocked.example.com/0.0.0.0" in spawned[0].command
+    assert "redirect to :5354" in runner.scripts()[-1]
+    assert json.loads((tmp_path / "state.json").read_text())["rules"][0]["id"] == 1001
+    # Rule deleted: instance stopped, tables removed.
+    result = adapter.reconcile(_update([{"id": 1001, "operation": 2}], 2), CAPS_ON)
+    assert result.applied and spawned[0].terminated
+    assert runner.scripts()[-1].endswith("delete table inet openomada_urlf\n")
+
+
+def test_refused_without_the_capability(tmp_path):
+    adapter = OpenWrtUrlFilter(None, runner=_Runner(), sys_net=_sys_net(tmp_path), spawn=_Process, proc=tmp_path / "proc")
+    result = adapter.reconcile(_update([LAB]), CAPS_OFF)
+    assert not result.applied and "not supported" in result.error
+
+
+def test_a_dead_instance_leaves_dns_alone(tmp_path):
+    runner = _Runner()
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path),
+                               spawn=lambda cmd: _Process(cmd, alive=False), proc=tmp_path / "proc")
+    result = adapter.reconcile(_update([LAB]), CAPS_ON)
+    assert not result.applied and "did not start" in result.error
+    assert all("redirect" not in script for script in runner.scripts())
+
+
+def test_an_ssid_off_the_lan_bridge_is_not_filtered(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    (sys_net / "phy0-ap0" / "master").unlink()
+    runner = _Runner()
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=sys_net, spawn=_Process, proc=tmp_path / "proc")
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+    assert all("redirect" not in script for script in runner.scripts())
+
+
+def test_stale_instances_are_found_by_command_line(tmp_path, monkeypatch):
+    from open_omada_device_agent.adapters.outbound.openwrt import url_filter
+
+    for pid, argv in (("100", dnsmasq_command(5354, ())), ("101", ("dnsmasq", "-C", "/var/etc/dnsmasq.conf"))):
+        (tmp_path / pid).mkdir()
+        (tmp_path / pid / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
+    killed = []
+    monkeypatch.setattr(url_filter.os, "kill", lambda pid, sig: killed.append(pid))
+    assert url_filter.stop_stale_instances(tmp_path) == 1
+    assert killed == [100]
