@@ -43,6 +43,7 @@ from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
 from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
+from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
 from ..adapters.outbound.openwrt.client_observations import (
@@ -218,18 +219,21 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ipv6_list=ipv6_settings.ipv6_list if capabilities.supports_ipv6_settings else None,
     )
     lldp = OpenWrtLldpAdapter(bridge=settings.openwrt_lan_bridge, lan_port=settings.lan_port)
+    wireless = OpenWrtUciAdapter(
+        # Portal SSIDs go to the guest network only once the bootstrap built
+        # or found it.
+        portal_network=settings.portal_network or startup_bootstrap.portal_network(),
+        state_file=settings.wireless_state_file,
+        ppsk_profiles=ppsk_profiles,
+    )
+    if capabilities.supports_ssid_condition:
+        # Conditional SSID Broadcast; keeps checking while the controller is away.
+        SsidConditionWatch(wireless.condition_tick).start()
     return AgentRuntime(
         configuration=ApplyDeviceConfiguration(
             capability_detector=lambda: capabilities,
             platform_ports=(
-                OpenWrtUciAdapter(
-                    # Portal SSIDs go to the guest network only once the
-                    # bootstrap built or found it.
-                    portal_network=settings.portal_network
-                    or startup_bootstrap.portal_network(),
-                    state_file=settings.wireless_state_file,
-                    ppsk_profiles=ppsk_profiles,
-                ),
+                wireless,
                 OpenWrtPortalRuntime(
                     interface=settings.portal_interface,
                     redirect_port=settings.portal_redirect_port,

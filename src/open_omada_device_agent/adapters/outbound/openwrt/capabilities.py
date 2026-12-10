@@ -257,6 +257,12 @@ def detect_platform_capabilities(
         # SSID Multicast/Broadcast Management: conversion, ARP-to-unicast and
         # the multicast filter. Off by default: it changes every SSID
         # (proxy_arp turns on ap_isolate) and is not yet tested with clients.
+        # Conditional SSID Broadcast Control. Off by default: the checks are
+        # Inferred, not copied from an EAP.
+        supports_ssid_condition=_feature(values, "OMADA_CAP_SSID_CONDITION", False)
+        and openwrt
+        and has_uci
+        and which("ping") is not None,
         supports_mcast_mgmt=_feature(values, "OMADA_CAP_MCAST_MGMT", False)
         and openwrt
         and has_uci
@@ -321,6 +327,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_guest_network",
         "supports_acl",
         "supports_mcast_mgmt",
+        "supports_ssid_condition",
         "supports_ppsk_v3",
         "supports_roaming",
     ):

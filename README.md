@@ -49,6 +49,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Reboot | 🧪 | Reboot from the device list and Reboot Schedule |
 | EAP ACL | 🧪 | Deny and Permit rules from SSIDs, networks and IP groups. Rules load on the AP; not yet tested with a client |
 | SSID multicast options | 🧪 | Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering. Applied on the AP; not yet tested with a client |
+| Conditional SSID Broadcast | 🧪 | Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable. Tested on the lab AP with a blocked ping, not yet with a real outage |
 | WLAN Optimization | 🧪 | Optimize Now scans the AP and applies the new channel, width and power. Tested in the lab with an EAP; Adaptive mode not tested |
 | IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address, also when the AP reboots during the change |
 | IPv6 | ✅ | Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller |

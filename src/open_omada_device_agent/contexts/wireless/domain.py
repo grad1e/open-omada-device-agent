@@ -293,6 +293,11 @@ class WirelessNetwork:
     rate_control: RateControl | None = None
     # Multicast/Broadcast Management (SSID item ``multiCast``).
     multicast: "MulticastSettings | None" = None
+    # Conditional SSID Broadcast Control (SSID item ``ssidCondCtrl``); None
+    # when off.
+    condition: "SsidCondition | None" = None
+    # Enhanced IoT Connectivity (SSID item ``iotEnhancedEn``).
+    iot_enhanced: bool | None = None
     # The SSID's raw controller data holds the Wi-Fi key: keep it out of repr.
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
 
@@ -320,6 +325,26 @@ class MulticastSettings:
     channel_limit: int = 100
     arp_to_unicast: bool = False
     filter_mode: int = 0
+
+
+# ``ssidCondCtrl.uplinkTrackType`` (Observed: lab, 6.3.0.112, UI choices
+# Uplink and Internet).
+SSID_TRACK_UPLINK = 0
+SSID_TRACK_INTERNET = 1
+
+
+@dataclass(frozen=True)
+class SsidCondition:
+    """SSID item ``ssidCondCtrl`` when ``ssidCtrlEnable`` is true.
+
+    The SSID stops broadcasting once the tracked link has been down for
+    ``down_delay`` seconds, and comes back once it has been up for
+    ``up_delay`` seconds (UI: 10 to 300, default 30).
+    """
+
+    track: int = SSID_TRACK_UPLINK
+    up_delay: int = 30
+    down_delay: int = 30
 
 
 def validate_ssid_name(name: str) -> str:
