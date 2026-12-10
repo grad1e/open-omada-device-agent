@@ -48,6 +48,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Channel Scanning | ✅ | Statistics → Channel Scanning scans every channel and reports channel use and nearby networks; the chart shows both bands |
 | Reboot | 🧪 | Reboot from the device list and Reboot Schedule |
 | EAP ACL | 🧪 | Deny and Permit rules from SSIDs, networks and IP groups. Rules load on the AP; not yet tested with a client |
+| SSID multicast options | 🧪 | Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering. Applied on the AP; not yet tested with a client |
 | WLAN Optimization | 🧪 | Optimize Now scans the AP and applies the new channel, width and power. Tested in the lab with an EAP; Adaptive mode not tested |
 | IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address, also when the AP reboots during the change |
 | IPv6 | ✅ | Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller |

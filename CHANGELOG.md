@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- SSID Multicast/Broadcast Management, off by default. Turn it on with
+  `OMADA_CAP_MCAST_MGMT=true`. The agent then applies the SSID's
+  Multicast-to-Unicast channel limit, ARP-to-Unicast and Multicast
+  Filtering (IGMP, mDNS, ND, Others, with an exception MAC group). Not yet
+  tested with a client.
 - The agent now notices a controller that stopped answering. Every INFORM
   asks for a reply, as an EAP does, and after 6 unanswered INFORMs in a row
   (about 3 minutes) the agent reconnects. With no client connected, the

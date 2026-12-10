@@ -254,6 +254,13 @@ def detect_platform_capabilities(
         supports_acl=_feature(
             values, "OMADA_CAP_ACL", openwrt and has_uci and which("nft") is not None
         ),
+        # SSID Multicast/Broadcast Management: conversion, ARP-to-unicast and
+        # the multicast filter. Off by default: it changes every SSID
+        # (proxy_arp turns on ap_isolate) and is not yet tested with clients.
+        supports_mcast_mgmt=_feature(values, "OMADA_CAP_MCAST_MGMT", False)
+        and openwrt
+        and has_uci
+        and which("nft") is not None,
         # PPSK profiles with rate limits and expiry (SET ``ppskV3``). Needs
         # PPSK, and nft with the netdev egress hook for the rate limits
         # (Linux 5.16; OpenWrt 23.05 has 5.15).
@@ -313,6 +320,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_ipv6_settings",
         "supports_guest_network",
         "supports_acl",
+        "supports_mcast_mgmt",
         "supports_ppsk_v3",
         "supports_roaming",
     ):

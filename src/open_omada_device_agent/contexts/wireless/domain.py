@@ -291,8 +291,36 @@ class WirelessNetwork:
     load_balance: bool | None = None
     # 802.11 Rate Control (SET ``rateCtl`` / ``manageRateCtl``).
     rate_control: RateControl | None = None
+    # Multicast/Broadcast Management (SSID item ``multiCast``).
+    multicast: "MulticastSettings | None" = None
     # The SSID's raw controller data holds the Wi-Fi key: keep it out of repr.
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
+
+# ``multiCast.mode``: which multicast the filter drops (Observed: lab,
+# 6.3.0.112: ND alone sent 8, IGMP + mDNS + Others sent 7).
+MCAST_FILTER_IGMP = 1
+MCAST_FILTER_MDNS = 2
+MCAST_FILTER_OTHERS = 4
+MCAST_FILTER_ND = 8
+MCAST_FILTER_ALL = MCAST_FILTER_IGMP | MCAST_FILTER_MDNS | MCAST_FILTER_OTHERS | MCAST_FILTER_ND
+
+
+@dataclass(frozen=True)
+class MulticastSettings:
+    """SSID item ``multiCast``: Multicast/Broadcast Management.
+
+    ``{"multiCastEn", "ipv6CastEn", "chUtil", "arpCastEn", "mode"}`` (Observed:
+    lab, 6.3.0.112). The controller sends an AP's own values only when its
+    devCap has ``supportMcastMgmt`` 1, and its defaults otherwise.
+    """
+
+    ipv4_to_unicast: bool = True
+    ipv6_to_unicast: bool = True
+    # Convert only while the channel use is below this percent (0 to 100).
+    channel_limit: int = 100
+    arp_to_unicast: bool = False
+    filter_mode: int = 0
+
 
 def validate_ssid_name(name: str) -> str:
     return Ssid(name).value
@@ -306,10 +334,9 @@ MAC_FILTER_DELETE = 2
 MAC_FILTER_UPDATE = 3
 MAC_FILTER_OPERATIONS = (MAC_FILTER_ADD, MAC_FILTER_DELETE, MAC_FILTER_UPDATE)
 # macFilterAssoc ``action``: 0 = Deny List, 1 = Allow List; ``type`` 0 = MAC
-# group. Type 1 links an SSID's multicast filter MAC group, with no
-# ``action`` (Observed: controller 6.3.0.112 code). It is not a client
-# filter: the mapper drops it, since the agent does not apply multicast
-# filtering.
+# group. Type 1 links an SSID's multicast filter exception MAC group, with
+# no ``action`` (Observed: lab, 6.3.0.112). It is not a client filter, so
+# MacFilterState keeps it in ``mcast``.
 MAC_FILTER_DENY = 0
 MAC_FILTER_ALLOW = 1
 MAC_FILTER_TYPE_GROUP = 0
@@ -361,11 +388,16 @@ class MacFilterState:
     lists: Mapping[int, Mapping[int, str]] = field(default_factory=dict)
     # (ssid_id, band) -> {list_id: (action, type)}
     assoc: Mapping[tuple[int, int], Mapping[int, tuple[int, int]]] = field(default_factory=dict)
+    # (ssid_id, band) -> the multicast filter's exception MAC group
+    # (``macFilterAssoc`` rule ``type`` 1). Kept apart from ``assoc``: it is
+    # not a client filter.
+    mcast: Mapping[tuple[int, int], int] = field(default_factory=dict)
 
     def apply(self, change: MacFilterChange, *, full_sync: bool) -> "MacFilterState":
         enabled = self.enabled if not full_sync else False
         lists = {} if full_sync else {key: dict(value) for key, value in self.lists.items()}
         assoc = {} if full_sync else {key: dict(value) for key, value in self.assoc.items()}
+        mcast = {} if full_sync else dict(self.mcast)
         if change.enabled is not None:
             enabled = change.enabled
         for rule in change.list_rules:
@@ -383,6 +415,12 @@ class MacFilterState:
                 members[rule.rule_id] = rule.mac
         for rule in change.assoc_rules:
             key = (rule.ssid_id, rule.band)
+            if rule.type == MAC_FILTER_TYPE_MULTICAST:
+                if rule.operation == MAC_FILTER_DELETE or rule.list_id == MAC_FILTER_ANY_LIST:
+                    mcast.pop(key, None)
+                else:
+                    mcast[key] = rule.list_id
+                continue
             links = assoc.setdefault(key, {})
             if rule.list_id == MAC_FILTER_ANY_LIST:
                 links.clear()
@@ -392,7 +430,7 @@ class MacFilterState:
                 links[rule.list_id] = (rule.action, rule.type)
             if not links:
                 assoc.pop(key, None)
-        return MacFilterState(enabled=enabled, lists=lists, assoc=assoc)
+        return MacFilterState(enabled=enabled, lists=lists, assoc=assoc, mcast=mcast)
 
     def policy(self, ssid_id: int | None, band: int) -> MacFilterPolicy | None:
         """The filter for one SSID and band, or None when it has none."""
@@ -424,6 +462,18 @@ class MacFilterState:
         )
         return MacFilterPolicy(allow=allow, macs=tuple(macs))
 
+    def multicast_exceptions(self, ssid_id: int | None, band: int) -> tuple[str, ...]:
+        """MACs whose multicast passes the SSID's multicast filter.
+
+        Not tied to ``enabled``: that switch is for the client MAC filter.
+        """
+        if ssid_id is None:
+            return ()
+        list_id = self.mcast.get((ssid_id, band))
+        if list_id is None:
+            return ()
+        return tuple(sorted(set(self.lists.get(list_id, {}).values())))
+
     def to_dict(self) -> dict[str, Any]:
         """A JSON-safe copy, for saving between agent restarts."""
         return {
@@ -434,6 +484,10 @@ class MacFilterState:
                 {"ssidId": ssid_id, "band": band, "listId": list_id, "action": action, "type": kind}
                 for (ssid_id, band), links in self.assoc.items()
                 for list_id, (action, kind) in links.items()
+            ],
+            "mcast": [
+                {"ssidId": ssid_id, "band": band, "listId": list_id}
+                for (ssid_id, band), list_id in self.mcast.items()
             ],
         }
 
@@ -448,7 +502,10 @@ class MacFilterState:
         for link in data.get("assoc", []):
             key = (int(link["ssidId"]), int(link["band"]))
             assoc.setdefault(key, {})[int(link["listId"])] = (int(link["action"]), int(link["type"]))
-        return cls(enabled=bool(data.get("enabled", False)), lists=lists, assoc=assoc)
+        mcast = {
+            (int(link["ssidId"]), int(link["band"])): int(link["listId"]) for link in data.get("mcast", [])
+        }
+        return cls(enabled=bool(data.get("enabled", False)), lists=lists, assoc=assoc, mcast=mcast)
 
 
 @dataclass(frozen=True)

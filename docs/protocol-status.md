@@ -43,6 +43,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
+| SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
@@ -766,10 +767,35 @@ Status: 🟡
 - An Allow List with an empty group blocks every client (Unknown whether a real EAP does the same).
 - Applied as UCI `macfilter` allow/deny plus `maclist` on each SSID section.
 - A change rewrites every agent SSID, including ones not in that SET.
-- `type` 1 in `macFilterAssoc` links an SSID's multicast filter MAC group, not a client filter. It carries no `action` (Observed: controller 6.3.0.112 code). The agent drops it with a log line. Before, it refused the whole SET, calling it an OUI profile (wrong). Had it been accepted, the missing `action` would have read as a Deny List and blocked those MACs. Tested: unit tests only.
+- `type` 1 in `macFilterAssoc` links an SSID's multicast filter exception MAC group, not a client filter. It carries no `action` (Observed: lab, 6.3.0.112: `{operation, ssidId, band, listId, type: 1}` per band). The agent keeps it apart from the client filter and uses it only for [SSID multicast options](#ssid-multicast-options). Tested: unit tests only.
 - Refused: other `type` values, other bands (Unknown), unknown codes and malformed MACs.
   - Validated: lab, deny and allow lists reach hostapd (`deny_mac_file` / `accept_mac_file`, `macaddr_acl` 0/1), a group edit alone updates both SSIDs, filter off and group delete clear them.
   - Validated (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): with the phone on a Deny List, hostapd dropped it 2 s after Apply and refused it when it tried to join again. With an Allow List holding only the phone, the phone joined and a second device was refused. Turning the filter off cleared it on both bands.
+
+### SSID multicast options
+
+Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and `nft`.
+
+- Wire format: each SSID item carries `multiCast: {multiCastEn, ipv6CastEn, chUtil, arpCastEn, mode}` (Observed: lab, 6.3.0.112, 2026-12-10). The UI fields map as follows:
+  - Multicast-to-Unicast Conversion IPv4 and IPv6 boxes: `multiCastEn` and `ipv6CastEn`.
+  - "Converse multicast to unicast when the channel utilization is below N %": `chUtil` (0 to 100, default 100).
+  - ARP-to-Unicast Conversion: `arpCastEn`.
+  - Multicast Filtering protocols: `mode` bits IGMP 1, mDNS 2, Others 4, ND 8. ND alone sent 8, and IGMP + mDNS + Others sent 7. Filtering off sends 0.
+  - MAC Group: a `macFilterAssoc` rule with `type` 1 and the group's `listId`, one per band. Multicast from those source MACs still reaches the clients (UI tooltip).
+- The controller sends an SSID's own values only to an AP whose `devCap` has `supportMcastMgmt` 1, and its defaults to others (Observed: controller 6.3.0.112 code and lab SETs). With the switch on, the agent reports `supportMcastMgmt` 1 and the `multicastFilter` 1.0 component, as the EAP225 does.
+- What the agent does on OpenWrt:
+  - Conversion: OpenWrt already converts multicast to unicast on every SSID (the bridge port's `multicast_to_unicast` is 1, Observed: OpenWrt 25.12). With both boxes off the agent sets `multicast_to_unicast` 0. The bridge cannot convert only one family, so one box on means both are converted.
+  - Channel limit: below 100, a background check every 10 s reads the channel's busy time (`iw survey dump`) and turns the bridge port's conversion off while the channel is at or above the limit, and on again below it.
+  - ARP-to-Unicast: `proxy_arp` 1. OpenWrt also turns on `ap_isolate` with it, so clients on the SSID reach each other only through the bridge.
+  - Filtering: an nftables table `netdev openomada_mcast` with an egress chain on each of the SSID's interfaces. It drops the chosen multicast by IP destination, so frames the bridge converted to unicast are still caught. IGMP also covers MLD. "Others" is any other IPv4 or IPv6 multicast, and leaves the protocols not chosen alone. The exception group's MACs are accepted first. The netdev family is used because OpenWrt has no nftables bridge module by default (Observed: the lab Jio refused a bridge table).
+- Tested:
+  - Unit tests: parsing, UCI lines, the exception link and its saved state, the table, and the channel limit.
+  - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a SET with `chUtil` 60, `arpCastEn` true and `mode` 7 wrote `proxy_arp`, the limit and the mode on both bands, `SET_RESPONSE` error 0, and the table loaded on `phy0-ap1` and `phy1-ap1`. Temporary counters showed the egress chain sees the SSID's traffic and drops only multicast. The table loads again after an agent restart.
+- Not tested: a client on the SSID (multicast on the air, Bonjour and IPv6 with ND filtered, clients reaching each other with `ap_isolate`), the channel limit under real load, and the exception group on the AP.
+- Known limits:
+  - A MAC group linked before this version (or while the switch was off) arrives only with the next full sync or group change.
+  - Dynamic VLAN and PPSK VLAN interfaces (such as `phy1-ap1.20`) are not filtered.
+  - Unknown: how a real EAP treats the exception group with each protocol, and whether its limit counts all channel use or only Wi-Fi.
 
 ### Per-AP SSID switch
 
@@ -1284,6 +1310,7 @@ Known gaps that are not being worked on now, and why.
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [URL filtering, speed test and L3 accessibility](#url-filtering-speed-test-and-l3-accessibility)
 - [PPSK v3 phone test](#ppsk-v3-phone-test)
+- [SSID multicast phone test](#ssid-multicast-phone-test)
 - [RADIUS MAC authentication](#radius-mac-authentication)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
@@ -1299,7 +1326,6 @@ Known gaps that are not being worked on now, and why.
 - [Roaming records (`roamRec`, `bSteerRec`)](#roaming-records-roamrec-bsteerrec)
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
-- [SSID multicast options (SSID item `multiCast`)](#ssid-multicast-options-ssid-item-multicast)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
 
 ### Controller in another subnet
@@ -1388,7 +1414,7 @@ Doc corrections from the same captures (Observed): `connRec` goes out about ever
 
 What would unblock it (each step is its own PR, with a lab check: deploy, then 10 minutes with no new controller errors and the AP still online):
 
-1. One telemetry snapshot shared by both collectors (est. 2 h).
+1. Dropped (2026-12-10): one telemetry snapshot shared by both collectors. The radio read now runs about every 150 s, so the saving is small.
 2. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
 
 ### Non-Stick removal after an accepted roam
@@ -1530,6 +1556,16 @@ PPSK v3 was checked on the lab Jio without a client (see [PPSK v3](#ppsk-v3-rate
 3. Set the profile to Daily with an end time 2 minutes from now. Expect the phone to drop at that minute and fail to join again.
 4. Set it back to Permanent: the phone joins again.
 5. Put the profile back to Permanent and Default limits.
+
+### SSID multicast phone test
+
+[SSID multicast options](#ssid-multicast-options) were checked on the lab Jio without a client. Unblock: two phones on the lab SSID and the lab controller (est. 45 min).
+
+1. On PpskTest, set filtering to mDNS only. Expect AirPlay or Chromecast discovery to fail from a phone on PpskTest and work again with filtering off.
+2. Add one phone's MAC to the exception group. Expect that phone's mDNS to reach the other phone.
+3. With ARP-to-Unicast on (`ap_isolate`), ping one phone from the other: expect replies.
+4. Filter ND: expect the phone to lose its IPv6 address, as the UI warns. Then turn ND off.
+5. Put PpskTest back: IPv6 on, 100 %, ARP off, filtering off, no group.
 
 ### URL filtering, speed test and L3 accessibility
 
@@ -1716,25 +1752,6 @@ What would unblock it:
    - Inferred: a learned signal threshold in dBm without the sign (80 would be -80 dBm). The 125 does not fit this. Unknown.
 2. Next (est. 1 h, at home on the EAP650, needs a phone): walk a phone away from the AP and back, and see whether it roams or is kicked near the reported threshold, and whether the offset moves.
 3. If the offset is a threshold: apply it to Non-Stick's threshold on the agent, and decide whether the agent should report `supportAIRoaming` and send its own offset (est. 2 h). Rule 3 still applies.
-
-### SSID multicast options (SSID item `multiCast`)
-
-Why it is parked:
-
-- Each SSID item carries `multiCast: {multiCastEn, chUtil, arpCastEn, ipv6CastEn, mode}` (Observed: lab, 6.3.0.112, 2026-12-09). The agent does not read it.
-- What the controller does (Observed: controller 6.3.0.112 code):
-  - It sends an AP's own multicast settings only when the AP reports `supportMcastMgmt` 1 in `devCap`. Otherwise it replaces them with its defaults: `multiCastEn` true, `chUtil` 100, `arpCastEn` false, `ipv6CastEn` true, `mode` 0. The agent does not report it, so its SETs carry defaults, not what the user set.
-  - Without `supportMcastMgmt` 1, the Configuration Result lists Multicast-to-Unicast, ARP-to-Unicast, IPv6 Multicast-to-Unicast and Multicast Filtering as not supported. "Multicast Filtering for IPv6" also needs a `multicastFilter` component at 1.0 or later.
-  - `chUtil` (0 to 100, default 100) is the channel use in percent above which multicast is no longer converted to unicast. `mode` is a bit mask of the multicast filter: bit 0 IGMP, bit 1 mDNS, bit 2 others.
-  - The filter's MAC group comes as a `macFilterAssoc` rule of `type` 1, with no `action` (see MAC filter).
-- `supportMcastMgmt` 1 turns on all four options at once, so the agent may report it only when it applies all of them (Rule 3).
-- OpenWrt has `multicast_to_unicast` and `proxy_arp` for an SSID, and `na_mcast_to_ucast` for IPv6 neighbour advertisements. Setting either of the first two also turns on `ap_isolate` for the SSID (OpenWrt 25.12 `wifi/ap.uc`), so clients would talk only through the bridge. The channel use limit and multicast filtering would need agent code.
-
-What would unblock it (est. 1 day):
-
-1. Unknown: whether the multicast filter MAC group is an allow list or a deny list, and how the `mode` bits combine with it. Watch an EAP650 at home with a filter set (30 min).
-2. Build the four options: `multiCastEn` to `multicast_to_unicast`, `arpCastEn` to `proxy_arp`, `ipv6CastEn` to `na_mcast_to_ucast`, `chUtil` by turning conversion off above the limit, and filtering with nftables bridge rules for the `mode` bits and the MAC group. Report `supportMcastMgmt` 1 only behind an `OMADA_CAP_*` switch.
-3. Lab check: clients on one SSID still reach each other with `ap_isolate` on, and a multicast stream arrives as unicast on the air.
 
 ### SSID options the controller does not send
 

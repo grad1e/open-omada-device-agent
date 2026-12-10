@@ -8,6 +8,7 @@ from ....contexts.wireless.domain import (
     MAC_FILTER_DELETE,
     MAC_FILTER_OPERATIONS,
     MAC_FILTER_TYPE_GROUP,
+    MAC_FILTER_TYPE_MULTICAST,
     MacFilterChange,
     MacFilterPolicy,
     RadioBand,
@@ -36,7 +37,7 @@ def _mac_filter_errors(change: MacFilterChange) -> list[str]:
         if rule.operation != MAC_FILTER_DELETE:
             if rule.band not in MAC_FILTER_BANDS.values():
                 errors.append(f"unsupported macFilterAssoc band {rule.band}")
-            if rule.type != MAC_FILTER_TYPE_GROUP:
+            if rule.type not in (MAC_FILTER_TYPE_GROUP, MAC_FILTER_TYPE_MULTICAST):
                 errors.append(f"unsupported macFilterAssoc type {rule.type}")
             if rule.action not in (0, 1):
                 errors.append(f"unsupported macFilterAssoc action {rule.action}")
