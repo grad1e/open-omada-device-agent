@@ -1644,6 +1644,12 @@ What would unblock it:
 
 - Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture).
 
+Keys looked at on 2026-12-10 (Controller 6.3.0.112). The controller sends each one only to an AP that reports the named component at version 1.0 or later (Inferred: controller code). The agent reports none of them, so none reaches it.
+
+- `multicastRateLimit` (component `multicastRateLimit`): packets-per-second limits per frame type. With a test build that reported the component, a full sync sent the site's default (Observed): `{"enable": false, "arp": false, "arpPps": 256, "nd", "ndPps", "igmp", "igmpPps", "dhcp", "dhcpPps", "dhcpv6", "dhcpv6Pps", "mdns", "mdnsPps", "otherbcast", "otherbcastPps": 64, "othermcast", "othermcastPps": 64}`. No page in the lab controller sets it (searched the SSID, LAN, device and feature search pages), so a change cannot be captured or tested. Unblock: find where a controller sets it (another version, or the API), then build it with an nft `limit rate N/second` per frame type on the SSID interfaces (est. 2 h).
+- `loadBalance` (component `loadBalance`): `{"loadBalanceConfig": {"apLBThres": 10, "apLBTolerance": 5}}`. The controller code sets these two numbers itself, with no setting behind them (Inferred). What an EAP does with them is Unknown. Not to be confused with the per-radio `loadBalance_2G`/`loadBalance_5G` (Maximum Associated Clients), which the agent applies. Unblock: learn what they mean on a real EAP. Until then reporting the component would claim a feature the agent does not have (Rule 3).
+- `mdns` (component `mdns`): the site's mDNS reflector rules: `{"rule": [{"operation", "ruleId", "status", "client": {"vlan": [...]}, "service": {"vlan": [...]}, "buildInServices", "customServices", "defaultVlan"}], "customService": [{"operation", "ruleId", "serviceId"}]}` (Inferred: controller classes). Component `mdns` also makes the controller show PMF as supported and offer the SSID multicast options on APs without the model flag for them (Inferred), so it can only be reported once an mDNS reflector works. Unblock: an mDNS reflector that forwards chosen services between VLANs (umdns or avahi), est. one day.
+
 ### RADIUS CoA crashes hostapd
 
 Why it is parked:
