@@ -543,6 +543,10 @@ def validate_update(
         if option82 is not None and option82.enabled:
             if not capabilities.supports_option82:
                 errors.append("DHCP Option 82 is off on this AP (OMADA_CAP_OPTION82=false)")
+            elif wlan.portal.enabled:
+                # The portal's DHCP server runs on the AP; relayed requests
+                # leave through the bridge and never reach it.
+                errors.append("DHCP Option 82 on a portal SSID is not implemented")
             else:
                 errors.extend(
                     option82_errors(True, option82.format, option82.circuit_id + option82.remote_id)

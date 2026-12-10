@@ -544,7 +544,8 @@ Status: 🧪
   - A packet socket on the same interface gets a copy first. The agent adds Option 82 as the last option, replaces any Option 82 the client sent, fixes the lengths and checksums, and sends the request out through the interface's bridge with the client's MAC.
   - The drop only matches while the interface is in a set whose elements time out after 30 s. The agent renews them every 10 s, so if the agent stops, DHCP works again without Option 82 within 30 s.
 - Each field is written as text and joined by the delimiter. SSID Name and Site Name are sent as named. Wireless VLAN ID is the SSID's VLAN, or 1 without one. MACs are written as `AA-BB-CC-DD-EE-FF`, the radio MAC being the SSID interface's MAC. How an EAP writes MACs and VLAN 1 is Unknown (Inferred from how the controller shows them).
-- Refused: the binary format, the SSID Type field and unknown field codes.
+- Refused: the binary format, the SSID Type field, unknown field codes, and Option 82 on a portal SSID (its DHCP server runs on the AP, which a request sent out through the bridge never reaches).
+- After a `wifi reload` makes an interface again under the same name, the agent opens its socket again and reloads the table within 10 s. The kernel removes a netdev chain when its device goes away.
 - Validated (lab Jio, 2026-12-11, with the switch on and Option 82 on a test SSID):
   - The table and the alive set load on both radios' interfaces, the controller logs no errors, and the other SSIDs are not affected.
   - A DHCP Discover built by the agent's code and sent through `br-lan` left the uplink with `Agent-Information (82)`, Circuit-ID the SSID name and Remote-ID the radio MAC, and a valid UDP checksum. The lab DHCP server answered with an Offer.
@@ -554,6 +555,7 @@ Status: 🧪
   - The server's replies keep the Option 82 it echoes. An EAP may remove it (Unknown).
   - Dynamic VLAN interfaces (RADIUS VLAN Assignment) get no Option 82.
   - A DHCP server on the AP itself does not see the requests, because they are sent out through the bridge, not up to the AP. The agent is for APs, not routers.
+  - The relayed request leaves through the bridge device, so a broadcast Discover also goes back out the SSID it came from. A normal bridge does not send a frame back to its own port.
 
 ### Dynamic VLAN config
 

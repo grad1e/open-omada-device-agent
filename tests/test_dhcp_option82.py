@@ -233,3 +233,29 @@ def test_relay_removes_the_table_when_option_82_goes_away(tmp_path):
     relay.sync()
     assert relay._taps == {}
     assert runner.scripts[-1].endswith("delete table netdev openomada_opt82\n")
+
+
+def test_portal_ssid_with_option_82_is_refused():
+    item = {"index": 1, "ssidName": "lab", "dhcpOp82": CAPTURED, "portal": True}
+    errors = validate_update(parse_config_body({"ssid_2G": {"radioId": 0, "ssid": [item]}}), _caps(True))
+    assert "DHCP Option 82 on a portal SSID is not implemented" in errors
+
+
+def test_relay_opens_again_and_reloads_after_the_interface_is_made_again(tmp_path):
+    runner = FakeRunner("wireless.openomada_2g_1.openomada_opt82_circuit='4'\nwireless.openomada_2g_1.ssid='lab'")
+    sys_net = _sys_net(tmp_path)
+    (sys_net / "phy0-ap1" / "ifindex").write_text("11\n")
+    opened = []
+    relay = DhcpOption82Relay(
+        ETHERNET, runner=runner, sys_net=sys_net, open_socket=lambda name: opened.append(name) or FakeSocket()
+    )
+    relay.sync()
+    relay.sync()
+    assert opened == ["phy0-ap1"]
+    tables = [script for script in runner.scripts if "hook ingress" in script]
+    assert len(tables) == 1
+
+    (sys_net / "phy0-ap1" / "ifindex").write_text("15\n")  # wifi reload
+    relay.sync()
+    assert opened == ["phy0-ap1", "phy0-ap1"]
+    assert len([script for script in runner.scripts if "hook ingress" in script]) == 2

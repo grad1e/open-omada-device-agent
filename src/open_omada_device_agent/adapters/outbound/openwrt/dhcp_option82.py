@@ -27,7 +27,10 @@ as ``AA-BB-CC-DD-EE-FF``, as the controller shows them (Inferred). SSID Type
 and the binary format are refused.
 
 Not covered (Unknown on an EAP): Option 82 in the server's replies is left
-in place, and dynamic VLAN interfaces get no Option 82.
+in place, and dynamic VLAN interfaces get no Option 82. The relayed request
+leaves through the bridge device, so a broadcast also goes back out the
+SSID it came from. Portal SSIDs are refused: their DHCP server runs on the
+AP, which a request sent out through the bridge never reaches.
 """
 from __future__ import annotations
 
@@ -306,6 +309,7 @@ class _Tap:
     bridge: str
     option: bytes
     sock: socket.socket
+    ifindex: str | None = None
 
 
 class DhcpOption82Relay:
@@ -328,6 +332,10 @@ class DhcpOption82Relay:
         self._taps: dict[str, _Tap] = {}
         self._senders: dict[str, socket.socket] = {}
         self._table: str | None = None
+        # The table is loaded again when an interface is made again with the
+        # same name (wifi reload): the kernel removes a netdev chain whose
+        # device goes away.
+        self._table_key: tuple[str, ...] | None = None
         self._lock = threading.Lock()
 
     def start(self) -> threading.Thread:
@@ -370,7 +378,8 @@ class DhcpOption82Relay:
                 if option is not None:
                     wanted[ifname] = (bridge, option)
         self._update_taps(wanted)
-        self._load_table(build_drop_table(tuple(self._taps)))
+        indexes = tuple(f"{name}={tap.ifindex}" for name, tap in sorted(self._taps.items()))
+        self._load_table(build_drop_table(tuple(self._taps)), indexes)
         if self._table is not None:
             result = self._runner.run(["nft", "-f", "-"], input_text=alive_script(tuple(self._taps)))
             if result.returncode != 0:
@@ -379,7 +388,9 @@ class DhcpOption82Relay:
     def _update_taps(self, wanted: Mapping[str, tuple[str, bytes]]) -> None:
         for ifname in list(self._taps):
             tap = self._taps[ifname]
-            if wanted.get(ifname, (None, None))[0] != tap.bridge or not self._exists(ifname):
+            # A tap stays bound to the interface it was opened on. After a
+            # wifi reload the name may come back with a new index: open again.
+            if wanted.get(ifname, (None, None))[0] != tap.bridge or self._read(ifname, "ifindex") != tap.ifindex:
                 tap.sock.close()
                 del self._taps[ifname]
         for ifname, (bridge, option) in wanted.items():
@@ -391,11 +402,11 @@ class DhcpOption82Relay:
             except OSError as exc:
                 log.warning("DHCP Option 82 cannot listen on %s: %s", ifname, exc)
                 continue
-            self._taps[ifname] = _Tap(ifname, bridge, option, sock)
+            self._taps[ifname] = _Tap(ifname, bridge, option, sock, self._read(ifname, "ifindex"))
             log.info("DHCP Option 82 on %s (bridge %s)", ifname, bridge)
 
-    def _load_table(self, table: str | None) -> None:
-        if table == self._table:
+    def _load_table(self, table: str | None, indexes: tuple[str, ...] = ()) -> None:
+        if table == self._table and indexes == self._table_key:
             return
         if table is None:
             script = f"table netdev {TABLE} {{}}\ndelete table netdev {TABLE}\n"
@@ -405,8 +416,10 @@ class DhcpOption82Relay:
         if result.returncode != 0:
             log.warning("DHCP Option 82 table not loaded: %s", (result.stderr or result.stdout or "").strip())
             self._table = None
+            self._table_key = None
             return
         self._table = table
+        self._table_key = indexes
 
     def poll(self, timeout: float) -> int:
         """Relay what arrives within ``timeout`` seconds; returns frames sent."""
@@ -461,9 +474,6 @@ class DhcpOption82Relay:
         except OSError:
             return None
 
-    def _exists(self, ifname: str) -> bool:
-        return (self._sys_net / ifname).exists()
-
 
 def _open_tap(ifname: str) -> socket.socket:
     """A packet socket that gets client DHCP requests on ``ifname``."""
@@ -475,10 +485,12 @@ def _open_tap(ifname: str) -> socket.socket:
     # ETH_P_ALL: only these taps run before the bridge takes the frame and
     # before the ingress hook drops it. A socket for ETH_P_IP alone never sees
     # frames on a bridge port (Observed: lab Jio, 2026-12-11).
-    sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ALL))
+    # Protocol 0 receives nothing until bind, so no frame from another
+    # interface is queued before the filter and the bind are in place.
+    sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0)
     try:
         sock.setsockopt(socket.SOL_SOCKET, SO_ATTACH_FILTER, fprog)
-        sock.bind((ifname, ETH_P_ALL))
+        sock.bind((ifname, ETH_P_ALL))  # CPython converts to network order
     except OSError:
         sock.close()
         raise
