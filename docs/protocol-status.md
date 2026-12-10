@@ -1701,6 +1701,7 @@ Why it is parked:
   - A test CA and client certificate were added as Certificate Profiles, and RadSec was turned on for the LabRadius server. On save the controller warned that some devices do not support RadSec. No SET reached the AP.
   - The controller keeps a per-device RadSec support flag (Inferred: its device queries). What the AP must report to set it is Unknown. It is not in the AP model templates, and neither the EAP225 nor the agent reports a RADIUS component.
   - With RADIUS Proxy also on, the profile did not save. With Proxy off it saved.
+  - After RadSec was turned on once, the profile stayed marked as RadSec in the controller's database, also with RadSec off on every server. From then on the controller sent SSIDs using that profile to the Jio AP with no RADIUS servers at all, so the agent refused them. A new profile without RadSec fixed it (Observed: lab, 2026-12-11).
 - The controller's message classes have a RADIUS profile section with `ip`, `port`, `pwd`, `domain`, `radSecEnable`, `caCert` and `clientCert` per server (Inferred). The certificates probably come in that section, not in the SSID item.
 
 What would unblock it:
