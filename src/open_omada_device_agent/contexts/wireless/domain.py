@@ -113,6 +113,20 @@ class RadiusServer:
     radsec: bool = False
 
 
+@dataclass(frozen=True)
+class RadiusProxy:
+    """RADIUS Proxy of a RADIUS profile: the AP sends RADIUS to the controller.
+
+    Observed (lab, Controller 6.3.0.112): with Proxy on, ``radiusAuth``,
+    ``radiusAccounting`` and ``macAuth`` get ``proxyId`` (the profile's id)
+    and ``proxyPort`` (the controller's RADIUS Proxy Server port). The
+    controller forwards each request to the server it names.
+    """
+
+    proxy_id: str
+    port: int
+
+
 # RADIUS MAC authentication (``macAuth``) MAC address formats (Observed: lab,
 # Controller 6.3.0.112, codes 0, 1 and 5; the others follow the UI list
 # order, Inferred).
@@ -146,7 +160,7 @@ class RadiusMacAuth:
     empty_password: bool = False
     fallback: bool = False
     nas_id: str | None = None
-    proxy: bool = False
+    proxy: RadiusProxy | None = None
 
 
 @dataclass(frozen=True)
@@ -201,7 +215,7 @@ class WirelessSecurity:
     coa_requested: bool = False
     coa_secret: SecretValue | None = field(default=None, repr=False)
     # RADIUS Proxy through the controller (``proxyId``/``proxyPort``).
-    radius_proxy: bool = False
+    radius_proxy: RadiusProxy | None = None
     pmf_mode: int | None = None
     fast_roaming: bool | None = None
     # 802.11r: mobility domain (4 hex digits) and the 128-bit key the

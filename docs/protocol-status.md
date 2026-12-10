@@ -385,7 +385,8 @@ Status: 🟡
     - With the SSID on one radio (5 GHz only), CoA worked (Validated: lab, same OpenWrt and wpad). Two Disconnect-Requests each got a Disconnect-ACK and dropped the phone, and hostapd kept running (same process IDs before and after). So the crash comes with the SSID on two radios.
   - Require Message-Authenticator (on by default) and the accounting Timeout are not sent to the AP at all.
   - VLAN Assignment for Wireless sets `dyVlanMode` 1. It is applied for WPA-Enterprise SSIDs (see [Dynamic VLAN config](#dynamic-vlan-config)).
-  - RadSec (`radSecEnable` per server) and RADIUS Proxy (`proxyId`, `proxyPort` in `radiusAuth`, `radiusAccounting` and `radiusCoa`) are refused. Their names come from the controller's message classes (Inferred). RadSec could not be saved without certificates. Proxy needs the controller's own RADIUS proxy server, which relays RADIUS for the AP.
+  - RadSec (`radSecEnable` per server, name Inferred from the controller's message classes) is refused. RadSec could not be saved without certificates.
+  - RADIUS Proxy is applied (see [RADIUS Proxy](#radius-proxy)).
 - The agent writes OpenWrt's `encryption` (`wpa`, `wpa2`, `wpa-mixed` with `+tkip+ccmp` or `+ccmp`; `wpa3-mixed`, `wpa3+ccmp`, `wpa3+gcmp256`, `wpa3-192`), `auth_server` (a list), `auth_port`, `auth_secret`, the same `acct_*` options for accounting, `nasid`, `wpa_group_rekey` and `ieee80211w`.
 - WPA3 Transition on 6 GHz is written as WPA3 only, as for WPA3-Personal.
 - The default NAS-ID is the AP's MAC as `AA-BB-CC-DD-EE-FF` (Inferred: format a real EAP uses unknown).
@@ -398,7 +399,7 @@ Status: 🟡
   - WPA3 192-bit is chosen and `OMADA_CAP_WPA3_ENTERPRISE_192` is off (auto when `hostapd -vsuiteb192` succeeds).
   - there is no server, a server has a bad address, port or secret, or the servers have different ports or secrets. OpenWrt has one port and one secret for all servers of an SSID.
   - accounting is on but no server could be read, or RADIUS MAC authentication is on. MAC authentication is applied on open and WPA-Personal SSIDs only.
-  - RadSec or RADIUS Proxy is on, or CoA is on and `OMADA_CAP_RADIUS_COA` is off. With the switch on: CoA has no password, or the first authentication server is a host name.
+  - RadSec is on, CoA is on together with RADIUS Proxy, or CoA is on and `OMADA_CAP_RADIUS_COA` is off. With the switch on: CoA has no password, or the first authentication server is a host name.
   - the interim update period is outside 60–86400.
   - the rekey period or NAS-ID is out of range.
 - Secrets are not logged, and the SET body is kept out of debug output. Before this change the debug text of a SET included Wi-Fi keys.
@@ -425,11 +426,30 @@ Status: 🟡
 - Not tested yet: a phone joining (accepted and rejected), and the User-Name a real EAP sends.
 - It is refused, with a message naming the SSID, when:
   - the format is not `aabbccddeeff` or Empty Password is on. hostapd sends the MAC as twelve lower-case hex digits with the same text as password, and has no setting for another format (Inferred: hostapd source).
-  - the type is LDAP, the SSID has a portal, or RADIUS Proxy or RadSec is on.
+  - the type is LDAP, the SSID has a portal, or RadSec is on.
   - the SSID is WPA-Enterprise or PPSK.
   - the RADIUS profile has VLAN Assignment on (the controller then sends `dyVlanMode` 1). OpenWrt allows RADIUS VLANs on WPA-Personal SSIDs but not on open ones (Observed: `ap.uc`). This is not built.
   - the server, port or secret is bad, as for WPA-Enterprise.
 - Turn it off with `OMADA_CAP_RADIUS_MAC_AUTH=false`. It is on when hostapd has EAP (full `wpad`).
+
+#### RADIUS Proxy
+
+- RADIUS Proxy in a RADIUS profile makes the AP send its RADIUS to the controller. The controller's RADIUS Proxy Server (Global > Settings > Server Settings) then forwards it to the profile's server. The controller refuses to save the profile until that server runs (Observed).
+- Wire format (Observed: lab, Controller 6.3.0.112): `radiusAuth`, `radiusAccounting` and `macAuth` get `proxyId` (the profile's id, 24 hex digits) and `proxyPort` (the proxy server's port). The real server's `ip`, `port` and `pwd` stay in the SET.
+- What the proxy server expects (Observed: Access-Request and Accounting-Request sent by hand with `radclient` to the controller's proxy port):
+  - the profile's secret.
+  - a TP-Link Vendor-Specific attribute (vendor 11863) with sub-attribute 11 the `proxyId` (text), 12 the real server's address (text) and 13 its port (integer). Without 11 or 12 it drops the request.
+  - It forwarded both and relayed the Access-Accept and Accounting-Response back. It also accepted all three sub-attributes in one attribute.
+- The agent writes the controller's address as `auth_server` (and `acct_server`) with `proxyPort` and the profile secret. It adds the attribute with OpenWrt's `radius_auth_req_attr` and `radius_acct_req_attr`. OpenWrt joins list items with spaces on one hostapd line, so the three sub-attributes go into one attribute (Observed: OpenWrt 25.12 `common.uc`).
+- It works for WPA-Enterprise SSIDs and for RADIUS MAC authentication.
+- Validated (lab, Jio AP, OpenWrt 25.12.6): the SET was applied with error 0, and hostapd came up with `auth_server_addr` the controller, port 1912 and the attribute. An Access-Request with the attribute the AP wrote, sent through the controller's proxy port, got an Access-Accept from the lab RADIUS server.
+- Not tested yet: a phone joining through the proxy.
+- Known limits:
+  - The attribute names the first server only. With two servers in the profile, the controller does not fail over to the second (Inferred).
+  - The controller's address is the one the agent found by discovery. The agent refuses the SSID until it knows it.
+  - RADIUS CoA together with Proxy is refused. How CoA reaches the AP through the controller is Unknown.
+- Turn it off with `OMADA_CAP_RADIUS_PROXY=false`. It is on when hostapd has EAP.
+- Lab note: the controller runs in Docker, so its proxy port must be published to the LAN.
 
 #### OWE
 
@@ -1401,7 +1421,7 @@ Known gaps that are not being worked on now, and why.
 - [RADIUS MAC authentication phone test and formats](#radius-mac-authentication-phone-test-and-formats)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
-- [RADIUS Proxy](#radius-proxy)
+- [RADIUS Proxy phone test](#radius-proxy-phone-test)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Controller in another subnet](#controller-in-another-subnet)
@@ -1698,17 +1718,15 @@ What would unblock it:
 - Make a test CA and client certificate, add them as a Certificate Profile in the lab controller, turn RadSec on, and capture the SET (est. 1 h).
 - Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
 
-### RADIUS Proxy
+### RADIUS Proxy phone test
 
 Why it is parked:
 
-- RADIUS Proxy in the RADIUS profile is refused.
-- With it on, the controller runs its own RADIUS proxy server and relays the AP's RADIUS to the real server. The controller refused to save it until its proxy server was started ("The proxy server is not started", Observed).
-- Unknown: the address, port and secret the AP should then use. The fields `proxyId` and `proxyPort` come from the controller's message classes (Inferred).
+- RADIUS Proxy is applied (see [RADIUS Proxy](#radius-proxy)). A phone has not joined through it yet.
 
 What would unblock it:
 
-- Start the controller's RADIUS proxy in the lab, turn Proxy on in the profile, capture the SET, and check where a real EAP sends its RADIUS (est. 1–2 h). Mapping it is likely small, since it is plain RADIUS to another address.
+- Join the lab MAC authentication SSID with the profile's Proxy on. Check the lab RADIUS server gets the request through the controller and the phone joins (est. 15 min, same session as the MAC authentication phone test).
 
 ### DHCP Option 82
 

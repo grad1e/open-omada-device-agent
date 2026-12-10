@@ -33,7 +33,7 @@ from .....contexts.wireless.domain import (
     SsidCondition,
     CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     PpskKey, WirelessDhcpOption82Intent,
-    SECURITY_WPA_ENTERPRISE, RadiusMacAuth, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
+    SECURITY_WPA_ENTERPRISE, RadiusMacAuth, RadiusProxy, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
 from .....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChange, PpskProfileKey
 from .....contexts.wireless.ssid_rate_limit import PER_CLIENT, WHOLE_SSID, SsidRateLimit, SsidRateLimitChange
@@ -1176,7 +1176,7 @@ def _radius_mac_auth(raw: Any) -> RadiusMacAuth | None:
         empty_password=bool(_optional_bool(data.get("emptyPwd"))),
         fallback=bool(_optional_bool(data.get("macFailOver"))),
         nas_id=str(nas_id).strip() if isinstance(nas_id, str) and nas_id.strip() else None,
-        proxy=bool(data.get("proxyId") or _optional_int(data.get("proxyPort"))),
+        proxy=_proxy_of(data),
     )
 
 
@@ -1200,12 +1200,23 @@ def _mac_auth_servers(listed: Any, ip: Any, port: Any, pwd: Any, default_port: i
     return tuple(servers)
 
 
-def _radius_proxy(data: Mapping[str, Any]) -> bool:
+def _radius_proxy(data: Mapping[str, Any]) -> RadiusProxy | None:
+    """``proxyId`` and ``proxyPort`` of ``radiusAuth`` (or ``radiusAccounting``).
+
+    Observed (lab, Controller 6.3.0.112): both sections carry the same values.
+    """
     for key in ("radiusAuth", "radiusAccounting", "radiusCoa"):
-        section = _optional_mapping(data.get(key))
-        if section and (section.get("proxyId") or _optional_int(section.get("proxyPort"))):
-            return True
-    return False
+        proxy = _proxy_of(_optional_mapping(data.get(key)))
+        if proxy is not None:
+            return proxy
+    return None
+
+
+def _proxy_of(section: Mapping[str, Any] | None) -> RadiusProxy | None:
+    if not section or not (section.get("proxyId") or _optional_int(section.get("proxyPort"))):
+        return None
+    port = _optional_int(section.get("proxyPort"))
+    return RadiusProxy(proxy_id=str(section.get("proxyId") or "").strip(), port=port if port is not None else 0)
 
 
 def _parse_system(raw: Any) -> SystemCommand | None:
