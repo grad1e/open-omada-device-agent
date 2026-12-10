@@ -1414,12 +1414,18 @@ Why it is parked:
   - What the controller then sent to the EAP is Unknown: `server.log` does not show it. It may be the same Portal Unauthorize the agent already applies (Inferred).
   - An earlier test opened only the bare domain on a No Authentication portal and got the EAP's own "403 Forbidden" page. That test could not log anyone out.
 - With Android Private DNS on, `portal.tplink.net` did not resolve, so the AP must answer the name itself over plain DNS (Observed).
+- Layer-3 Accessibility goes with it (Observed: lab, 6.3.0.112, 2026-12-10):
+  - It sits under the AP's Config → Services → Web Server, as an Enable box. It is off on a new AP.
+  - Its tooltip says that, when it is off, clients cannot reach the Portal Logout page. Inferred: on means clients in other subnets (for example an SSID on another VLAN) can reach the AP's web server for the logout page.
+  - The controller sends it only to an AP that lists component `l3Access`. Ticking or unticking the box sends `{"l3Access": {"enable": true}}` or `{"enable": false}` on its own. A full sync to the Jio, which listed the component, did not include it. A full sync to the EAP225, which had it on, did.
+  - A trial that blocked LuCI from other subnets when it was off was dropped: that is not what the setting does, and with the box off by default it would shut out LuCI on most APs.
 
 What would unblock it (est. 3 h, then a 15 min lab test):
 
 1. Capture what the controller sends the AP when the guest presses Log Out (agent log with the Jio as the AP, or a capture on a real EAP).
 2. On the guest network, answer the logout domain with the AP's address and redirect `/portal/logout` to the controller's `/portal/logout`, like the `/portal/entry` redirect.
 3. Find out what `token` must hold. Try the redirect without it first.
+4. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
 
 ### Client steering (`usteer`) for Load Balance
 
@@ -1529,13 +1535,13 @@ Why it is parked:
 
 - URL filtering (SET `urlFiltering`): the controller sends `{"rules": [{"id", "index", "operation", "policy", "sources": [{"ssidId", "radioId"}], "urls": [...]}]}` (Observed: lab, EAP225). An AP that only bridges traffic sees no DNS answers it serves, and nftables cannot match a domain name in HTTP or TLS. Doing it would need DNS interception or a proxy on the AP.
 - Speed test (SET `speedTest`): it runs between a mesh AP and its uplink AP, with `targetIp` and results `txRate`, `rxRate`, `ping` (Inferred from controller code; units Unknown). The agent has no mesh.
-- L3 accessibility (SET `l3Access`, `{"enable": bool}`): it allows the AP's management page from other subnets (Inferred from controller code). Turning it off on OpenWrt would block LuCI and SSH from other subnets, which Rule 5 keeps off.
+- L3 accessibility (SET `l3Access`, `{"enable": bool}`): it belongs to the portal, not to management. See [Guest logout](#guest-logout-portal-logout-domain).
 
 What would unblock it:
 
 - URL filtering: a DNS-based design (for example redirecting client DNS to dnsmasq on the AP) and a real EAP capture of what it blocks (est. 1 day).
 - Speed test: mesh support first.
-- L3 accessibility: a decision to apply it to LuCI only (est. 1 h).
+- L3 accessibility: Guest logout first.
 
 ### SET keys not seen yet
 
