@@ -284,6 +284,12 @@ def detect_platform_capabilities(
             and which("nft") is not None
             and kernel_at_least(kernel_release(), (5, 16)),
         ),
+        # SSID rate limits (SET ``limits_*``): nft with the netdev egress
+        # hook for the download limits (Linux 5.16), as for PPSK v3.
+        supports_ssid_rate_limits=_feature(
+            values, "OMADA_CAP_SSID_RATE_LIMITS",
+            openwrt and has_uci and which("nft") is not None and kernel_at_least(kernel_release(), (5, 16)),
+        ),
         supports_ipv6_settings=_feature(
             values, "OMADA_CAP_IPV6", openwrt and has_uci and which("odhcp6c") is not None
         ),
@@ -338,6 +344,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_ssid_condition",
         "supports_url_filter",
         "supports_ppsk_v3",
+        "supports_ssid_rate_limits",
         "supports_roaming",
     ):
         if getattr(capabilities, field):

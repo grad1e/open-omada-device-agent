@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- SSID rate limits: the SSID's Client Rate Limit (each client) and SSID
+  Rate Limit (all its clients together). On by default with `nft` and Linux
+  5.16 or newer. Turn it off with `OMADA_CAP_SSID_RATE_LIMITS=false`.
 - EAP URL filtering, off by default. Turn it on with
   `OMADA_CAP_URL_FILTER=true`. Client DNS queries on a filtered SSID go to a
   dnsmasq instance on the AP that answers 0.0.0.0 for blocked domains. DNS

@@ -55,6 +55,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | IP Settings | ✅ | On by default, as on an EAP; rolls back if the controller can't be reached from the new address, also when the AP reboots during the change |
 | IPv6 | ✅ | Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller |
 | Client rate limits | ✅ | On by default when the kernel supports it; tested with a phone |
+| SSID rate limits | 🧪 | Client Rate Limit and SSID Rate Limit of an SSID; on by default with Linux 5.16 or newer. Not yet tested with a phone |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |

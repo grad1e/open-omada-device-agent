@@ -16,6 +16,7 @@ from ..contexts.wireless.domain import (
     WirelessNetwork,
 )
 from ..contexts.wireless.ppsk import PpskProfileChange
+from ..contexts.wireless.ssid_rate_limit import SsidRateLimitChange
 from ..contexts.wireless.schedule import ScheduleChange
 from ..contexts.wireless.steering import BandSteeringSettings, RoamingSettings
 
@@ -65,6 +66,7 @@ class ApplyDeviceConfigurationCommand:
     acl: AclChange | None = None
     url_filter: UrlFilterChange | None = None
     ppsk_profiles: PpskProfileChange | None = None
+    ssid_rate_limits: SsidRateLimitChange | None = None
     passive_keys: tuple[str, ...] = ()
     ack_only_keys: tuple[str, ...] = ()
     unhandled_keys: tuple[str, ...] = ()

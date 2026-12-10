@@ -290,6 +290,8 @@ CLIENT_RATE_STATE_FILE = os.getenv(
 ACL_STATE_FILE = os.getenv("OMADA_ACL_STATE_FILE", f".omada-acl-{_state_mac}.json")
 # EAP URL filtering rules, kept across agent restarts and reboots.
 URL_FILTER_STATE_FILE = os.getenv("OMADA_URL_FILTER_STATE_FILE", f".omada-url-filter-{_state_mac}.json")
+# SSID rate limits, kept across agent restarts and reboots.
+SSID_RATE_STATE_FILE = os.getenv("OMADA_SSID_RATE_STATE_FILE", f".omada-ssid-rates-{_state_mac}.json")
 # PPSK v3 profiles (they hold the Wi-Fi keys; the file is mode 0600).
 PPSK_STATE_FILE = os.getenv("OMADA_PPSK_STATE_FILE", f".omada-ppsk-{_state_mac}.json")
 # The site Device Account the controller sent (user name and password MD5).

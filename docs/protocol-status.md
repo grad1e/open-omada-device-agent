@@ -531,6 +531,18 @@ Status: 🟡
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): after the deploy the full sync sent `ppskV3` and the agent wrote both keys of PpskTest from the profile, the second on VLAN 20, on both bands. hostapd's PSK files had 2 entries each. The rate table loaded with 2000 Kbps down and 3 Mbps up on `phy0-ap1` and `phy1-ap1`. The state file was mode 0600. Daily 00:00-01:20: at 01:20:50 the once-a-minute check wrote `none` on both bands, and each PSK file kept one random key, with both SSIDs still on the air. Daily from 01:26: the SET wrote `none`, and at 01:26:52 the check wrote both keys back, with no disconnect. Setting Permanent and the Default limit removed the rate table. 0 new controller errors (only the restart's `CONNECTED_ERROR`).
 - Not tested: a phone joining with a key from PPSK v3, the measured speed under a limit, and a client being disconnected when its key expires (the lab had no PPSK client). See [PPSK v3 phone test](#ppsk-v3-phone-test).
 
+#### SSID rate limits
+
+- On by default when `nft` is installed and the kernel is 5.16 or newer (the netdev egress hook), as for PPSK v3. Set `OMADA_CAP_SSID_RATE_LIMITS=false` to turn it off.
+- The agent reports component `ssidRateLimit` 2.1. The controller sends `limits_2G` and `limits_5G` only to an AP with `ssidRateLimit` 1.0 or later, and the SSID Rate Limit entries only with 2.1 or later (Inferred: controller code). Both arrive with 2.1 (Observed: lab, 6.3.0.112, 2026-12-10).
+- The UI: an SSID's Advanced Settings → Client Rate Limit Profile and SSID Rate Limit Profile, each Default, Custom or a profile, with a download and an upload limit.
+- Wire format (Observed): each key is a list for one band, with two entries per SSID: `{"id": <SSID id>, "enable", "downLimit", "upLimit", "limitType"}`. `limitType` 0 is the Client Rate Limit, 1 the SSID Rate Limit. A full sync lists every SSID, with `enable` false when there is no limit. An SSID edit sends only that SSID's entries, with `ssid_2G` and `ssid_5G`. Custom 3000 Kbps down and 1500 up arrived as 3000 and 1500. Mbps is sent as Kbps times 1024 (Inferred: controller code).
+- The agent refuses a `limitType` it does not know.
+- Client Rate Limit: each client of the SSID gets its own limit through a per-client meter, as for PPSK v3. SSID Rate Limit: one limit for all clients of the SSID on that band of this AP. What a real EAP counts is Unknown. Both are in the nftables netdev table `openomada_ssid_rates`, on the SSID's interfaces and the per-VLAN interfaces hostapd adds. Upload is counted on ingress, download on egress. Broadcast and multicast frames are not limited. Kbps convert to bytes as for per-client limits (`kbps * 1000 / 8`). Excess traffic is dropped. A client's own Rate Limit and a PPSK v3 limit apply too, and the lowest wins.
+- The agent saves the limits in `.omada-ssid-rates-<mac>.json`, because an SSID edit sends only that SSID. A full sync replaces them. A background check loads the table again when the interfaces change, as for PPSK v3.
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with a Custom Client Rate Limit of 3000 Kbps down and 1600 up and a Custom SSID Rate Limit of 20000 Kbps down on PpskTest, the SET got error 0. The table had a per-client meter of 375000 and 200000 bytes/s and an SSID limit of 2500000 bytes/s on `phy0-ap1` and `phy1-ap1`. After the table was deleted and the agent restarted, it came back from the saved file. 0 controller errors.
+- Not tested: the measured speed of a phone under each limit. See [SSID rate limit phone test](#ssid-rate-limit-phone-test).
+
 ### Management VLAN config
 
 Status: 🟡
@@ -1359,6 +1371,7 @@ Known gaps that are not being worked on now, and why.
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
 - [PPSK v3 phone test](#ppsk-v3-phone-test)
+- [SSID rate limit phone test](#ssid-rate-limit-phone-test)
 - [SSID multicast phone test](#ssid-multicast-phone-test)
 - [RADIUS MAC authentication](#radius-mac-authentication)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
@@ -1590,6 +1603,14 @@ PPSK v3 was checked on the lab Jio without a client (see [PPSK v3](#ppsk-v3-rate
 4. Set it back to Permanent: the phone joins again.
 5. Put the profile back to Permanent and Default limits.
 
+### SSID rate limit phone test
+
+[SSID rate limits](#ssid-rate-limits) were checked on the lab Jio without a client. Unblock: a phone (two for the SSID limit) and the lab controller (est. 30 min).
+
+1. Join PpskTest with a phone. Its Client Rate Limit is 3000 Kbps down and 1600 up. Run a speed test: expect about 3 Mbps down and 1.6 Mbps up.
+2. Set the Client Rate Limit to Default and the SSID Rate Limit to 5000 Kbps down. Run a speed test on two phones at once: expect about 5 Mbps down together.
+3. Set both back to Default.
+
 ### SSID multicast phone test
 
 [SSID multicast options](#ssid-multicast-options) were checked on the lab Jio without a client. Unblock: two phones on the lab SSID and the lab controller (est. 45 min).
@@ -1617,7 +1638,7 @@ What would unblock it:
 Why it is parked:
 
 - Keys the agent does not know are refused with a local error, after the known keys in the same SET are applied.
-- Settings not used in the lab yet (for example SSID rate limits and mesh) may send such keys.
+- Settings not used in the lab yet (for example mesh) may send such keys.
 
 What would unblock it:
 
@@ -1788,8 +1809,8 @@ What would unblock it:
 
 Why it is parked:
 
-- These SSID options were saved in the lab controller, but no SET reached the agent (Observed: lab, 6.3.0.111, 2026-11-27): Client and SSID Rate Limit profiles, Wi-Fi Calling, EoGRE tunnels and Enhanced IoT Connectivity. MLO needs Wi-Fi 7 hardware.
-- The controller likely decides from what the agent reports it supports (Inferred).
+- These SSID options were saved in the lab controller, but no SET reached the agent (Observed: lab, 6.3.0.111, 2026-11-27): Wi-Fi Calling, EoGRE tunnels and Enhanced IoT Connectivity. MLO needs Wi-Fi 7 hardware.
+- The controller likely decides from what the agent reports it supports (Inferred). The Client and SSID Rate Limit profiles were in this list until the agent reported `ssidRateLimit` (see [SSID rate limits](#ssid-rate-limits)).
 
 What would unblock it (est. 2 h research per option, then 1 to 3 h to build):
 

@@ -16,6 +16,7 @@ from ..adapters.outbound.openwrt.bootstrap import (
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
 from ..adapters.outbound.openwrt.ppsk_profiles import PpskProfileStore, PpskRateLimits
+from ..adapters.outbound.openwrt.ssid_rates import OpenWrtSsidRateLimits
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
@@ -190,6 +191,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_ppsk_v3:
         # Load the saved rate limits now and follow Wi-Fi reloads.
         ppsk_rates.start(enabled=True)
+    ssid_rates = OpenWrtSsidRateLimits(config.SSID_RATE_STATE_FILE)
+    if capabilities.supports_ssid_rate_limits:
+        # Load the saved limits now and follow Wi-Fi reloads.
+        ssid_rates.start(enabled=True)
     client_rates = ClientRateLimits(settings.client_rate_state_file or config.CLIENT_RATE_STATE_FILE)
     if capabilities.supports_client_rate_limits:
         # A reboot empties the kernel table and a reconnect sends no limits.
@@ -262,6 +267,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtNetworkCheck(notifications.put),
                 OpenWrtWlanOptimization(notifications.put),
                 OpenWrtRfScan(notifications.put),
+                ssid_rates,
                 OpenWrtSnmpAdapter(),
                 OpenWrtUsteerAdapter(capabilities=capabilities),
                 soft_roaming,
