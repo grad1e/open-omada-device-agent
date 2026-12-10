@@ -125,6 +125,9 @@ All notable changes to this project are documented in this file.
   empty client lists, which made every client drop off the controller for
   one INFORM. `portalAuthClients` is left out again when no client is
   logged in to the portal.
+- Conditional SSID Broadcast: a SET that rebuilds a paused SSID no longer
+  turns it back on for a few seconds. The link checks no longer hold the
+  wireless lock, so a SET does not wait up to about 3 s for the pings.
 - A `macFilterAssoc` rule of type 1 (an SSID's multicast filter group) no
   longer fails the whole SET. The agent drops it, since it is not a client
   filter and the agent does not apply multicast filtering.
