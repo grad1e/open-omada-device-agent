@@ -794,6 +794,8 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
 - Known limits:
   - A SET that rebuilds a paused SSID brings it back on for up to 5 s, until the next check pauses it again.
   - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
+  - With Uplink, an AP with no IPv4 default gateway counts as down, so the SSID stays paused. Set a gateway or use Internet.
+  - The pings run while the UCI lock is held, so a SET may wait up to about 3 s.
 
 ### SSID multicast options
 
