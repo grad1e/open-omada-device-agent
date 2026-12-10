@@ -54,7 +54,9 @@ RECHECK_SECONDS = 30.0
 RESOLV_FILE = "/tmp/resolv.conf.d/resolv.conf.auto"
 
 
-def dnsmasq_command(port: int, options: tuple[str, ...], bridge: str = BRIDGE) -> tuple[str, ...]:
+def dnsmasq_command(
+    port: int, options: tuple[str, ...], bridge: str = BRIDGE, resolv_file: str = RESOLV_FILE
+) -> tuple[str, ...]:
     return (
         "dnsmasq",
         "--keep-in-foreground",
@@ -65,7 +67,7 @@ def dnsmasq_command(port: int, options: tuple[str, ...], bridge: str = BRIDGE) -
         "--no-hosts",
         "--pid-file=",
         f"--no-dhcp-interface={bridge}",
-        f"--resolv-file={RESOLV_FILE}",
+        f"--resolv-file={resolv_file}",
         *options,
     )
 
@@ -125,7 +127,12 @@ class OpenWrtUrlFilter:
         spawn: Callable[[tuple[str, ...]], Any] | None = None,
         proc: Path = Path("/proc"),
         clock: Callable[[], float] = time.monotonic,
+        bridge: str = BRIDGE,
+        resolv_file: Path | None = None,
     ) -> None:
+        self._bridge = bridge
+        self._resolv_file = resolv_file
+        self._warned: set[str] = set()
         self._proc = proc
         self._clock = clock
         self._checked_at = 0.0
@@ -218,11 +225,16 @@ class OpenWrtUrlFilter:
                 # is still running): try again on the next round.
                 self._devices = None
                 return False, False, "Wi-Fi interfaces are changing"
-            bridged = {name: source for name, source in interfaces.items() if self._bridge_of(name) == BRIDGE}
+            bridged = {name: source for name, source in interfaces.items() if self._bridge_of(name) == self._bridge}
             for name in sorted(set(interfaces) - set(bridged)):
-                log.warning("URL filter: %s is not on %s; not filtered", name, BRIDGE)
-            for policies, names in interface_groups(self._state.rules.values(), bridged).items():
-                groups[dnsmasq_options(policies)] = names
+                self._warn_once(name, "URL filter: %s is not on %s; not filtered", name, self._bridge)
+            if not self._has_upstream():
+                # Redirected queries would have nowhere to go: leave DNS alone.
+                self._warn_once("upstream", "URL filter: no nameserver in %s; not filtering", self._resolv_path())
+                error = "no upstream DNS server for the URL filter"
+            else:
+                for policies, names in interface_groups(self._state.rules.values(), bridged).items():
+                    groups[dnsmasq_options(policies)] = names
         changed = self._update_instances(set(groups))
         redirects: dict[str, tuple[int, int]] = {}
         for index, (options, names) in enumerate(sorted(groups.items())):
@@ -232,7 +244,7 @@ class OpenWrtUrlFilter:
                 continue
             for name in names:
                 redirects[name] = (MARK_BASE + index, instance[0])
-        table = build_url_filter_tables(redirects, self._bridge_mac()) if redirects else None
+        table = build_url_filter_tables(redirects, self._bridge_mac(), self._bridge) if redirects else None
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return not error, changed, error
         # Swap both tables in one transaction (see replace_table_script).
@@ -241,6 +253,13 @@ class OpenWrtUrlFilter:
         result = self._runner.run(["nft", "-f", "-"], input_text=script)
         if result.returncode != 0:
             message = (result.stderr or result.stdout or "nft failed").strip()
+            if table is None:
+                # Only clearing a table that may not exist (no nft, or no
+                # rule ever): not worth failing the SET, nor retrying.
+                log.info("URL filter: tables not cleared: %s", message)
+                self._loaded = None
+                self._loaded_devices = devices
+                return not error, changed, error
             log.warning("URL filter table not loaded: %s", message)
             return False, changed, message
         self._loaded = table
@@ -258,14 +277,14 @@ class OpenWrtUrlFilter:
             port, process = self._instances[options]
             if options not in wanted or process.poll() is not None:
                 if process.poll() is None:
-                    process.terminate()
+                    _stop(process)
                 del self._instances[options]
                 changed = True
         used = {port for port, _ in self._instances.values()}
         for options in sorted(wanted - set(self._instances)):
             port = next(p for p in range(FIRST_PORT, FIRST_PORT + 1000) if p not in used)
             try:
-                process = self._spawn(dnsmasq_command(port, options))
+                process = self._spawn(dnsmasq_command(port, options, self._bridge, str(self._resolv_path())))
             except OSError as exc:
                 log.warning("URL filter: dnsmasq did not start: %s", exc)
                 continue
@@ -289,6 +308,21 @@ class OpenWrtUrlFilter:
             for name in names
         }
 
+    def _resolv_path(self) -> Path:
+        return self._resolv_file or Path(RESOLV_FILE)
+
+    def _has_upstream(self) -> bool:
+        try:
+            text = self._resolv_path().read_text()
+        except OSError:
+            return False
+        return any(line.split()[:1] == ["nameserver"] for line in text.splitlines())
+
+    def _warn_once(self, key: str, message: str, *args: object) -> None:
+        if key not in self._warned:
+            self._warned.add(key)
+            log.warning(message, *args)
+
     def _bridge_of(self, ifname: str) -> str | None:
         try:
             return os.path.basename(os.readlink(self._sys_net / ifname / "master"))
@@ -297,7 +331,7 @@ class OpenWrtUrlFilter:
 
     def _bridge_mac(self) -> str:
         try:
-            return (self._sys_net / BRIDGE / "address").read_text().strip()
+            return (self._sys_net / self._bridge / "address").read_text().strip()
         except OSError:
             return "00:00:00:00:00:00"
 
@@ -325,6 +359,7 @@ class OpenWrtUrlFilter:
 def stop_stale_instances(proc: Path = Path("/proc")) -> int:
     """Stop dnsmasq instances an earlier agent run started (BusyBox has no pkill)."""
     stopped = 0
+    killed: list[str] = []
     signature = dnsmasq_command(0, ())[:3]
     for entry in proc.iterdir() if proc.is_dir() else ():
         if not entry.name.isdigit():
@@ -337,11 +372,28 @@ def stop_stale_instances(proc: Path = Path("/proc")) -> int:
             try:
                 os.kill(int(entry.name), signal.SIGTERM)
                 stopped += 1
+                killed.append(entry.name)
             except OSError:
                 pass
     if stopped:
         log.info("URL filter: stopped %d DNS filter instance(s) left by an earlier run", stopped)
+    # Wait for them to free their ports before new instances bind.
+    deadline = time.monotonic() + 2.0
+    while killed and time.monotonic() < deadline:
+        killed = [pid for pid in killed if (proc / pid).exists()]
+        if killed:
+            time.sleep(0.1)
     return stopped
+
+
+def _stop(process: Any) -> None:
+    """Stop an instance and wait, so its port is free for the next one."""
+    process.terminate()
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=2)
 
 
 def _spawn(command: tuple[str, ...]) -> subprocess.Popen:

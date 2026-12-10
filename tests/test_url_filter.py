@@ -5,6 +5,7 @@ import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt import url_filter as url_filter_module
 from open_omada_device_agent.adapters.outbound.openwrt.url_filter import (
     OpenWrtUrlFilter,
     build_url_filter_tables,
@@ -27,6 +28,14 @@ LAB = {"id": 1001, "index": 1, "operation": 1, "policy": 0,
        "urls": ["blocked.example.com", "*.example.net"]}
 CAPS_ON = PlatformCapabilities(platform="openwrt", supports_url_filter=True)
 CAPS_OFF = PlatformCapabilities(platform="openwrt")
+
+
+@pytest.fixture(autouse=True)
+def _upstream(tmp_path, monkeypatch):
+    resolv = tmp_path / "resolv.conf.auto"
+    resolv.write_text("# Interface lan\nnameserver 192.0.2.53\n")
+    monkeypatch.setattr(url_filter_module, "RESOLV_FILE", str(resolv))
+    return resolv
 
 
 def _rule(rule_id, index, policy, urls, sources=((SSID, 0),)):
@@ -128,6 +137,9 @@ class _Process:
         self.terminated = True
         self.alive = False
 
+    def wait(self, timeout=None):
+        return 0
+
 
 def _sys_net(tmp_path):
     (tmp_path / "br-lan").mkdir()
@@ -189,7 +201,12 @@ def test_stale_instances_are_found_by_command_line(tmp_path, monkeypatch):
         (tmp_path / pid).mkdir()
         (tmp_path / pid / "cmdline").write_bytes(b"\0".join(a.encode() for a in argv) + b"\0")
     killed = []
-    monkeypatch.setattr(url_filter.os, "kill", lambda pid, sig: killed.append(pid))
+    def kill(pid, sig):
+        killed.append(pid)
+        (tmp_path / str(pid) / "cmdline").unlink()
+        (tmp_path / str(pid)).rmdir()
+
+    monkeypatch.setattr(url_filter.os, "kill", kill)
     assert url_filter.stop_stale_instances(tmp_path) == 1
     assert killed == [100]
 
@@ -320,3 +337,59 @@ def test_an_interface_ubus_lists_early_waits_for_sysfs(tmp_path):
     result = adapter.reconcile(_update([LAB]), CAPS_ON)
     assert not result.applied and "changing" in result.error
     assert runner.scripts() == []
+
+
+class _FailingNft(_Runner):
+    def run(self, args, input_text=None, **_):
+        if args[0] == "nft":
+            self.calls.append((tuple(args), input_text))
+            return CommandResult(1, "", "nft: not found")
+        return super().run(args, input_text)
+
+
+def test_switched_off_a_failing_cleanup_does_not_fail_the_set(tmp_path):
+    runner = _FailingNft()
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path), spawn=_Process, proc=tmp_path / "proc")
+    full = parse_config_body({"configVersion": 9})
+    assert adapter.reconcile(full, CAPS_OFF).applied
+    assert adapter.reconcile(full, CAPS_OFF).applied
+    assert len(runner.scripts()) == 1  # not tried again
+
+
+def test_no_upstream_dns_leaves_dns_alone(tmp_path, _upstream):
+    _upstream.write_text("# Interface lan\n")
+    runner, spawned = _Runner(), []
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path),
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    result = adapter.reconcile(_update([LAB]), CAPS_ON)
+    assert not result.applied and "upstream" in result.error
+    assert spawned == []
+    assert all("redirect" not in script for script in runner.scripts())
+
+
+def test_another_lan_bridge(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    (sys_net / "br-home").mkdir()
+    (sys_net / "br-home" / "address").write_text("02:aa:bb:cc:dd:02\n")
+    (sys_net / "phy0-ap0" / "master").unlink()
+    (sys_net / "phy0-ap0" / "master").symlink_to(sys_net / "br-home")
+    runner, spawned = _Runner(), []
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=sys_net, bridge="br-home",
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+    assert "--interface=br-home" in spawned[0].command
+    script = runner.scripts()[-1]
+    assert 'iifname "br-home"' in script and "ether daddr set 02:aa:bb:cc:dd:02" in script
+
+
+def test_a_replaced_instance_is_waited_for(tmp_path):
+    spawned = []
+    adapter = OpenWrtUrlFilter(None, runner=_Runner(), sys_net=_sys_net(tmp_path),
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+    waited = []
+    spawned[0].wait = lambda timeout=None: waited.append(timeout)
+    changed = {**LAB, "urls": ["other.example.com"]}
+    assert adapter.reconcile(_update([changed], 2), CAPS_ON).applied
+    assert spawned[0].terminated and waited == [2]
+    assert "--port=5354" in spawned[1].command
