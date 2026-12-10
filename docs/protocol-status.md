@@ -1709,13 +1709,16 @@ What would unblock it:
 Why it is parked:
 
 - RadSec (RADIUS over TLS) on an authentication or accounting server of the RADIUS profile is refused (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
-- OpenWrt has no `wifi-iface` option for RADIUS over TLS. hostapd would need a TLS RADIUS client, or a local RadSec proxy (for example `radsecproxy`) that the agent runs and points hostapd at.
-- The controller form needs a CA certificate and a client certificate from a Certificate Profile. Unknown: how the controller sends them to the AP.
-- The field name `radSecEnable` comes from the controller's message classes (Inferred). It was not captured.
+- OpenWrt has no `wifi-iface` option for RADIUS over TLS. hostapd would need a TLS RADIUS client, or a local RadSec proxy (for example `radsecproxy`, which OpenWrt packages) that the agent runs and points hostapd at.
+- The controller does not send RadSec to the Jio AP at all (Observed: lab, Controller 6.3.0.112, 2026-12-11):
+  - A test CA and client certificate were added as Certificate Profiles, and RadSec was turned on for the LabRadius server. On save the controller warned that some devices do not support RadSec. No SET reached the AP.
+  - The controller keeps a per-device RadSec support flag (Inferred: its device queries). What the AP must report to set it is Unknown. It is not in the AP model templates, and neither the EAP225 nor the agent reports a RADIUS component.
+  - With RADIUS Proxy also on, the profile did not save. With Proxy off it saved.
+- The controller's message classes have a RADIUS profile section with `ip`, `port`, `pwd`, `domain`, `radSecEnable`, `caCert` and `clientCert` per server (Inferred). The certificates probably come in that section, not in the SSID item.
 
 What would unblock it:
 
-- Make a test CA and client certificate, add them as a Certificate Profile in the lab controller, turn RadSec on, and capture the SET (est. 1 h).
+- Find what the AP reports to be marked as RadSec capable (for example a field in the adopt or negotiation messages), advertise it in a test build only, and capture the SET with the certificates (est. 2–3 h).
 - Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
 
 ### DHCP Option 82
@@ -1723,11 +1726,15 @@ What would unblock it:
 Why it is parked:
 
 - The SSID item carries `dhcpOp82`. The agent refuses it when it is on.
-- No OpenWrt wireless option or hostapd setting adds Option 82 (Observed: OpenWrt 25.12 wireless schema and `ap.uc`). No path is known.
+- Controller fields (Observed: lab, Controller 6.3.0.112, after saving it in the UI): `option82En`, `option82Format` (ASCII 0, Binary 1 Inferred), `delimiter`, `circuitId` and `remoteId` (lists of codes) and `siteName`.
+- Codes (Observed, from the order of the UI list): 1 Wireless VLAN ID, 2 AP Radio MAC, 3 SSID Type, 4 SSID Name, 5 AP Ethernet MAC, 6 Site Name.
+- The SET body for an SSID with Option 82 on was not captured: the test SSID was off, so the controller sent nothing.
+- No OpenWrt wireless option or hostapd setting adds Option 82 (Observed: OpenWrt 25.12 wireless schema and `ap.uc`). `isc-dhcp-relay` can add it, but it puts the interface name in the circuit ID and relays the request with its own address. That is not what an EAP does.
 
 What would unblock it:
 
-- A way to add Option 82 to client DHCP requests on OpenWrt, for example a DHCP relay on the AP. Unknown effort.
+- Capture the SET with Option 82 on an SSID that is on (est. 15 min).
+- Build it in the agent (est. 1 day plus tests). One way: an `nft` rule drops client DHCP requests on the SSID interface while the agent is alive (a set element with a timeout, so DHCP works again if the agent stops). The agent reads the same requests with a raw socket, adds Option 82 and sends them on the uplink.
 
 ### SSID VLAN pools
 
