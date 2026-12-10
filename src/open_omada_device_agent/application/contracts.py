@@ -61,6 +61,7 @@ class PlatformCapabilities:
     supports_url_filter: bool = False
     # PPSK v3 (``ppskV3``): keys, VLAN, rate limits and expiry per profile.
     supports_ppsk_v3: bool = False
+    supports_ssid_rate_limits: bool = False
     supports_roaming: bool = False
     radio_hardware: tuple[RadioHardware, ...] = ()
 

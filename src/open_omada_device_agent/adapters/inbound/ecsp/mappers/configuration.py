@@ -36,6 +36,7 @@ from .....contexts.wireless.domain import (
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
 from .....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChange, PpskProfileKey
+from .....contexts.wireless.ssid_rate_limit import PER_CLIENT, WHOLE_SSID, SsidRateLimit, SsidRateLimitChange
 from .....contexts.wireless.schedule import (
     ScheduleAssocRule, ScheduleChange, ScheduleListRule, SchedulePeriod,
 )
@@ -61,6 +62,8 @@ BAND_SUFFIXES: dict[str, RadioBand] = {
     "5G2": RadioBand.FIVE_G2,
     "6G": RadioBand.SIX_G,
 }
+# SSID rate limits: one list per band.
+SSID_RATE_LIMIT_KEYS = {f"limits_{suffix}": band for suffix, band in BAND_SUFFIXES.items()}
 # Per-radio Advanced settings (Controller 6.3.0.111 components lb, rssiFilter,
 # qos and wlanAdv): Maximum Associated Clients, RSSI Threshold, U-APSD, OFDMA.
 RADIO_ADVANCED_PREFIXES = ("loadBalance_", "rssi_", "qosConfig_", "wirelessAdv_")
@@ -133,6 +136,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     *SCHEDULE_KEYS,
     *ACL_KEYS,
     "urlFiltering",
+    *SSID_RATE_LIMIT_KEYS,
     "led",
     "managementVlan",
     "portalConfigList",
@@ -269,6 +273,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         schedule=_parse_schedule(body),
         acl=parse_acl(body, full_sync=full_sync),
         url_filter=parse_url_filter(body, full_sync=full_sync),
+        ssid_rate_limits=parse_ssid_rate_limits(body, full_sync=full_sync),
         ppsk_profiles=_parse_ppsk_v3(body.get("ppskV3"), full_sync=full_sync),
         radio_advanced=radio_advanced,
         passive_keys=tuple(sorted(key for key in body if key in PASSIVE_CONFIG_KEYS)),
@@ -1294,6 +1299,37 @@ def _enabled_string(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"on", "enable", "enabled", "true", "1", "yes"}
     return bool(value)
+
+
+def parse_ssid_rate_limits(body: Mapping[str, Any], *, full_sync: bool) -> SsidRateLimitChange | None:
+    """``limits_2G``, ``limits_5G``, ... A full sync replaces the saved limits
+    even when the keys are missing (Inferred: as for ``acl``)."""
+    bands = {}
+    for key, band in SSID_RATE_LIMIT_KEYS.items():
+        raw = body.get(key)
+        if raw is None:
+            continue
+        if not isinstance(raw, list):
+            raise ValueError(f"{key} must be a list")
+        items = []
+        for item in raw:
+            data = _require_mapping(item, key)
+            limit_type = _required_int(data, "limitType", key)
+            if limit_type not in (PER_CLIENT, WHOLE_SSID):
+                raise ValueError(f"{key} limitType {limit_type} is not supported")
+            items.append(
+                SsidRateLimit(
+                    ssid_id=_required_int(data, "id", key),
+                    limit_type=limit_type,
+                    enabled=bool(data.get("enable")),
+                    down_kbps=max(0, _optional_int(data.get("downLimit")) or 0),
+                    up_kbps=max(0, _optional_int(data.get("upLimit")) or 0),
+                )
+            )
+        bands[band] = tuple(items)
+    if not bands and not full_sync:
+        return None
+    return SsidRateLimitChange(bands=bands, full=full_sync)
 
 
 def parse_url_filter(body: Mapping[str, Any], *, full_sync: bool) -> UrlFilterChange | None:

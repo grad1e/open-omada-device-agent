@@ -202,6 +202,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_URL_FILTER` | off | EAP URL filtering. Client DNS queries on filtered SSIDs go to a dnsmasq instance on the AP that answers 0.0.0.0 for blocked domains. Needs `nft` and `dnsmasq`. Off until a phone test passes: a blocked site does not open, others do |
 | `OMADA_CAP_PPSK` | on with `uci` | PPSK without RADIUS: one OpenWrt `wifi-station` per key |
 | `OMADA_CAP_PPSK_V3` | on with PPSK, `nft` and Linux 5.16 or newer | PPSK v3: keys from PPSK profiles, with the profile's rate limit per client and key expiry |
+| `OMADA_CAP_SSID_RATE_LIMITS` | on with `nft` and Linux 5.16 or newer | The SSID's Client Rate Limit (each client) and SSID Rate Limit (all its clients together) |
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
@@ -524,6 +525,9 @@ On OpenWrt the agent keeps a few more files, each with its own override:
 - `.omada-ppsk-<mac>.json` (`OMADA_PPSK_STATE_FILE`): the PPSK v3
   profiles, with their keys (mode 0600). An SSID edit sends only the
   profile id, so the agent needs the saved keys.
+- `.omada-ssid-rates-<mac>.json` (`OMADA_SSID_RATE_STATE_FILE`): the SSID
+  rate limits. An SSID edit sends only that SSID's limits, so the agent
+  keeps the others.
 - `.omada-roaming-<mac>.json` (`OMADA_ROAMING_STATE_FILE`): whether site
   Non-Stick Roaming is on. A reconnect does not send it again, so the agent
   needs it after a restart.

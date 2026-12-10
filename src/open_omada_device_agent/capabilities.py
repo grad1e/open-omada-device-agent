@@ -125,6 +125,12 @@ def ap_components_v2(
         # and expiry, in SET ``ppskV3``, and only the profile id in the SSID
         # (Observed: lab, Controller 6.3.0.112).
         components["ppskV3"] = "1.0"
+    if capabilities.supports_ssid_rate_limits:
+        # The controller sends ``limits_2G``/``limits_5G`` only to an AP with
+        # ssidRateLimit 1.0 or later, and the SSID Rate Limit entries
+        # (limitType 1) only with 2.1 or later (Inferred: controller code;
+        # Observed: lab, both arrive with 2.1).
+        components["ssidRateLimit"] = "2.1"
     if capabilities.supports_rogue_ap_scan:
         # Controller 6.3.0.111 model templates list rogueAp=3.0 and
         # rogueApInform=2.0 for the EAP650; results travel in ``rogueApList``.
