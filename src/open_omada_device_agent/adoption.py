@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .inform_watchdog import InformWatchdog
 from .adapters.inbound.ecsp.crypto import calculate_md5_hash_auth, upper_md5
 
 from .adapters.inbound.ecsp.protocol import (
@@ -524,12 +525,12 @@ def run_v2_adoption(
             saved.mac,
         )
 
-        # A real EAP begins sending informs after initial sync.  The first one
-        # requests an INFORM_RESPONSE so this lab agent gets explicit evidence
-        # that manager-core parsed the body.  Subsequent informs are fire-and-
-        # forget and keep the server's CONNECTED context fresh.
+        # A real EAP begins sending informs after initial sync. Every one
+        # asks for an INFORM_RESPONSE, as the EAP225 does, so a controller
+        # that stops answering is noticed (see inform_watchdog.py).
+        watchdog = InformWatchdog()
         seq += 1
-        _send_inform(
+        if _send_inform(
             sock,
             seq=seq,
             controller_id=controller_id,
@@ -538,7 +539,8 @@ def run_v2_adoption(
             dump_json=dump_json,
             services=services,
             take=inform_schedule.take,
-        )
+        ):
+            watchdog.sent()
         next_inform_at = time.monotonic() + inform_interval
         next_tick_at = time.monotonic()
 
@@ -562,17 +564,22 @@ def run_v2_adoption(
                 raise ConnectionResetError("LAN address changed; reconnecting from the new address")
             now = time.monotonic()
             if now >= next_inform_at:
+                if watchdog.expired():
+                    raise ConnectionError(
+                        f"controller did not answer the last {watchdog.unanswered} INFORMs; reconnecting"
+                    )
                 seq += 1
-                _send_inform(
+                if _send_inform(
                     sock,
                     seq=seq,
                     controller_id=controller_id,
                     started_at=started_at,
-                    need_reply=False,
+                    need_reply=True,
                     dump_json=dump_json,
                     services=services,
                     take=inform_schedule.take,
-                )
+                ):
+                    watchdog.sent()
                 next_inform_at = now + inform_interval
             if now >= next_tick_at:
                 next_tick_at = now + SCHEDULE_TICK_SECONDS
@@ -613,6 +620,7 @@ def run_v2_adoption(
 
             if msg_type == int(MessageType.INFORM_RESPONSE):
                 inform_answered = True
+                watchdog.answered()
                 try:
                     SET_RESULTS.confirm(int(header.get("seq")))
                 except (TypeError, ValueError):

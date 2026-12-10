@@ -97,7 +97,7 @@ def test_inform_that_cannot_be_built_is_skipped(monkeypatch):
     monkeypatch.setattr(handlers, "_project_inform_body", broken)
     sock = _Socket()
 
-    handlers._send_inform(
+    sent = handlers._send_inform(
         sock,
         seq=1,
         controller_id="controller-id",
@@ -107,6 +107,8 @@ def test_inform_that_cannot_be_built_is_skipped(monkeypatch):
         services=_services(),
     )
 
+    # Not counted as an unanswered INFORM by the session's watchdog.
+    assert sent is False
     assert sock.sent == b""
 
 
