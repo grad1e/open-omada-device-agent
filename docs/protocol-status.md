@@ -1081,6 +1081,7 @@ Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and 
 - Tested:
   - Unit tests: parsing, the saved state, URL parsing, rule order, instances, tables, and the cases below.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): the lab rule (Deny `blocked.example.com` and `*.example.net` on one SSID) started one instance and loaded the tables on both of the SSID's interfaces, with `SET_RESPONSE` error 0. The instance answered 0.0.0.0 for both blocked names, and real addresses for `example.net` and `openwrt.org`. Two phones on the SSID first sent only DNS over TLS. Once port 853 was dropped they sent plain DNS: 13 queries in about a minute were redirected and each got an answer from the instance (conntrack), and the phones stayed connected. A restart left the old instance running, so the agent now stops it at start (BusyBox has no `pkill`). The controller logged no errors.
+  - Validated (lab Jio, 2026-12-10, polling and hardening fixes): after a full `wifi` restart the filter was back 7 s later. A killed filter dnsmasq was started again. Adding a URL to the rule gave SET error 0, with one instance on port 5354 that answered `::` for the new name.
 - Not tested: opening a blocked site from a phone, IPv6 DNS, and Permit rules.
 - Known limits:
   - Only SSIDs bridged into the LAN bridge (`OMADA_OPENWRT_LAN_BRIDGE`, default `br-lan`) are filtered. An SSID on a VLAN bridge is skipped with one warning.
