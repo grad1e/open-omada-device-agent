@@ -284,3 +284,39 @@ def test_saved_rules_come_back_after_a_restart(tmp_path):
     second._enabled = True
     second.sync()
     assert spawned and "redirect to :5354" in runner.scripts()[-1]
+
+
+def test_a_quiet_round_reads_neither_ubus_nor_uci(tmp_path):
+    now = [0.0]
+    runner, spawned = _Runner(), []
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path),
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1],
+                               proc=tmp_path / "proc", clock=lambda: now[0])
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+
+    def reads():
+        return sum(1 for args, _ in runner.calls if args[0] in ("ubus", "uci"))
+
+    before = reads()
+    now[0] = 10.0
+    assert adapter.sync() is False
+    assert reads() == before
+    # The slow recheck reads them again.
+    now[0] = 31.0
+    adapter.sync()
+    assert reads() == before + 2
+    # So does a stopped instance, at once.
+    now[0] = 35.0
+    spawned[-1].alive = False
+    assert adapter.sync() is True
+    assert reads() == before + 4
+
+
+def test_an_interface_ubus_lists_early_waits_for_sysfs(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    (sys_net / "phy0-ap0" / "phy80211").rmdir()
+    runner = _Runner()
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=sys_net, spawn=_Process, proc=tmp_path / "proc")
+    result = adapter.reconcile(_update([LAB]), CAPS_ON)
+    assert not result.applied and "changing" in result.error
+    assert runner.scripts() == []
