@@ -1706,7 +1706,7 @@ What would unblock it:
    - It changes only in small steps (84, 82, 81 on 5 GHz) and holds for hours. 5 GHz stayed 80 from 00:27 to 08:12, mostly with no 5 GHz client, so it does not follow the clients' live signal.
    - It went back to 0 at 00:00 and in 3 single INFORMs (21:39, 22:07, 22:32), then returned within minutes. Each time, the controller sent a new `roaming` SET within 3 minutes after the reset.
    - Inferred: a learned signal threshold in dBm without the sign (80 would be -80 dBm). The 125 does not fit this. Unknown.
-2. Next (est. 1 h, lab, needs a phone): walk a phone away from the EAP225 and back, and see whether it roams or is kicked near the reported threshold, and whether the offset moves.
+2. Next (est. 1 h, at home on the EAP650, needs a phone): walk a phone away from the AP and back, and see whether it roams or is kicked near the reported threshold, and whether the offset moves.
 3. If the offset is a threshold: apply it to Non-Stick's threshold on the agent, and decide whether the agent should report `supportAIRoaming` and send its own offset (est. 2 h). Rule 3 still applies.
 
 ### SSID multicast options (SSID item `multiCast`)
