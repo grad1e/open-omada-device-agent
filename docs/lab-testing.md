@@ -165,3 +165,22 @@ labels.
 In the PR, say what you tested in the lab, the controller version, and what
 you saw. Label each claim Observed, Validated, Inferred or Unknown (see
 [CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+## Read another AP's beacon rates from the lab AP
+
+You can read the rates a nearby EAP puts in its beacons without a separate
+sniffer. Add a monitor interface on the same radio, then run a short scan of
+the EAP's channel while `tcpdump` listens. Replace `2437` with the EAP's
+frequency and the MAC with its BSSID.
+
+```sh
+iw phy phy0 interface add omon0 type monitor && ip link set omon0 up
+( tcpdump -i omon0 -vv -e -c 400 type mgt subtype beacon </dev/null >/tmp/bcn.txt 2>&1 & )
+for i in 1 2 3; do iw dev phy0-ap0 scan freq 2437 ap-force >/dev/null 2>&1; done
+killall tcpdump; ip link set omon0 down; iw dev omon0 del
+grep -i "SA:02:aa:bb:cc:dd:01" /tmp/bcn.txt
+```
+
+Each line shows the rate the frame was sent at (`6.0 Mb/s`) and the rate list,
+with `*` on basic rates. Each scan takes the AP off its own channel for a
+moment.
