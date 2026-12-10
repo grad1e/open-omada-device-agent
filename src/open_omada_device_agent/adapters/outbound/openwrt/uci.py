@@ -69,7 +69,8 @@ from .uci_rates import (
 )
 from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
 from .uci_multicast import multicast_exception_lines, multicast_lines
-from .uci_schedule import _schedule_errors, _schedule_lines
+from .ssid_condition import condition_pause_lines, ssid_condition_errors, ssid_condition_lines
+from .uci_schedule import SCHEDULE_OFF_OPTION, _schedule_errors, _schedule_lines
 
 
 log = logging.getLogger("open_omada.openwrt.uci")
@@ -111,8 +112,19 @@ class OpenWrtUciAdapter:
         # /etc/TZ (Observed: Jio, offset changed without a restart).
         self._clock = clock
         self._ticked = False
+        # SETs and the schedule tick run on the session thread, the
+        # Conditional SSID Broadcast check on its own: one UCI writer at a time.
+        self._lock = threading.RLock()
 
     def reconcile(
+        self,
+        update: ApplyDeviceConfigurationCommand,
+        capabilities: PlatformCapabilities,
+    ) -> ReconciliationResult:
+        with self._lock:
+            return self._reconcile(update, capabilities)
+
+    def _reconcile(
         self,
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
@@ -309,6 +321,36 @@ class OpenWrtUciAdapter:
             command_count=len(lines),
         )
 
+    def condition_tick(self, decide: Callable[[str, Mapping[str, str]], bool | None]) -> bool:
+        """Pause or resume SSIDs for Conditional SSID Broadcast.
+
+        ``decide`` gets each agent SSID section and its options and returns
+        True to pause it, False to resume it, or None to leave it. Returns
+        True when it changed the AP.
+        """
+        with self._lock:
+            result = self._runner.run(["uci", "-q", "show", "wireless"])
+            if result.returncode != 0:
+                return False
+            wireless_state = parse_uci_show(result.stdout)
+            lines: list[str] = []
+            for section, _ssid_id, _band in _managed_ssid_sections(wireless_state):
+                options = wireless_state[section]
+                paused = decide(section, options)
+                if paused is not None:
+                    lines.extend(condition_pause_lines(section, options, paused, (SCHEDULE_OFF_OPTION,)))
+            if not lines:
+                return False
+            lines.append("commit wireless")
+            batch = run_uci_batch(self._runner, lines)
+            if batch.returncode != 0:
+                log.warning("Conditional SSID Broadcast not applied: %s", (batch.stderr or batch.stdout).strip())
+                return False
+            reload_result = self._runner.run(["wifi", "reload"])
+            if reload_result.returncode != 0:
+                log.warning("Conditional SSID Broadcast: %s", (reload_result.stderr or "wifi reload failed").strip())
+            return True
+
     def tick(self) -> ReconciliationResult | None:
         """Turn scheduled SSIDs off or back on, and write PPSK v3 keys whose
         expiry changed; None when nothing changed.
@@ -317,6 +359,10 @@ class OpenWrtUciAdapter:
         or a PPSK v3 key has an expiry (and once after start, to undo a stale
         schedule).
         """
+        with self._lock:
+            return self._tick()
+
+    def _tick(self) -> ReconciliationResult | None:
         ppsk_timed = self._ppsk is not None and self._ppsk.timed
         if self._ticked and not (self._schedule.enabled and self._schedule.assoc) and not ppsk_timed:
             return None
@@ -475,6 +521,9 @@ def validate_update(
         # works that is not applied.
         if wlan.vlan.dhcp_option82 is not None and wlan.vlan.dhcp_option82.enabled:
             errors.append("DHCP Option 82 is not implemented")
+        if wlan.iot_enhanced:
+            errors.append("Enhanced IoT Connectivity is not implemented")
+        errors.extend(ssid_condition_errors(wlan.condition, capabilities))
         if wlan.portal.enabled and not capabilities.supports_portal:
             errors.append("portal WLAN requested but platform capability is disabled")
         errors.extend(_security_mode_errors(wlan, capabilities))
@@ -940,6 +989,8 @@ def _wlan_lines(
         lines.append(_set("wireless", section, "isolate", "1" if wlan.client_isolation else "0"))
     if capabilities.supports_mcast_mgmt:
         lines.extend(multicast_lines(section, wlan.multicast))
+    if capabilities.supports_ssid_condition:
+        lines.extend(ssid_condition_lines(section, wlan.condition))
     if wlan.client_isolation and capabilities.supports_guest_network and not wlan.portal.enabled:
         # Guest Network: a fixed interface name lets GuestNetworkFilter keep
         # these clients off the LAN. A portal SSID is on its own routed

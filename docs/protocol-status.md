@@ -43,6 +43,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
+| Conditional SSID Broadcast | 🧪 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
 | SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
@@ -772,6 +773,28 @@ Status: 🟡
   - Validated: lab, deny and allow lists reach hostapd (`deny_mac_file` / `accept_mac_file`, `macaddr_acl` 0/1), a group edit alone updates both SSIDs, filter off and group delete clear them.
   - Validated (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): with the phone on a Deny List, hostapd dropped it 2 s after Apply and refused it when it tried to join again. With an Allow List holding only the phone, the phone joined and a second device was refused. Turning the filter off cleared it on both bands.
 
+### Conditional SSID Broadcast
+
+Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` and `ping`.
+
+- The controller offers the option only to an AP whose `ssid` component is 2.22 or later. The EAP225 reports 2.22 (Observed). With the switch on, the agent reports 2.22 instead of 2.20. The controller then sent the SSID's settings at once (Observed: lab, 6.3.0.112).
+- 2.21 also offers Enhanced IoT Connectivity (`iotEnhancedEn`). The agent refuses a SET with it on, because it does not know what an EAP changes for it. The UI allows it only on a 2.4 GHz-only SSID without WPA3.
+- Wire format (Observed: lab, 6.3.0.112, 2026-12-10): the SSID item carries `ssidCondCtrl: {ssidCtrlEnable, uplinkTrackType, upDelayTime, downDelayTime}`. Off is sent as `{"ssidCtrlEnable": false}` alone. `uplinkTrackType` 0 is Uplink and 1 is Internet. The delays are in seconds (UI: 10 to 300, default 30).
+- UI tooltips: the AP "pauses SSID broadcast" after connectivity to the uplink gateway or the internet fails, and resumes it after it recovers. Up Delay: "Resume SSID broadcast once a link remains stable for the set duration."
+- What the agent does:
+  - Every 5 s it checks the link. Uplink pings the default IPv4 gateway. Internet pings 1.1.1.1 and then 8.8.8.8, and one answer is enough. Both checks are Inferred: what an EAP checks is Unknown.
+  - Once the link has failed for the Down Delay, the SSID gets `disabled` 1 and the marker `openomada_cond_off`, then `wifi reload`. Once the link has answered for the Up Delay, both are removed. The WLAN schedule and this check each keep their own marker, so the SSID comes back only when neither holds it off.
+  - The SSID is fully off while paused. Its clients are disconnected, so they can move to another AP.
+  - The check runs on its own thread, also while the controller is unreachable. A lock keeps it from writing UCI during a SET or the schedule tick.
+  - Pausing one SSID with `ip link set down` does not work: after `up`, the SSID stayed off until the radio restarted (Observed: lab Jio, OpenWrt 25.12). That is why it uses UCI and `wifi reload`, as the schedule does.
+- Tested:
+  - Unit tests: parsing, the checks on values, UCI lines, the delays, the schedule interplay, the probes and the UCI apply.
+  - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with Internet, Up Delay 40 s and Down Delay 50 s, the Jio's pings to 1.1.1.1 and 8.8.8.8 were blocked with nftables. The SSID went off on both bands 52 s later. After the block was lifted it came back 41 s later, with `disabled` and the marker removed. The other SSID on the radio stayed up. The controller logged no errors.
+- Not tested: a real gateway or internet outage, and how an EAP behaves (see Waiting for a real EAP).
+- Known limits:
+  - A SET that rebuilds a paused SSID brings it back on for up to 5 s, until the next check pauses it again.
+  - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
+
 ### SSID multicast options
 
 Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and `nft`.
@@ -1305,7 +1328,6 @@ Known gaps that are not being worked on now, and why.
 - [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
 - [Periodic rogue AP scan](#periodic-rogue-ap-scan)
 - [WLAN Optimization background scan and Adaptive mode](#wlan-optimization-background-scan-and-adaptive-mode)
-- [Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)](#conditional-ssid-broadcast-control-ssid-item-ssidcondctrl)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [URL filtering, speed test and L3 accessibility](#url-filtering-speed-test-and-l3-accessibility)
@@ -1517,22 +1539,6 @@ What would unblock it (est. half a day for the background scan; Adaptive mode ne
 1. Read `device_misc.support_background` for other EAP models on a self-hosted controller (its database is reachable), to confirm which real EAPs use the background scan.
 2. Report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body to get the `type` 1 fields.
 3. For RRM, turn Adaptive on in the lab and watch what the AP receives.
-
-### Conditional SSID Broadcast Control (SSID item `ssidCondCtrl`)
-
-Why it is parked:
-
-- SSID editor → Advanced → Conditional SSID Broadcast Control: pauses the SSID while the AP's uplink gateway or the internet is unreachable and resumes it afterwards, with an Up Delay and a Down Delay (10–300 s, default 30).
-- The SSID item carries `ssidCondCtrl` {`ssidCtrlEnable`, `uplinkTrackType`, `upDelayTime`, `downDelayTime`}.
-- The lab controller does not offer the option for the agent, so it is always sent off (Observed).
-  - Inferred: the controller offers it only to APs reporting a newer `ssid` component than the agent does, and raising that version would also claim other SSID features.
-- The agent ignores the item.
-- OpenWrt can do it (turn the SSID off with a marker, as for the WLAN schedule), but the check must keep running while the controller is unreachable, which the schedule's tick does not.
-  - Unknown: what an EAP checks for "uplink" and "internet", and the `uplinkTrackType` codes.
-
-What would unblock it:
-
-- Test it on a real EAP (see below), then build it as an opt-in (est. half a day) and only then raise the reported `ssid` component version.
 
 ### Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)
 
@@ -1842,8 +1848,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Conditional SSID Broadcast Control
 
-- On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
-- Capture what the EAP sends to check connectivity (est. 20 min).
+- The agent's version is built from the UI text (see [Conditional SSID Broadcast](#conditional-ssid-broadcast)). On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
+- Capture what the EAP sends to check connectivity, and change the agent's checks to match (est. 20 min, plus 30 min for the change).
 
 ### Radio mapping on other boards
 

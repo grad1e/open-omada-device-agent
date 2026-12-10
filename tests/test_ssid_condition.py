@@ -1,0 +1,208 @@
+"""Conditional SSID Broadcast Control (SSID item ``ssidCondCtrl``)."""
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.ssid_condition import (
+    COND_OFF_OPTION,
+    LinkProbe,
+    SsidConditionWatch,
+    condition_pause_lines,
+)
+from open_omada_device_agent.adapters.outbound.openwrt.uci import OpenWrtUciAdapter, build_uci_batch, validate_update
+from open_omada_device_agent.adapters.outbound.openwrt.uci_schedule import SCHEDULE_OFF_OPTION, _schedule_lines
+from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.capabilities import ap_components_v2
+from open_omada_device_agent.contexts.wireless.domain import RadioBand, SsidCondition
+
+SSID_ID = 1001
+# What the lab controller sent for Internet with Up 40 s and Down 50 s
+# (Observed: 6.3.0.112).
+SEEN = {"ssidCtrlEnable": True, "uplinkTrackType": 1, "upDelayTime": 40, "downDelayTime": 50}
+
+
+def _caps(**extra):
+    return PlatformCapabilities(
+        platform="openwrt",
+        radio_bands=(RadioBand.TWO_G, RadioBand.FIVE_G),
+        max_ssids=4,
+        supports_wlan_config=True,
+        supports_wpa2_psk=True,
+        **extra,
+    )
+
+
+def _body(cond=None, **item_extra):
+    item = {"id": SSID_ID, "index": 1, "ssidName": "lab", "pskKey": "network-passphrase", "pskVer": 2, **item_extra}
+    if cond is not None:
+        item["ssidCondCtrl"] = cond
+    return {"ssid_2G": {"radioId": 0, "ssid": [item]}}
+
+
+def test_parse():
+    assert parse_config_body(_body(SEEN)).wlans[0].condition == SsidCondition(track=1, up_delay=40, down_delay=50)
+    assert parse_config_body(_body({"ssidCtrlEnable": False})).wlans[0].condition is None
+    assert parse_config_body(_body()).wlans[0].condition is None
+
+
+def test_refused_without_the_capability_and_for_bad_values():
+    update = parse_config_body(_body(SEEN))
+    assert any("Conditional SSID" in e for e in validate_update(update, _caps()))
+    assert validate_update(update, _caps(supports_ssid_condition=True)) == ()
+    bad = parse_config_body(_body({**SEEN, "uplinkTrackType": 2, "upDelayTime": 5}))
+    errors = validate_update(bad, _caps(supports_ssid_condition=True))
+    assert any("uplinkTrackType 2" in e for e in errors) and any("10 to 300" in e for e in errors)
+
+
+def test_enhanced_iot_is_refused():
+    update = parse_config_body(_body(iotEnhancedEn=True))
+    assert "Enhanced IoT Connectivity is not implemented" in validate_update(update, _caps())
+    assert validate_update(parse_config_body(_body(iotEnhancedEn=False)), _caps()) == ()
+
+
+def test_uci_lines():
+    batch = build_uci_batch(parse_config_body(_body(SEEN)), _caps(supports_ssid_condition=True))
+    assert "set wireless.openomada_2g_1.openomada_cond_track='1'" in batch
+    assert "set wireless.openomada_2g_1.openomada_cond_up='40'" in batch
+    assert "set wireless.openomada_2g_1.openomada_cond_down='50'" in batch
+
+
+def test_component_version():
+    assert ap_components_v2(_caps())["ssid"] == "2.20"
+    assert ap_components_v2(_caps(supports_ssid_condition=True))["ssid"] == "2.22"
+
+
+def test_pause_and_resume_lines_respect_the_schedule():
+    s = "openomada_2g_1"
+    assert condition_pause_lines(s, {}, True, (SCHEDULE_OFF_OPTION,)) == (
+        "set wireless.openomada_2g_1.disabled='1'",
+        "set wireless.openomada_2g_1.openomada_cond_off='1'",
+    )
+    marked = {COND_OFF_OPTION: "1", "disabled": "1"}
+    assert condition_pause_lines(s, marked, True, (SCHEDULE_OFF_OPTION,)) == ()
+    assert "delete wireless.openomada_2g_1.disabled" in condition_pause_lines(s, marked, False, (SCHEDULE_OFF_OPTION,))
+    both = {**marked, SCHEDULE_OFF_OPTION: "1"}
+    assert condition_pause_lines(s, both, False, (SCHEDULE_OFF_OPTION,)) == (
+        "delete wireless.openomada_2g_1.openomada_cond_off",
+    )
+    # The schedule ending does not resume an SSID the condition holds off.
+    assert _schedule_lines(s, both, False) == ("delete wireless.openomada_2g_1.openomada_schedule_off",)
+
+
+class _Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def __call__(self):
+        return self.now
+
+
+def _section(**extra):
+    return {".type": "wifi-iface", "openomada_cond_track": "0", "openomada_cond_up": "40",
+            "openomada_cond_down": "50", **extra}
+
+
+def _watch(link):
+    clock = _Clock()
+    decisions = []
+
+    def apply(decide):
+        decisions.append(decide("openomada_2g_1", options))
+        return False
+
+    options = _section()
+    watch = SsidConditionWatch(apply, clock=clock)
+    watch._probe = type("Probe", (), {"up": lambda self, track: link[0]})()
+    return watch, clock, decisions
+
+
+def test_delays():
+    link = [True]
+    watch, clock, decisions = _watch(link)
+    watch.check()
+    link[0] = False
+    for t in (1, 30, 50):
+        clock.now = t
+        watch.check()
+    # Down at t=1: paused once it has been down for 50 s (t=51).
+    assert decisions == [False, False, False, False]
+    clock.now = 51
+    watch.check()
+    assert decisions[-1] is True
+    link[0] = True
+    for t in (60, 99):
+        clock.now = t
+        watch.check()
+    assert decisions[-1] is True  # up for 39 s only
+    clock.now = 100
+    watch.check()
+    assert decisions[-1] is False
+
+
+def test_a_short_blip_does_not_pause():
+    link = [True]
+    watch, clock, decisions = _watch(link)
+    link[0] = False
+    clock.now = 1
+    watch.check()
+    link[0] = True
+    clock.now = 2
+    watch.check()
+    link[0] = False
+    clock.now = 40
+    watch.check()
+    clock.now = 60
+    watch.check()
+    assert decisions == [False, False, False, False]
+
+
+def test_settings_gone_resumes_a_marked_section():
+    watch = SsidConditionWatch(lambda decide: decide("s", {COND_OFF_OPTION: "1"}))
+    assert watch._decide("s", {COND_OFF_OPTION: "1"}) is False
+    assert watch._decide("s", {}) is None
+
+
+class _Runner:
+    def __init__(self, outputs):
+        self.outputs = outputs
+        self.calls = []
+
+    def run(self, args, input_text=None, **_):
+        self.calls.append(tuple(args))
+        for prefix, result in self.outputs.items():
+            if tuple(args[: len(prefix)]) == prefix:
+                return result
+        return CommandResult(1, "", "")
+
+
+def test_probe_uplink_and_internet():
+    runner = _Runner({
+        ("ip",): CommandResult(0, "default via 192.0.2.1 dev br-lan proto static\n"),
+        ("ping", "-c", "1", "-W", "1", "192.0.2.1"): CommandResult(0),
+        ("ping", "-c", "1", "-W", "1", "8.8.8.8"): CommandResult(0),
+    })
+    probe = LinkProbe(runner)
+    assert probe.up(0) is True
+    assert probe.up(1) is True  # 1.1.1.1 failed, 8.8.8.8 answered
+    assert probe.up(0) is True
+    assert LinkProbe(_Runner({("ip",): CommandResult(0, "")})).up(0) is False
+
+
+def test_condition_tick_writes_and_reloads():
+    show = "\n".join([
+        "wireless.openomada_2g_1=wifi-iface",
+        "wireless.openomada_2g_1.openomada_managed='1'",
+        "wireless.openomada_2g_1.openomada_ssid_id='1001'",
+        "wireless.openomada_2g_1.openomada_band='0'",
+        "wireless.openomada_2g_1.openomada_cond_track='1'",
+    ])
+    runner = _Runner({
+        ("uci", "-q", "show"): CommandResult(0, show),
+        ("uci", "-q", "batch"): CommandResult(0),
+        ("uci", "changes"): CommandResult(0, ""),
+        ("wifi",): CommandResult(0),
+    })
+    adapter = OpenWrtUciAdapter(runner)
+    assert adapter.condition_tick(lambda section, options: True) is True
+    assert ("wifi", "reload") in runner.calls
+    runner.calls.clear()
+    assert adapter.condition_tick(lambda section, options: None) is False
+    assert ("wifi", "reload") not in runner.calls

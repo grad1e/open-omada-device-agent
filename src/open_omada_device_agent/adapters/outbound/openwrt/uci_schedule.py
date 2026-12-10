@@ -12,6 +12,7 @@ from ....contexts.wireless.schedule import (
     ScheduleChange,
 )
 from .uci_mac_filter import MAC_FILTER_BANDS
+from .ssid_condition import COND_OFF_OPTION
 from .uci_syntax import _set
 
 
@@ -28,6 +29,9 @@ def _schedule_lines(section: str, options: Mapping[str, str], off: bool) -> tupl
             _set("wireless", section, SCHEDULE_OFF_OPTION, "1"),
         )
     if not off and marked:
+        if options.get(COND_OFF_OPTION) == "1":
+            # Conditional SSID Broadcast still holds it off.
+            return (f"delete wireless.{section}.{SCHEDULE_OFF_OPTION}",)
         return (f"delete wireless.{section}.disabled", f"delete wireless.{section}.{SCHEDULE_OFF_OPTION}")
     return ()
 

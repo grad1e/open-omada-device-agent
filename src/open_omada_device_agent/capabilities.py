@@ -45,6 +45,11 @@ def ap_components_v2(
         return components
     if capabilities.supports_wlan_config:
         components.update(AP_WLAN_COMPONENTS_V2)
+        if capabilities.supports_ssid_condition:
+            # ssid 2.22 makes the controller offer Conditional SSID Broadcast
+            # (the EAP225 reports 2.22, Observed). 2.21 also offers Enhanced
+            # IoT Connectivity (iotEnhancedEn), which the agent refuses.
+            components["ssid"] = "2.22"
     elif capabilities.has_ubus:
         components.update(
             {

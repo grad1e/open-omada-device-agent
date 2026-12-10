@@ -29,6 +29,7 @@ from .....contexts.networking.domain import LanIpSetting, LanIpv6Setting, Manage
 from .....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .....contexts.wireless.domain import (
     MAC_FILTER_ANY_LIST, MCAST_FILTER_ALL, MacFilterAssocRule, MacFilterChange, MacFilterListRule, MulticastSettings,
+    SsidCondition,
     CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     PpskKey, WirelessDhcpOption82Intent,
     SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
@@ -614,6 +615,26 @@ def _parse_multicast(raw: Any) -> MulticastSettings | None:
     )
 
 
+def _parse_ssid_condition(raw: Any) -> SsidCondition | None:
+    """``{"ssidCtrlEnable", "uplinkTrackType", "upDelayTime", "downDelayTime"}``.
+
+    Off arrives as ``{"ssidCtrlEnable": false}`` alone (Observed: lab,
+    6.3.0.112). The UCI adapter checks the values.
+    """
+    data = _optional_mapping(raw)
+    if data is None or not _optional_bool(data.get("ssidCtrlEnable")):
+        return None
+    defaults = SsidCondition()
+    track = _optional_int(data.get("uplinkTrackType"))
+    up = _optional_int(data.get("upDelayTime"))
+    down = _optional_int(data.get("downDelayTime"))
+    return SsidCondition(
+        track=defaults.track if track is None else track,
+        up_delay=defaults.up_delay if up is None else up,
+        down_delay=defaults.down_delay if down is None else down,
+    )
+
+
 def _parse_ssid_item(
     band: RadioBand,
     radio_id: int | None,
@@ -635,6 +656,8 @@ def _parse_ssid_item(
         load_balance=_optional_bool(data.get("loadBalance")),
         rate_control=_rate_control(data),
         multicast=_parse_multicast(data.get("multiCast")),
+        condition=_parse_ssid_condition(data.get("ssidCondCtrl")),
+        iot_enhanced=_optional_bool(data.get("iotEnhancedEn")),
         vlan=WirelessVlanIntent(
             vlan_id=vlan_id,
             vlan_pool_ids=tuple(str(value) for value in data.get("vlanPoolIds") or ()),

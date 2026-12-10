@@ -6,6 +6,11 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Conditional SSID Broadcast Control, off by default. Turn it on with
+  `OMADA_CAP_SSID_CONDITION=true`. The agent then pauses an SSID while its
+  uplink gateway or the internet does not answer, and brings it back after
+  the SSID's delays. Enhanced IoT Connectivity, which the controller then
+  also offers, is refused.
 - SSID Multicast/Broadcast Management, off by default. Turn it on with
   `OMADA_CAP_MCAST_MGMT=true`. The agent then applies the SSID's
   Multicast-to-Unicast channel limit, ARP-to-Unicast and Multicast
