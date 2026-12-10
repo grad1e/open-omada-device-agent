@@ -48,6 +48,9 @@ BRIDGE = "br-lan"
 FIRST_PORT = 5354
 MARK_BASE = 0x4F550000
 CHECK_SECONDS = 5.0
+# Read ubus and UCI again this often even when no interface changed, in
+# case ubus listed an interface late, and retry what failed.
+RECHECK_SECONDS = 30.0
 RESOLV_FILE = "/tmp/resolv.conf.d/resolv.conf.auto"
 
 
@@ -121,8 +124,13 @@ class OpenWrtUrlFilter:
         sys_net: Path = Path("/sys/class/net"),
         spawn: Callable[[tuple[str, ...]], Any] | None = None,
         proc: Path = Path("/proc"),
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._proc = proc
+        self._clock = clock
+        self._checked_at = 0.0
+        # Wi-Fi interfaces at the last full check; None forces the next one.
+        self._devices: tuple[tuple[str, str], ...] | None = None
         self._runner = runner or SubprocessRunner()
         self._sys_net = sys_net
         self._spawn = spawn or _spawn
@@ -175,9 +183,18 @@ class OpenWrtUrlFilter:
         return thread
 
     def sync(self) -> bool:
-        """Follow Wi-Fi reloads and restart a stopped instance. Never raises."""
+        """Follow Wi-Fi reloads and restart a stopped instance. Never raises.
+
+        Reads ubus and UCI only when an interface changed, an instance
+        stopped, or ``RECHECK_SECONDS`` passed. Otherwise a round only lists
+        /sys/class/net.
+        """
         try:
             with self._lock:
+                stopped = any(process.poll() is not None for _, process in self._instances.values())
+                due = self._clock() - self._checked_at >= RECHECK_SECONDS
+                if not stopped and not due and wifi_devices(self._sys_net) == self._devices:
+                    return False
                 ok, changed, _ = self._sync_locked()
                 return ok and changed
         except Exception:  # noqa: BLE001 - a background check must not stop
@@ -185,12 +202,22 @@ class OpenWrtUrlFilter:
             return False
 
     def _sync_locked(self) -> tuple[bool, bool, str]:
+        self._checked_at = self._clock()
+        devices = wifi_devices(self._sys_net)
+        self._devices = devices
         groups: dict[tuple[str, ...], tuple[str, ...]] = {}
         error = ""
         if self._enabled and self._state.rules:
             interfaces = self._interfaces()
             if interfaces is None:
+                self._devices = None
                 return False, False, "could not read the Wi-Fi interfaces"
+            names = {name for name, _ in devices}
+            if any(name not in names for name in interfaces):
+                # ubus lists an interface sysfs does not have yet (a reload
+                # is still running): try again on the next round.
+                self._devices = None
+                return False, False, "Wi-Fi interfaces are changing"
             bridged = {name: source for name, source in interfaces.items() if self._bridge_of(name) == BRIDGE}
             for name in sorted(set(interfaces) - set(bridged)):
                 log.warning("URL filter: %s is not on %s; not filtered", name, BRIDGE)
@@ -206,7 +233,6 @@ class OpenWrtUrlFilter:
             for name in names:
                 redirects[name] = (MARK_BASE + index, instance[0])
         table = build_url_filter_tables(redirects, self._bridge_mac()) if redirects else None
-        devices = wifi_devices(self._sys_net)
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return not error, changed, error
         # Swap both tables in one transaction (see replace_table_script).

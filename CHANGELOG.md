@@ -298,6 +298,8 @@ All notable changes to this project are documented in this file.
   agent acts as an EAP would, new features start off until Validated with a
   real client, and then turn on by default with the switch kept as an
   opt-out.
+- URL filtering reads ubus and UCI only when a Wi-Fi interface changed or a
+  DNS filter instance stopped, and every 30 s, instead of every 5 s.
 - After the controller rejects the Device Account, the agent now waits
   longer before each retry: 3 s, then double, up to 60 s. Before, it
   retried every 3 s forever. A session that gets past the check resets it.
