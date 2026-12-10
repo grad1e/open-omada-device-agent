@@ -192,3 +192,95 @@ def test_stale_instances_are_found_by_command_line(tmp_path, monkeypatch):
     monkeypatch.setattr(url_filter.os, "kill", lambda pid, sig: killed.append(pid))
     assert url_filter.stop_stale_instances(tmp_path) == 1
     assert killed == [100]
+
+
+def test_permit_inside_a_denied_domain():
+    # dnsmasq picks the most specific domain, so ok.example.com resolves
+    # while the rest of example.com is blocked.
+    rules = [_rule(1, 1, 0, ["example.com"]), _rule(2, 2, 1, ["ok.example.com"])]
+    options = dnsmasq_options(domain_policies(rules, (SSID, 0)))
+    assert options == (
+        "--address=/example.com/0.0.0.0",
+        "--address=/example.com/::",
+        "--server=/ok.example.com/#",
+    )
+
+
+def test_ipv6_queries_are_redirected_too():
+    table = build_url_filter_tables({"phy0-ap0": (0x4F550000, 5354)}, "02:aa:bb:cc:dd:01")
+    # The netdev rule matches by L4 port, so it takes IPv4 and IPv6 queries,
+    # and the redirect sits in the inet family, which covers both.
+    assert "meta l4proto { tcp, udp } th dport 53" in table
+    assert "ip " not in table and "ip6 " not in table
+    assert "table inet openomada_urlf" in table
+
+
+def test_ssids_with_different_rules_get_their_own_instance(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    port = sys_net / "phy1-ap0"
+    (port / "phy80211").mkdir(parents=True)
+    (port / "ifindex").write_text("10\n")
+    (port / "master").symlink_to(sys_net / "br-lan")
+    status = json.dumps({"radio0": {"interfaces": [
+        {"section": "openomada_2g_1", "ifname": "phy0-ap0"},
+        {"section": "openomada_2g_2", "ifname": "phy1-ap0"},
+    ]}})
+    uci = UCI + "wireless.openomada_2g_2=wifi-iface\nwireless.openomada_2g_2.openomada_ssid_id='7'\n"
+
+    class Runner(_Runner):
+        def run(self, args, input_text=None, **_):
+            if args[0] == "ubus":
+                self.calls.append((tuple(args), input_text))
+                return CommandResult(0, status)
+            if args[0] == "uci":
+                self.calls.append((tuple(args), input_text))
+                return CommandResult(0, uci)
+            return super().run(args, input_text)
+
+    runner, spawned = Runner(), []
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=sys_net,
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    other = {**LAB, "id": 1002, "index": 2, "sources": [{"ssidId": 7, "radioId": 0}], "urls": ["other.example.org"]}
+    assert adapter.reconcile(_update([LAB, other]), CAPS_ON).applied
+    assert len(spawned) == 2
+    script = runner.scripts()[-1]
+    assert "redirect to :5354" in script and "redirect to :5355" in script
+    assert "mark set 0x4f550000" in script and "mark set 0x4f550001" in script
+
+
+def test_sync_reloads_only_when_the_interfaces_change(tmp_path):
+    runner = _Runner()
+    sys_net = _sys_net(tmp_path)
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=sys_net, spawn=_Process, proc=tmp_path / "proc")
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+    loads = len(runner.scripts())
+    assert adapter.sync() is False
+    assert len(runner.scripts()) == loads
+    # A Wi-Fi reload gives the interface a new ifindex: the netdev chain
+    # must be loaded again.
+    (sys_net / "phy0-ap0" / "ifindex").write_text("12\n")
+    assert adapter.sync() is True
+    assert len(runner.scripts()) == loads + 1
+
+
+def test_a_stopped_instance_is_started_again(tmp_path):
+    spawned = []
+    adapter = OpenWrtUrlFilter(None, runner=_Runner(), sys_net=_sys_net(tmp_path),
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+    spawned[0].alive = False
+    assert adapter.sync() is True
+    assert len(spawned) == 2 and spawned[1].alive
+
+
+def test_saved_rules_come_back_after_a_restart(tmp_path):
+    state = tmp_path / "state.json"
+    first = OpenWrtUrlFilter(state, runner=_Runner(), sys_net=_sys_net(tmp_path), spawn=_Process, proc=tmp_path / "proc")
+    assert first.reconcile(_update([LAB]), CAPS_ON).applied
+    runner, spawned = _Runner(), []
+    second = OpenWrtUrlFilter(state, runner=runner, sys_net=tmp_path,
+                              spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    assert 1001 in second.state.rules
+    second._enabled = True
+    second.sync()
+    assert spawned and "redirect to :5354" in runner.scripts()[-1]
