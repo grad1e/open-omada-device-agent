@@ -131,6 +131,12 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- RADIUS CoA (Disconnect) works on SSIDs on more than one radio and is now
+  on by default. hostapd crashed when two radios listened on port 3799, and
+  one listener only finds its own clients. Each SSID now has its own local
+  listener, and the agent passes requests from port 3799 to them. Turn it
+  off with `OMADA_CAP_RADIUS_COA=false`.
+
 - SSID multicast options are no longer reported on kernels older than
   5.16, where the multicast filter table cannot load.
 - A failed client read, or one during a Wi-Fi reload, no longer sends

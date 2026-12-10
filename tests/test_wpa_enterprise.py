@@ -419,15 +419,15 @@ def test_interim_update_out_of_range_is_refused(interval):
     assert any("interim update period" in error for error in errors)
 
 
-def test_coa_is_refused_unless_opted_in():
+def test_coa_is_refused_when_its_switch_is_off():
     errors = validate_update(_update(radiusCoa={"servers": [{"pwd": COA_SECRET}]}), _caps())
 
-    assert any("OMADA_CAP_RADIUS_COA=true" in error for error in errors)
+    assert any("OMADA_CAP_RADIUS_COA=false" in error for error in errors)
 
 
-def test_coa_capability_is_opt_in():
-    assert not _detect({EAP}).supports_radius_coa
-    assert _detect({EAP}, {"OMADA_CAP_RADIUS_COA": "true"}).supports_radius_coa
+def test_coa_capability_follows_hostapd_eap():
+    assert _detect({EAP}).supports_radius_coa
+    assert not _detect({EAP}, {"OMADA_CAP_RADIUS_COA": "false"}).supports_radius_coa
     assert not _detect(set(), {"OMADA_CAP_RADIUS_COA": "true"}).supports_radius_coa
 
 
@@ -437,9 +437,11 @@ def test_coa_is_applied_for_the_first_auth_server():
 
     assert validate_update(update, caps) == ()
     options = _options(update, caps)
-    assert options["dae_client"] == "192.0.2.10"
+    # hostapd listens on a local port; the agent relays port 3799 to it.
+    assert options["dae_client"] == "127.0.0.1"
+    assert options["openomada_coa_client"] == "192.0.2.10"
     assert options["dae_secret"] == COA_SECRET
-    assert options["dae_port"] == "3799"
+    assert options["dae_port"] == "3800"
     assert COA_SECRET not in repr(update)
 
 
@@ -538,3 +540,73 @@ def test_interim_update_on_without_interval_is_refused():
     errors = validate_update(_update(radiusAccounting=accounting), _caps())
 
     assert any("no interval was sent" in error for error in errors)
+
+
+def _two_band_update(**overrides):
+    return parse_config_body(
+        {
+            "ssid_2G": {"radioId": 0, "ssid": [_item(**overrides)]},
+            "ssid_5G": {"radioId": 1, "ssid": [_item(**overrides)]},
+        }
+    )
+
+
+def _coa_ports(batch):
+    return {line.split(".")[1]: line.split("=")[1].strip("'") for line in batch if ".dae_port=" in line}
+
+
+def test_each_radio_gets_its_own_coa_port():
+    # hostapd crashed when two SSID sections listened on the same CoA port,
+    # and each listener finds only its own clients (Observed: lab, OpenWrt
+    # 25.12.6).
+    update = _two_band_update(radiusCoa={"servers": [{"pwd": COA_SECRET}]})
+    caps = _caps(supports_radius_coa=True)
+
+    batch = build_uci_batch(update, caps, device_mac=MAC, device_name="Lab-AP")
+
+    assert validate_update(update, caps) == ()
+    assert _coa_ports(batch) == {"openomada_2g_2": "3800", "openomada_5g_2": "3801"}
+
+
+def test_a_kept_section_moves_to_a_local_coa_port():
+    update = _update(radiusCoa={"servers": [{"pwd": COA_SECRET}]})
+    state = {
+        "openomada_5g_7": {
+            ".type": "wifi-iface",
+            "openomada_managed": "1",
+            "device": "radio1",
+            "ssid": "LabOther",
+            "dae_client": "192.0.2.10",
+            "dae_secret": COA_SECRET,
+            "dae_port": "3799",
+        }
+    }
+
+    batch = build_uci_batch(
+        update, _caps(supports_radius_coa=True), wireless_state=state, device_mac=MAC, device_name="Lab-AP"
+    )
+
+    assert _coa_ports(batch) == {"openomada_2g_2": "3800", "openomada_5g_7": "3801"}
+    assert "set wireless.openomada_5g_7.dae_client='127.0.0.1'" in batch
+    assert "set wireless.openomada_5g_7.openomada_coa_client='192.0.2.10'" in batch
+
+
+def test_a_kept_section_on_its_local_port_is_left_alone():
+    update = _update(radiusCoa={"servers": [{"pwd": COA_SECRET}]})
+    state = {
+        "openomada_5g_7": {
+            ".type": "wifi-iface",
+            "openomada_managed": "1",
+            "device": "radio1",
+            "dae_client": "127.0.0.1",
+            "dae_secret": COA_SECRET,
+            "dae_port": "3801",
+            "openomada_coa_client": "192.0.2.10",
+        }
+    }
+
+    batch = build_uci_batch(
+        update, _caps(supports_radius_coa=True), wireless_state=state, device_mac=MAC, device_name="Lab-AP"
+    )
+
+    assert not any(line.startswith("set wireless.openomada_5g_7.") for line in batch)

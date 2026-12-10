@@ -165,10 +165,10 @@ def detect_platform_capabilities(
         supports_wpa_enterprise=_feature(values, "OMADA_CAP_WPA_ENTERPRISE", hostapd_eap),
         supports_radius=_feature(values, "OMADA_CAP_RADIUS", hostapd_eap),
         supports_wpa3_enterprise_192=_feature(values, "OMADA_CAP_WPA3_ENTERPRISE_192", hostapd_suiteb192),
-        # RADIUS CoA is opt-in. On the lab AP (OpenWrt 25.12.6, wpad-mbedtls
-        # 2025.08.26, two radios) every Disconnect-Request dropped the client
-        # and then crashed hostapd, so all Wi-Fi restarted (Observed).
-        supports_radius_coa=hostapd_eap and _feature(values, "OMADA_CAP_RADIUS_COA", False),
+        # RADIUS CoA: hostapd listens per SSID on a local port and the agent
+        # relays UDP 3799 to it (coa_relay.py). Two SSIDs on port 3799
+        # crashed hostapd (Observed: lab, OpenWrt 25.12.6).
+        supports_radius_coa=hostapd_eap and _feature(values, "OMADA_CAP_RADIUS_COA", True),
         # RADIUS MAC authentication: hostapd's macaddr_acl 2, which OpenWrt
         # writes for an open or WPA-Personal SSID with an auth_server
         # (Observed: OpenWrt 25.12 ap.uc iface_ppsk). It needs hostapd's

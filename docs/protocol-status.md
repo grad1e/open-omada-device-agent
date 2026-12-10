@@ -379,10 +379,11 @@ Status: 🟡
   - `wpaEntNasid` {`mode`}: 0 Default (MAC), 1 device name, 2 Custom with `nasid`.
 - RADIUS profile options (Observed: lab, toggling each one in the LabRadius profile and capturing the SET, unless marked otherwise):
   - Interim Update: `radiusAccounting` gets `updateEnable` and `updateInterval` (seconds, UI range 60–86400). The agent writes `acct_interval`.
-  - RADIUS CoA: a new SSID field `radiusCoa` {`servers`: [{`pwd`}]}, left out when off. It has no client address and no port. CoA is refused unless `OMADA_CAP_RADIUS_COA=true`. Then the agent writes `dae_client` (the first authentication server, which must be an IP address), `dae_secret` and `dae_port` 3799 (Inferred: an EAP accepts CoA from its RADIUS server on the RFC 5176 port).
-    - Why it is opt-in (Observed: lab, OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26, two radios): hostapd listened on 3799, and a Disconnect-Request from the lab RADIUS server dropped the phone. Then hostapd crashed and netifd restarted both radios, so all Wi-Fi was down for about 25 s. This happened twice in a row.
+  - RADIUS CoA: a new SSID field `radiusCoa` {`servers`: [{`pwd`}]}, left out when off. It has no client address and no port. The agent accepts CoA from the first authentication server, which must be an IP address (Inferred: an EAP accepts CoA from its RADIUS server on the RFC 5176 port 3799). Turn it off with `OMADA_CAP_RADIUS_COA=false`.
+    - How it is applied: each SSID section with CoA gets its own hostapd listener on a local port from 3800 up (`dae_client` 127.0.0.1, `dae_port`, `dae_secret`, and `openomada_coa_client` for the real server). The agent listens on UDP 3799, passes each request unchanged to every listener for that server, and sends back the first ACK. If none has the client, it sends back the NAK. Requests from other addresses are dropped.
+    - Why (Observed: lab, OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26): with the SSID on two radios both listening on 3799, a Disconnect-Request dropped the phone and then crashed hostapd, so all Wi-Fi was down for about 25 s. With one listener, a request for a client on the other radio got Disconnect-NAK Session-Context-Not-Found: each listener finds only its own clients. Two listeners on different ports both worked with no crash.
+    - Validated (lab, 2026-12-11, phone on RadiusTest with PEAP): through the relay, a Disconnect-Request to port 3799 got a Disconnect-ACK and dropped the phone, once on 5 GHz and once on 2.4 GHz. hostapd kept running (same process IDs).
     - hostapd answered only requests that carry Message-Authenticator. Without it, it sent no reply.
-    - With the SSID on one radio (5 GHz only), CoA worked (Validated: lab, same OpenWrt and wpad). Two Disconnect-Requests each got a Disconnect-ACK and dropped the phone, and hostapd kept running (same process IDs before and after). So the crash comes with the SSID on two radios.
   - Require Message-Authenticator (on by default) and the accounting Timeout are not sent to the AP at all.
   - VLAN Assignment for Wireless sets `dyVlanMode` 1. It is applied for WPA-Enterprise SSIDs (see [Dynamic VLAN config](#dynamic-vlan-config)).
   - RadSec (`radSecEnable` per server, name Inferred from the controller's message classes) is refused. RadSec could not be saved without certificates.
@@ -399,7 +400,7 @@ Status: 🟡
   - WPA3 192-bit is chosen and `OMADA_CAP_WPA3_ENTERPRISE_192` is off (auto when `hostapd -vsuiteb192` succeeds).
   - there is no server, a server has a bad address, port or secret, or the servers have different ports or secrets. OpenWrt has one port and one secret for all servers of an SSID.
   - accounting is on but no server could be read, or RADIUS MAC authentication is on. MAC authentication is applied on open and WPA-Personal SSIDs only.
-  - RadSec is on, CoA is on together with RADIUS Proxy, or CoA is on and `OMADA_CAP_RADIUS_COA` is off. With the switch on: CoA has no password, or the first authentication server is a host name.
+  - RadSec is on, CoA is on together with RADIUS Proxy, or CoA is on and `OMADA_CAP_RADIUS_COA` is off. CoA has no password, or the first authentication server is a host name.
   - the interim update period is outside 60–86400.
   - the rekey period or NAS-ID is out of range.
 - Secrets are not logged, and the SET body is kept out of debug output. Before this change the debug text of a SET included Wi-Fi keys.
@@ -409,7 +410,8 @@ Status: 🟡
   - With accounting on in the RADIUS profile, hostapd sent Accounting-Request Start for the phone.
 - Not tested: WPA3-Enterprise modes, 802.11r with Enterprise, more than one server, roaming, and how a real EAP formats the default NAS-ID.
 - Validated: lab, interim updates. `acct_interval` 120 was written for both radios, RadiusTest stayed up, and the lab RADIUS server received Interim-Update packets for the phone. Interim Update on without an interval is refused.
-- Known limits: hostapd takes CoA from one client only, so with two authentication servers only the first can send CoA.
+- Not tested: CoA-Request (change of authorization, not Disconnect), and CoA on an SSID with RADIUS MAC authentication.
+- Known limits: CoA is taken from one server only, so with two authentication servers only the first can send CoA. Each request waits up to 1 s per SSID listener that does not answer.
 
 #### RADIUS MAC authentication
 
@@ -1422,7 +1424,6 @@ Known gaps that are not being worked on now, and why.
 - [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
 - [SSID multicast phone test](#ssid-multicast-phone-test)
 - [RADIUS MAC authentication formats](#radius-mac-authentication-formats)
-- [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
@@ -1678,20 +1679,6 @@ Keys looked at on 2026-12-10 (Controller 6.3.0.112). The controller sends each o
 - `multicastRateLimit` (component `multicastRateLimit`): packets-per-second limits per frame type. With a test build that reported the component, a full sync sent the site's default (Observed): `{"enable": false, "arp": false, "arpPps": 256, "nd", "ndPps", "igmp", "igmpPps", "dhcp", "dhcpPps", "dhcpv6", "dhcpv6Pps", "mdns", "mdnsPps", "otherbcast", "otherbcastPps": 64, "othermcast", "othermcastPps": 64}`. No page in the lab controller sets it (searched the SSID, LAN, device and feature search pages), so a change cannot be captured or tested. Unblock: find where a controller sets it (another version, or the API), then build it with an nft `limit rate N/second` per frame type on the SSID interfaces (est. 2 h).
 - `loadBalance` (component `loadBalance`): `{"loadBalanceConfig": {"apLBThres": 10, "apLBTolerance": 5}}`. The controller code sets these two numbers itself, with no setting behind them (Inferred). What an EAP does with them is Unknown. Not to be confused with the per-radio `loadBalance_2G`/`loadBalance_5G` (Maximum Associated Clients), which the agent applies. Unblock: learn what they mean on a real EAP. Until then reporting the component would claim a feature the agent does not have (Rule 3).
 - `mdns` (component `mdns`): the site's mDNS reflector rules: `{"rule": [{"operation", "ruleId", "status", "client": {"vlan": [...]}, "service": {"vlan": [...]}, "buildInServices", "customServices", "defaultVlan"}], "customService": [{"operation", "ruleId", "serviceId"}]}` (Inferred: controller classes). Component `mdns` also makes the controller show PMF as supported and offer the SSID multicast options on APs without the model flag for them (Inferred), so it can only be reported once an mDNS reflector works. Unblock: an mDNS reflector that forwards chosen services between VLANs (umdns or avahi), est. one day.
-
-### RADIUS CoA crashes hostapd
-
-Why it is parked:
-
-- RADIUS CoA (Disconnect) is written only with `OMADA_CAP_RADIUS_COA=true` (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
-- On the lab AP each Disconnect-Request dropped the client and then crashed hostapd, which restarted all Wi-Fi (Observed: OpenWrt 25.12.6, `wpad-mbedtls` 2025.08.26, a WPA-Enterprise SSID on two radios).
-- With the SSID on one radio, CoA worked twice with no crash (Validated: lab, same versions). The crash comes with two radios, likely both BSSes opening the DAS port 3799 in one hostapd process (Inferred).
-- Unknown: whether a newer wpad fixes it, and whether hostapd's DAS on one radio can disconnect a client on the other radio.
-
-What would unblock it:
-
-- Write `dae_*` on one radio only, then test a Disconnect for a client on each radio. If the other radio's client is not found, report the bug to OpenWrt with the steps above (est. 1–2 h).
-- Or retest with a newer wpad (est. 30 min once one is out).
 
 ### RADIUS MAC authentication formats
 
