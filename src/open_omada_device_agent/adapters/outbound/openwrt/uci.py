@@ -52,6 +52,8 @@ from .uci_security import (
     ppsk_station_lines,
     stale_ppsk_station_lines,
     _enterprise_lines,
+    mac_auth_errors,
+    mac_auth_lines,
     _fast_transition_lines,
     _owe_requested,
     _owe_transition,
@@ -532,15 +534,14 @@ def validate_update(
         if wlan.load_balance and not capabilities.supports_80211k:
             errors.append("Load Balance requested but the 802.11k capability is disabled")
         errors.extend(_rate_control_errors(wlan))
-        # RADIUS is applied for WPA-Enterprise only (checked with its
-        # security mode). PPSK with RADIUS and RADIUS MAC authentication on
-        # other SSIDs are not implemented.
+        # RADIUS servers are applied for WPA-Enterprise (checked with its
+        # security mode) and for MAC authentication on open and WPA-Personal
+        # SSIDs. PPSK with RADIUS is not implemented.
         if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE and (
-            wlan.security.radius_auth is not None
-            or wlan.security.radius_accounting is not None
-            or wlan.security.radius_mac_auth is not None
+            wlan.security.radius_auth is not None or wlan.security.radius_accounting is not None
         ):
             errors.append("RADIUS for an SSID is only supported with WPA-Enterprise")
+        errors.extend(mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled))
     if update.radio_advanced and not capabilities.supports_wlan_config:
         errors.append("platform does not support WLAN configuration")
     for advanced in update.radio_advanced:
@@ -1026,6 +1027,8 @@ def _wlan_lines(
             lines.append(_set("wireless", section, "owe_transition", "1"))
     else:
         lines.append(_set("wireless", section, "encryption", "none"))
+    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
+        lines.extend(mac_auth_lines(section, wlan))
     if _dynamic_vlan(wlan) and capabilities.supports_dynamic_vlan:
         lines.extend(_dynamic_vlan_lines(section))
     if wlan.load_balance:
@@ -1062,6 +1065,14 @@ def _dynamic_vlan_errors(wlan: WirelessNetwork, capabilities: PlatformCapabiliti
     if not capabilities.supports_dynamic_vlan:
         return ["dynamic VLAN requested but platform capability is disabled"]
     if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
+        if wlan.security.radius_mac_auth is not None:
+            # OpenWrt lets hostapd assign RADIUS VLANs on WPA-Personal SSIDs
+            # but not on open ones (Observed: OpenWrt 25.12 ap.uc
+            # vlan_possible). Not built or tested with MAC authentication.
+            return [
+                "RADIUS VLAN Assignment with MAC authentication is not supported; "
+                "turn off VLAN Assignment in the RADIUS profile"
+            ]
         return ["dynamic VLAN is only supported with WPA-Enterprise or PPSK"]
     return []
 

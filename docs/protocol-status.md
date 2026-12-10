@@ -372,7 +372,7 @@ Status: 🟡
 - Wire format (Observed: lab, Controller 6.3.0.112):
   - `radiusAuth` {`servers`: [{`ip`, `port`, `pwd`}]}. `wpaServer`, `wpaPort` and `wpaKey` repeat the first server. The agent uses them only when there is no `servers` list.
   - `radiusAccounting` {`enable`: false} when off. When on it has the same `servers` list as `radiusAuth`.
-  - `macAuth` {`enable`}.
+  - `macAuth` {`enable`}. See [RADIUS MAC authentication](#radius-mac-authentication) for its other fields.
   - `wpaVer` 1 WPA, 2 WPA2, 3 WPA/WPA2, 4 WPA3. `wpaCipher` 1 Auto (TKIP+AES), 3 AES. With WPA3: 3 Transition, 6 Only CCMP-128, 4 Only GCMP-256, 5 192-bit.
   - The controller's plain "WPA-Enterprise" mode is WPA1 (`wpaVer` 1). The UI warns that it is not secure.
   - `wpaKeyUpdate`: group key rekey period in seconds, 0 for off (UI range 30–86400).
@@ -397,7 +397,7 @@ Status: 🟡
   - the running wpad is an old build that was replaced on disk. This happens after swapping `wpad-basic` for full `wpad`, or upgrading wpad, without restarting it. That hostapd rejects the RADIUS options and the whole radio stays down (Observed: lab, OpenWrt 25.12.6). The agent logs a warning to run `/etc/init.d/wpad restart`.
   - WPA3 192-bit is chosen and `OMADA_CAP_WPA3_ENTERPRISE_192` is off (auto when `hostapd -vsuiteb192` succeeds).
   - there is no server, a server has a bad address, port or secret, or the servers have different ports or secrets. OpenWrt has one port and one secret for all servers of an SSID.
-  - accounting is on but no server could be read, or RADIUS MAC authentication is on (see [RADIUS MAC authentication](#radius-mac-authentication)).
+  - accounting is on but no server could be read, or RADIUS MAC authentication is on. MAC authentication is applied on open and WPA-Personal SSIDs only.
   - RadSec or RADIUS Proxy is on, or CoA is on and `OMADA_CAP_RADIUS_COA` is off. With the switch on: CoA has no password, or the first authentication server is a host name.
   - the interim update period is outside 60–86400.
   - the rekey period or NAS-ID is out of range.
@@ -409,6 +409,27 @@ Status: 🟡
 - Not tested: WPA3-Enterprise modes, 802.11r with Enterprise, more than one server, roaming, and how a real EAP formats the default NAS-ID.
 - Validated: lab, interim updates. `acct_interval` 120 was written for both radios, RadiusTest stayed up, and the lab RADIUS server received Interim-Update packets for the phone. Interim Update on without an interval is refused.
 - Known limits: hostapd takes CoA from one client only, so with two authentication servers only the first can send CoA.
+
+#### RADIUS MAC authentication
+
+- The controller sets it under Network Config > Authentication > MAC-Based Authentication, for the SSIDs chosen there. It sends it in each chosen SSID item as `macAuth` (Observed: lab, Controller 6.3.0.112, an open SSID, incremental SET with `operation` 3).
+- Wire format (Observed):
+  - `enable`, `authType` (0 RADIUS; LDAP is another choice in the UI, Inferred 1).
+  - `ip`, `port`, `pwd` and `radiusServer` [{`ip`, `port`, `pwd`}] from the RADIUS profile.
+  - `acctEnable`, `acctIp`, `acctPort`, `acctPwd`, `radiusAcctServer` [...], `acctUpdateEnable`, `acctUpdateInterval` (seconds).
+  - `macFmt`: 0 `aabbccddeeff`, 1 `aa-bb-cc-dd-ee-ff`, 5 `AA:BB:CC:DD:EE:FF` (Observed). 2 `aa:bb:cc:dd:ee:ff` (the UI default), 3 `AABBCCDDEEFF` and 4 `AA-BB-CC-DD-EE-FF` are Inferred from the list order.
+  - `emptyPwd` (UI "Empty Password": on sends an empty password, off sends the MAC as password), `macFailOver` (UI "MAC-Based Authentication Fallback", for SSIDs with a portal), `requireMessageAuthenticator`.
+  - `nasId` only when the NAS ID field is filled in.
+- The agent writes the servers as OpenWrt `auth_server`, `auth_port`, `auth_secret` (and `acct_*`, `acct_interval`, `nasid`) on the SSID. For an open or WPA-Personal SSID with a RADIUS server, OpenWrt then sets hostapd's `macaddr_acl 2`: hostapd asks the RADIUS server about each client before it may join (Observed: OpenWrt 25.12 `ap.uc` `iface_ppsk`).
+- Validated (lab, Jio AP, OpenWrt 25.12.6, `wpad-mbedtls`): the SET was applied with error 0, and `/var/run/hostapd-phy0.conf` had `macaddr_acl=2` and the lab RADIUS server. No controller errors.
+- Not tested yet: a phone joining (accepted and rejected), and the User-Name a real EAP sends.
+- It is refused, with a message naming the SSID, when:
+  - the format is not `aabbccddeeff` or Empty Password is on. hostapd sends the MAC as twelve lower-case hex digits with the same text as password, and has no setting for another format (Inferred: hostapd source).
+  - the type is LDAP, the SSID has a portal, or RADIUS Proxy or RadSec is on.
+  - the SSID is WPA-Enterprise or PPSK.
+  - the RADIUS profile has VLAN Assignment on (the controller then sends `dyVlanMode` 1). OpenWrt allows RADIUS VLANs on WPA-Personal SSIDs but not on open ones (Observed: `ap.uc`). This is not built.
+  - the server, port or secret is bad, as for WPA-Enterprise.
+- Turn it off with `OMADA_CAP_RADIUS_MAC_AUTH=false`. It is on when hostapd has EAP (full `wpad`).
 
 #### OWE
 
@@ -1377,7 +1398,7 @@ Known gaps that are not being worked on now, and why.
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
 - [SSID multicast phone test](#ssid-multicast-phone-test)
-- [RADIUS MAC authentication](#radius-mac-authentication)
+- [RADIUS MAC authentication phone test and formats](#radius-mac-authentication-phone-test-and-formats)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
 - [RADIUS Proxy](#radius-proxy)
@@ -1650,16 +1671,18 @@ What would unblock it:
 - Write `dae_*` on one radio only, then test a Disconnect for a client on each radio. If the other radio's client is not found, report the bug to OpenWrt with the steps above (est. 1–2 h).
 - Or retest with a newer wpad (est. 30 min once one is out).
 
-### RADIUS MAC authentication
+### RADIUS MAC authentication phone test and formats
 
 Why it is parked:
 
-- WPA-Enterprise and RADIUS work (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)). An SSID with RADIUS MAC authentication on (`macAuth.enable`) is still refused.
-- Unknown: the `macAuth` fields when it is on, and whether it maps to hostapd's `macaddr_acl 2` (OpenWrt `macfilter` with RADIUS) or needs something else.
+- RADIUS MAC authentication is applied on open and WPA-Personal SSIDs (see [RADIUS MAC authentication](#radius-mac-authentication)). A phone join has not been tested yet.
+- Only the `aabbccddeeff` format with the MAC as password works. Other formats, Empty Password and VLAN Assignment are refused.
 
 What would unblock it:
 
-- Turn it on for a test SSID in the lab controller, capture the `macAuth` fields, then map them and test with the lab RADIUS server (est. 2–3 h).
+- Phone test: join LabMacAuth once (rejected, the lab RADIUS log shows the User-Name), add that MAC to the lab RADIUS users, join again (est. 15 min).
+- Other formats: a small RADIUS proxy on the AP that rewrites User-Name and User-Password, or a hostapd patch (est. 1 day).
+- VLAN Assignment: write `dynamic_vlan` for WPA-Personal SSIDs with MAC authentication, then test with a VLAN from RADIUS (est. 2 h). Open SSIDs need an OpenWrt change.
 
 ### RadSec
 

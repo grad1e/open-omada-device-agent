@@ -113,6 +113,42 @@ class RadiusServer:
     radsec: bool = False
 
 
+# RADIUS MAC authentication (``macAuth``) MAC address formats (Observed: lab,
+# Controller 6.3.0.112, codes 0, 1 and 5; the others follow the UI list
+# order, Inferred).
+MAC_AUTH_FORMATS = {
+    0: "aabbccddeeff",
+    1: "aa-bb-cc-dd-ee-ff",
+    2: "aa:bb:cc:dd:ee:ff",
+    3: "AABBCCDDEEFF",
+    4: "AA-BB-CC-DD-EE-FF",
+    5: "AA:BB:CC:DD:EE:FF",
+}
+MAC_AUTH_RADIUS = 0
+
+
+@dataclass(frozen=True)
+class RadiusMacAuth:
+    """RADIUS MAC authentication of an SSID (``macAuth``).
+
+    Set in the controller under Network Config > Authentication >
+    MAC-Based Authentication, for the SSIDs chosen there (Observed: lab,
+    Controller 6.3.0.112). ``authType`` 0 is RADIUS, 1 LDAP. ``macFailOver``
+    is "MAC-Based Authentication Fallback": with a portal, a client that fails
+    MAC authentication may still try the portal (UI text).
+    """
+
+    auth_type: int | None
+    servers: tuple[RadiusServer, ...] = field(default=(), repr=False)
+    acct_servers: tuple[RadiusServer, ...] = field(default=(), repr=False)
+    acct_interim_seconds: int | None = None
+    mac_format: int | None = None
+    empty_password: bool = False
+    fallback: bool = False
+    nas_id: str | None = None
+    proxy: bool = False
+
+
 @dataclass(frozen=True)
 class PpskKey:
     """One PPSK entry (``ppsk.psks[]``: ``pwd``, ``mac``, ``vlan``).
@@ -148,7 +184,7 @@ class WirelessSecurity:
     # Raw controller sections. They hold the RADIUS secrets: keep them out of repr.
     radius_auth: Mapping[str, Any] | None = field(default=None, repr=False)
     radius_accounting: Mapping[str, Any] | None = field(default=None, repr=False)
-    radius_mac_auth: Mapping[str, Any] | None = field(default=None, repr=False)
+    radius_mac_auth: RadiusMacAuth | None = field(default=None, repr=False)
     # WPA-Enterprise: RADIUS servers, GTK rekey period in seconds (``wpaKeyUpdate``,
     # 0 = off) and the NAS-Identifier (``wpaEntNasid``: mode 0 = MAC address,
     # 1 = device name, 2 = custom text).

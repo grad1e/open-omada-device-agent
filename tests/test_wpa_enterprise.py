@@ -246,10 +246,10 @@ def test_accounting_on_without_readable_servers_is_refused():
     assert any("no accounting server could be read" in error for error in errors)
 
 
-def test_mac_authentication_is_still_refused():
+def test_mac_authentication_on_enterprise_is_refused():
     errors = validate_update(_update(macAuth={"enable": True}), _caps())
 
-    assert any("RADIUS MAC authentication is not supported" in error for error in errors)
+    assert any("RADIUS MAC authentication is not supported on a WPA-Enterprise SSID" in error for error in errors)
 
 
 def test_fast_roaming_uses_ft_eap_key_holders():

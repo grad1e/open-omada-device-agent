@@ -33,7 +33,7 @@ from .....contexts.wireless.domain import (
     SsidCondition,
     CaptivePortalIntent, ChannelDeployRequest, ClientLimit, RfScanRequest, RadioAdvancedConfig, RadioBand, RadioConfig, RateControl,
     PpskKey, WirelessDhcpOption82Intent,
-    SECURITY_WPA_ENTERPRISE, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
+    SECURITY_WPA_ENTERPRISE, RadiusMacAuth, RadiusServer, WirelessNetwork, WirelessSecurity, WirelessVlanIntent, validate_ssid_name,
 )
 from .....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChange, PpskProfileKey
 from .....contexts.wireless.ssid_rate_limit import PER_CLIENT, WHOLE_SSID, SsidRateLimit, SsidRateLimitChange
@@ -690,7 +690,7 @@ def _parse_ssid_item(
             radius_profile_id=_optional_str(data.get("wpaRadiusProfileId")),
             radius_auth=_optional_active_mapping(data.get("radiusAuth")),
             radius_accounting=_optional_active_mapping(data.get("radiusAccounting")),
-            radius_mac_auth=_optional_active_mapping(data.get("macAuth")),
+            radius_mac_auth=_radius_mac_auth(data.get("macAuth")),
             radius_auth_servers=_radius_auth_servers(data),
             radius_acct_servers=_radius_servers(_optional_active_mapping(data.get("radiusAccounting"))),
             group_rekey_seconds=_optional_int(data.get("wpaKeyUpdate")),
@@ -1145,6 +1145,59 @@ def _coa_secret(value: Any) -> SecretValue | None:
         if isinstance(server, Mapping) and server.get("pwd"):
             return SecretValue(str(server["pwd"]))
     return None
+
+
+def _radius_mac_auth(raw: Any) -> RadiusMacAuth | None:
+    """``macAuth`` of an SSID, or None when it is off.
+
+    Observed (lab, Controller 6.3.0.112): ``enable``, ``authType``, ``ip``,
+    ``port``, ``pwd``, ``radiusServer[{ip, port, pwd}]``, ``acctEnable``,
+    ``acctIp``, ``acctPort``, ``acctPwd``, ``radiusAcctServer[...]``,
+    ``acctUpdateEnable``, ``acctUpdateInterval`` (s), ``macFmt``, ``emptyPwd``,
+    ``macFailOver``, ``requireMessageAuthenticator``, and ``nasId`` when set.
+    """
+    data = _optional_mapping(raw)
+    if not data or not _optional_bool(data.get("enable")):
+        return None
+    servers = _mac_auth_servers(data.get("radiusServer"), data.get("ip"), data.get("port"), data.get("pwd"), 1812)
+    acct: tuple[RadiusServer, ...] = ()
+    if _optional_bool(data.get("acctEnable")):
+        acct = _mac_auth_servers(
+            data.get("radiusAcctServer"), data.get("acctIp"), data.get("acctPort"), data.get("acctPwd"), 1813
+        )
+    interim = _optional_int(data.get("acctUpdateInterval")) if _optional_bool(data.get("acctUpdateEnable")) else None
+    nas_id = data.get("nasId")
+    return RadiusMacAuth(
+        auth_type=_optional_int(data.get("authType")),
+        servers=servers,
+        acct_servers=acct,
+        acct_interim_seconds=interim if acct else None,
+        mac_format=_optional_int(data.get("macFmt")),
+        empty_password=bool(_optional_bool(data.get("emptyPwd"))),
+        fallback=bool(_optional_bool(data.get("macFailOver"))),
+        nas_id=str(nas_id).strip() if isinstance(nas_id, str) and nas_id.strip() else None,
+        proxy=bool(data.get("proxyId") or _optional_int(data.get("proxyPort"))),
+    )
+
+
+def _mac_auth_servers(listed: Any, ip: Any, port: Any, pwd: Any, default_port: int) -> tuple[RadiusServer, ...]:
+    entries = [entry for entry in listed if isinstance(entry, Mapping)] if isinstance(listed, list) else []
+    if not entries and ip:
+        entries = [{"ip": ip, "port": port, "pwd": pwd}]
+    servers = []
+    for entry in entries:
+        if not entry.get("ip"):
+            continue
+        parsed_port = _optional_int(entry.get("port"))
+        servers.append(
+            RadiusServer(
+                host=str(entry["ip"]).strip(),
+                port=parsed_port if parsed_port is not None else default_port,
+                secret=SecretValue(str(entry.get("pwd") or "")),
+                radsec=bool(_optional_bool(entry.get("radSecEnable"))),
+            )
+        )
+    return tuple(servers)
 
 
 def _radius_proxy(data: Mapping[str, Any]) -> bool:
