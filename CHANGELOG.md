@@ -119,6 +119,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- SSID multicast options are no longer reported on kernels older than
+  5.16, where the multicast filter table cannot load.
 - A `macFilterAssoc` rule of type 1 (an SSID's multicast filter group) no
   longer fails the whole SET. The agent drops it, since it is not a client
   filter and the agent does not apply multicast filtering.
