@@ -2,7 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Mapping
-from ..contexts.clients.domain import ClientPortalState, WirelessClientState
+from ..contexts.clients.domain import ClientPortalState, ClientReadIncomplete, WirelessClientState
 
 # Keys the wireless collector returns that belong in deviceInfo.
 WIRELESS_DEVICE_INFO_KEYS = ("nf", "temp", "txRate", "rxRate")
@@ -85,7 +85,11 @@ class InformAssembler:
         # Controller 6.3.0.111 client insights unbox ``rssi`` for every client;
         # hostapd reports a station without ``signal`` for a moment after it
         # (re)associates, so it is reported again from the next inform.
-        seen = tuple(self._clients()) if take("clients") else None
+        try:
+            seen = tuple(self._clients()) if take("clients") else None
+        except ClientReadIncomplete:
+            # Unknown, not empty: leave the lists out.
+            seen = None
         clients = tuple(client for client in seen or () if client.rssi is not None)
         if seen is not None and not seen:
             # No client at all: say so with empty lists, as the EAP225 does
@@ -105,7 +109,10 @@ class InformAssembler:
                 for client, projected in zip(clients, projected_clients, strict=False)
                 if client.portal_state is ClientPortalState.AUTHENTICATED
             ]
-            body["portalAuthClients"] = portal_clients
+            if portal_clients:
+                # Left out when empty: a failed openNDS read must not log
+                # every portal guest out on the controller.
+                body["portalAuthClients"] = portal_clients
         # One read gives all of these; they share one interval on the EAP.
         wireless_due = [take(family) for family in WIRELESS_FAMILIES]
         if any(wireless_due):

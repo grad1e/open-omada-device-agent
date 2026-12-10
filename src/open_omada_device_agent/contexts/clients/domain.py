@@ -98,3 +98,7 @@ class WirelessClientState:
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "mac", MacAddress(self.mac).value)
+
+
+class ClientReadIncomplete(Exception):
+    """The client read failed and found no client, so "no client" is not known."""
