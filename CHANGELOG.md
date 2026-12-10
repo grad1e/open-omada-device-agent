@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- EAP URL filtering, off by default. Turn it on with
+  `OMADA_CAP_URL_FILTER=true`. Client DNS queries on a filtered SSID go to a
+  dnsmasq instance on the AP that answers 0.0.0.0 for blocked domains. DNS
+  over TLS is dropped on those SSIDs so phones fall back to plain DNS.
 - Conditional SSID Broadcast Control, off by default. Turn it on with
   `OMADA_CAP_SSID_CONDITION=true`. The agent then pauses an SSID while its
   uplink gateway or the internet does not answer, and brings it back after

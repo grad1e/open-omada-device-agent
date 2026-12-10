@@ -48,6 +48,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | Channel Scanning | ✅ | Statistics → Channel Scanning scans every channel and reports channel use and nearby networks; the chart shows both bands |
 | Reboot | 🧪 | Reboot from the device list and Reboot Schedule |
 | EAP ACL | 🧪 | Deny and Permit rules from SSIDs, networks and IP groups. Rules load on the AP; not yet tested with a client |
+| EAP URL filtering | 🧪 | Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries. Not yet tested by opening a blocked site |
 | SSID multicast options | 🧪 | Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering. Applied on the AP; not yet tested with a client |
 | Conditional SSID Broadcast | 🧪 | Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable. Tested on the lab AP with a blocked ping, not yet with a real outage |
 | WLAN Optimization | 🧪 | Optimize Now scans the AP and applies the new channel, width and power. Tested in the lab with an EAP; Adaptive mode not tested |

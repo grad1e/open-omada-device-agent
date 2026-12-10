@@ -57,6 +57,8 @@ class PlatformCapabilities:
     supports_mcast_mgmt: bool = False
     # Conditional SSID Broadcast Control (ssid component 2.22).
     supports_ssid_condition: bool = False
+    # EAP URL filtering through a DNS redirect (component urlFiltering).
+    supports_url_filter: bool = False
     # PPSK v3 (``ppskV3``): keys, VLAN, rate limits and expiry per profile.
     supports_ppsk_v3: bool = False
     supports_roaming: bool = False

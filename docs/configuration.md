@@ -199,6 +199,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_ACL` | on with `uci` and `nft` | EAP ACL rules, applied with an nftables netdev table on the SSID interfaces |
 | `OMADA_CAP_MCAST_MGMT` | off | SSID Multicast/Broadcast Management: multicast-to-unicast limit, ARP-to-unicast (`proxy_arp`, which also turns on `ap_isolate`) and multicast filtering with an nftables netdev table. Needs `uci` and `nft` |
 | `OMADA_CAP_SSID_CONDITION` | off | Conditional SSID Broadcast Control. The agent reports `ssid` 2.22 and pauses an SSID while its uplink gateway or the internet is unreachable. Needs `uci` and `ping`. Enhanced IoT Connectivity, which 2.22 also offers, is refused |
+| `OMADA_CAP_URL_FILTER` | off | EAP URL filtering. Client DNS queries on filtered SSIDs go to a dnsmasq instance on the AP that answers 0.0.0.0 for blocked domains. Needs `nft` and `dnsmasq` |
 | `OMADA_CAP_PPSK` | on with `uci` | PPSK without RADIUS: one OpenWrt `wifi-station` per key |
 | `OMADA_CAP_PPSK_V3` | on with PPSK, `nft` and Linux 5.16 or newer | PPSK v3: keys from PPSK profiles, with the profile's rate limit per client and key expiry |
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
@@ -519,6 +520,7 @@ On OpenWrt the agent keeps a few more files, each with its own override:
 - `.omada-acl-<mac>.json` (`OMADA_ACL_STATE_FILE`): the EAP ACL rules and
   the address groups they use. A reconnect does not send them again and a
   reboot empties the table, so the agent loads them again at start.
+- `.omada-url-filter-<mac>.json` (`OMADA_URL_FILTER_STATE_FILE`): the EAP URL filtering rules, so the filter works again after a restart before the controller is back.
 - `.omada-ppsk-<mac>.json` (`OMADA_PPSK_STATE_FILE`): the PPSK v3
   profiles, with their keys (mode 0600). An SSID edit sends only the
   profile id, so the agent needs the saved keys.

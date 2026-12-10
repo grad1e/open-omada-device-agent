@@ -14,6 +14,7 @@ from .....contexts.device.domain import (
     LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
     WifiControlLedConfig,
 )
+from .....contexts.networking.url_filter import UrlFilterChange, UrlFilterRule, UrlFilterRuleChange
 from .....contexts.networking.acl import (
     GROUP_KEYS as ACL_GROUP_KEYS_INFO,
     GROUP_TYPES as ACL_GROUP_TYPES,
@@ -131,6 +132,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     *MAC_FILTER_KEYS,
     *SCHEDULE_KEYS,
     *ACL_KEYS,
+    "urlFiltering",
     "led",
     "managementVlan",
     "portalConfigList",
@@ -266,6 +268,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         mac_filter=_parse_mac_filter(body),
         schedule=_parse_schedule(body),
         acl=parse_acl(body, full_sync=full_sync),
+        url_filter=parse_url_filter(body, full_sync=full_sync),
         ppsk_profiles=_parse_ppsk_v3(body.get("ppskV3"), full_sync=full_sync),
         radio_advanced=radio_advanced,
         passive_keys=tuple(sorted(key for key in body if key in PASSIVE_CONFIG_KEYS)),
@@ -1291,6 +1294,38 @@ def _enabled_string(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"on", "enable", "enabled", "true", "1", "yes"}
     return bool(value)
+
+
+def parse_url_filter(body: Mapping[str, Any], *, full_sync: bool) -> UrlFilterChange | None:
+    """``urlFiltering``. A full sync replaces the saved rules even when the
+    key is missing (Inferred: as for ``acl``)."""
+    raw = body.get("urlFiltering")
+    if raw is None:
+        return UrlFilterChange(full=True) if full_sync else None
+    section = _require_mapping(raw, "urlFiltering")
+    rules = []
+    for item in _acl_items(section.get("rules"), "urlFiltering.rules"):
+        operation = _required_int(item, "operation", "urlFiltering.rules")
+        rule_id = _required_int(item, "id", "urlFiltering.rules")
+        if operation == ACL_OPERATION_DELETE:
+            rules.append(UrlFilterRuleChange(operation, rule_id))
+            continue
+        sources = tuple(
+            (_required_int(ref, "ssidId", "urlFiltering.sources"), _required_int(ref, "radioId", "urlFiltering.sources"))
+            for ref in _acl_items(item.get("sources"), "urlFiltering.sources")
+        )
+        urls = item.get("urls") or []
+        if not isinstance(urls, list) or not all(isinstance(url, str) for url in urls):
+            raise ValueError("urlFiltering.rules urls must be a list of strings")
+        rule = UrlFilterRule(
+            rule_id=rule_id,
+            index=_optional_int(item.get("index")) or 0,
+            policy=_required_int(item, "policy", "urlFiltering.rules"),
+            sources=sources,
+            urls=tuple(urls),
+        )
+        rules.append(UrlFilterRuleChange(operation, rule_id, rule))
+    return UrlFilterChange(full=full_sync, rules=tuple(rules))
 
 
 def parse_acl(body: Mapping[str, Any], *, full_sync: bool) -> AclChange | None:

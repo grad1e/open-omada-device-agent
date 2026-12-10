@@ -44,6 +44,7 @@ from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
+from ..adapters.outbound.openwrt.url_filter import OpenWrtUrlFilter
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
 from ..adapters.outbound.openwrt.client_observations import (
@@ -176,6 +177,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Multicast filter table and conversion limit; follows Wi-Fi reloads.
         MulticastFilter().start()
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
+    url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE)
+    if capabilities.supports_url_filter:
+        # Start the saved rules' DNS filter now, even while the controller is away.
+        url_filter.start(enabled=True)
     if capabilities.supports_acl:
         # Load the saved rules now and follow Wi-Fi reloads, even while the
         # controller is away: a reboot empties the kernel table.
@@ -266,6 +271,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 ipv6_settings,
                 OpenWrtReboot(),
                 acl,
+                url_filter,
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
         ),
