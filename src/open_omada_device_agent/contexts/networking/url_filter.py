@@ -3,7 +3,7 @@
 ``{"rules": [{"id", "index", "operation", "policy", "sources": [{"ssidId",
 "radioId"}], "urls": [...]}]}``, sent as a change (``configVersionInc``) and
 in full syncs (Observed: lab, EAP225, 6.3.0.112). ``policy`` 0 is Deny
-(Observed). 1 is Permit (Inferred: the same codes as the EAP ACL).
+(Observed). 1 is Permit (Observed: lab, 6.3.0.112).
 """
 from __future__ import annotations
 
