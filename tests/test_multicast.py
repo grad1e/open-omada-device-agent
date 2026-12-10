@@ -230,3 +230,23 @@ def test_failed_load_is_retried_after_the_interfaces_change(tmp_path):
     runner.run_nft_fails = False
     (sys_net / "phy0-ap1" / "ifindex").write_text("10\n")  # recreated by a Wi-Fi reload
     assert mcast.sync() is True
+
+
+@pytest.mark.parametrize(("env", "kernel", "on"), [
+    ({"OMADA_CAP_MCAST_MGMT": "true"}, "6.12.112", True),
+    # The filter table needs the netdev egress hook (Linux 5.16).
+    ({"OMADA_CAP_MCAST_MGMT": "true"}, "5.15.167", False),
+    ({}, "6.12.112", False),
+])
+def test_capability_needs_the_switch_and_egress(env, kernel, on):
+    from open_omada_device_agent.adapters.outbound.openwrt.capabilities import detect_platform_capabilities
+
+    caps = detect_platform_capabilities(
+        env={"OMADA_PLATFORM": "openwrt", **env},
+        command_exists=lambda name: f"/usr/bin/{name}",
+        command_output=lambda *args, **kwargs: "",
+        command_succeeds=lambda *args, **kwargs: False,
+        status_led=lambda: None,
+        kernel_release=lambda: kernel,
+    )
+    assert caps.supports_mcast_mgmt is on
