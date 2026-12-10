@@ -10,6 +10,10 @@ All notable changes to this project are documented in this file.
   adds Option 82 to client DHCP requests with the chosen fields (ASCII). If
   the agent stops, DHCP works again without Option 82 within 30 s. Not yet
   tested with a Wi-Fi client.
+- WLAN Optimization background scan. Optimize Now now sends one scan
+  request, and the AP scans all channels of each radio at once and answers
+  in one message, as recent EAPs do. Before, the controller scanned one
+  channel at a time.
 - RADIUS Proxy: with Proxy on in the RADIUS profile, the AP sends RADIUS
   to the controller's RADIUS Proxy Server, which forwards it. Works for
   WPA-Enterprise and RADIUS MAC authentication. Turn it off with
