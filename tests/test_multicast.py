@@ -207,3 +207,26 @@ def test_busy_channel_stops_conversion(tmp_path):
     runner2 = _Runner("wireless.openomada_2g_1.openomada_mcast_limit='70'", STATUS, SURVEY.replace("900 ms", "100 ms"))
     MulticastFilter(runner=runner2, sys_net=sys_net).sync()
     assert (sys_net / "phy0-ap1" / "brport" / "multicast_to_unicast").read_text() == "1"
+
+
+def test_failed_load_is_retried_after_the_interfaces_change(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    runner = _Runner("wireless.openomada_2g_1.openomada_mcast_filter='8'", STATUS)
+    runner.run_nft_fails = True
+    original = runner.run
+
+    def run(args, input_text=None, **kwargs):
+        if args[0] == "nft" and runner.run_nft_fails:
+            runner.calls.append((tuple(args), input_text))
+            return CommandResult(1, "", "No such file or directory")
+        return original(args, input_text, **kwargs)
+
+    runner.run = run
+    mcast = MulticastFilter(runner=runner, sys_net=sys_net)
+    assert mcast.sync() is False
+    assert mcast.sync() is False  # same table, same interfaces: no retry
+    nft_calls = sum(1 for args, _ in runner.calls if args[0] == "nft")
+    assert nft_calls == 1
+    runner.run_nft_fails = False
+    (sys_net / "phy0-ap1" / "ifindex").write_text("10\n")  # recreated by a Wi-Fi reload
+    assert mcast.sync() is True
