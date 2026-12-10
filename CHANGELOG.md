@@ -131,6 +131,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- INFORM `deviceInfo.cpuUti` and `memUti` are whole percent, as an EAP225
+  sends them, not decimals.
 - RADIUS CoA (Disconnect) works on SSIDs on more than one radio and is now
   on by default. hostapd crashed when two radios listened on port 3799, and
   one listener only finds its own clients. Each SSID now has its own local

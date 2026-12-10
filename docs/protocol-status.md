@@ -1514,7 +1514,7 @@ What the EAP225 does that the agent does not, ranked by value:
 4. Done: `needReply` 1 on every INFORM, with a reconnect after 6 unanswered INFORMs. See [Inform](#inform).
 5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. Partly done: the agent now sends its next INFORM about 1 s after a SET reply, but a full one, not a small one.
 6. Done: `clients: []` and `portalAuthClients: []` when there is no client. See [Inform](#inform).
-7. Small differences. Only the agent sends `deviceInfo.p2p`, `supportBridge`, `mainMac`, and `wSettings` `staNum` and `busyUti`. It sends `cpuUti` and `memUti` as decimals, while the EAP225 sends whole numbers. The EAP225's INFORM header `seq` keeps counting across reconnects, but the agent's starts again.
+7. Small differences. Only the agent sends `deviceInfo.p2p`, `supportBridge`, `mainMac`, and `wSettings` `staNum` and `busyUti`. Done: `cpuUti` and `memUti` are now whole numbers, as the EAP225 sends them. The EAP225's INFORM header `seq` keeps counting across reconnects, but the agent's starts again.
 8. Other things seen once (Unknown how much they matter):
    - an EAP SET_RESPONSE without `configVersion`
    - `notSupportComponents: {"ssid": "11,13"}` in DEVICE_NEGOTIATION, which may let a device report a newer `ssid` version and still refuse single features
