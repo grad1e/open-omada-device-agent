@@ -287,6 +287,10 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- CONTRIBUTING.md says how `OMADA_CAP_*` switches work: with none set the
+  agent acts as an EAP would, new features start off until Validated with a
+  real client, and then turn on by default with the switch kept as an
+  opt-out.
 - After the controller rejects the Device Account, the agent now waits
   longer before each retry: 3 s, then double, up to 60 s. Before, it
   retried every 3 s forever. A session that gets past the check resets it.
