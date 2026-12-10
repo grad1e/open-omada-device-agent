@@ -423,7 +423,9 @@ Status: 🟡
   - `nasId` only when the NAS ID field is filled in.
 - The agent writes the servers as OpenWrt `auth_server`, `auth_port`, `auth_secret` (and `acct_*`, `acct_interval`, `nasid`) on the SSID. For an open or WPA-Personal SSID with a RADIUS server, OpenWrt then sets hostapd's `macaddr_acl 2`: hostapd asks the RADIUS server about each client before it may join (Observed: OpenWrt 25.12 `ap.uc` `iface_ppsk`).
 - Validated (lab, Jio AP, OpenWrt 25.12.6, `wpad-mbedtls`): the SET was applied with error 0, and `/var/run/hostapd-phy0.conf` had `macaddr_acl=2` and the lab RADIUS server. No controller errors.
-- Not tested yet: a phone joining (accepted and rejected), and the User-Name a real EAP sends.
+- Validated (lab, 2026-12-11, Android phone, open SSID, Jio AP, RADIUS through the controller's proxy): with the phone's MAC unknown to the lab RADIUS server, each attempt got an Access-Reject and the phone did not join. After the MAC was added as a user (password the same MAC), the phone got an Access-Accept and joined, and the accounting Start was answered.
+- Observed (lab EAP225, same settings): a real EAP sends the User-Name as twelve lower-case hex digits, as hostapd does. Its requests were also rejected.
+- hostapd does not log the ACL reject at its normal log level. Use the RADIUS server's log to see it.
 - It is refused, with a message naming the SSID, when:
   - the format is not `aabbccddeeff` or Empty Password is on. hostapd sends the MAC as twelve lower-case hex digits with the same text as password, and has no setting for another format (Inferred: hostapd source).
   - the type is LDAP, the SSID has a portal, or RadSec is on.
@@ -444,7 +446,7 @@ Status: 🟡
 - The agent writes the controller's address as `auth_server` (and `acct_server`) with `proxyPort` and the profile secret. It adds the attribute with OpenWrt's `radius_auth_req_attr` and `radius_acct_req_attr`. OpenWrt joins list items with spaces on one hostapd line, so the three sub-attributes go into one attribute (Observed: OpenWrt 25.12 `common.uc`).
 - It works for WPA-Enterprise SSIDs and for RADIUS MAC authentication.
 - Validated (lab, Jio AP, OpenWrt 25.12.6): the SET was applied with error 0, and hostapd came up with `auth_server_addr` the controller, port 1912 and the attribute. An Access-Request with the attribute the AP wrote, sent through the controller's proxy port, got an Access-Accept from the lab RADIUS server.
-- Not tested yet: a phone joining through the proxy.
+- Validated (lab, 2026-12-11): a phone joined the MAC authentication SSID through the proxy. Access-Reject, Access-Accept and accounting all came back (see [RADIUS MAC authentication](#radius-mac-authentication)).
 - Known limits:
   - The attribute names the first server only. With two servers in the profile, the controller does not fail over to the second (Inferred).
   - The controller's address is the one the agent found by discovery. The agent refuses the SSID until it knows it.
@@ -1419,10 +1421,9 @@ Known gaps that are not being worked on now, and why.
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
 - [SSID multicast phone test](#ssid-multicast-phone-test)
-- [RADIUS MAC authentication phone test and formats](#radius-mac-authentication-phone-test-and-formats)
+- [RADIUS MAC authentication formats](#radius-mac-authentication-formats)
 - [RADIUS CoA crashes hostapd](#radius-coa-crashes-hostapd)
 - [RadSec](#radsec)
-- [RADIUS Proxy phone test](#radius-proxy-phone-test)
 - [DHCP Option 82](#dhcp-option-82)
 - [SSID VLAN pools](#ssid-vlan-pools)
 - [Controller in another subnet](#controller-in-another-subnet)
@@ -1692,16 +1693,14 @@ What would unblock it:
 - Write `dae_*` on one radio only, then test a Disconnect for a client on each radio. If the other radio's client is not found, report the bug to OpenWrt with the steps above (est. 1–2 h).
 - Or retest with a newer wpad (est. 30 min once one is out).
 
-### RADIUS MAC authentication phone test and formats
+### RADIUS MAC authentication formats
 
 Why it is parked:
 
-- RADIUS MAC authentication is applied on open and WPA-Personal SSIDs (see [RADIUS MAC authentication](#radius-mac-authentication)). A phone join has not been tested yet.
 - Only the `aabbccddeeff` format with the MAC as password works. Other formats, Empty Password and VLAN Assignment are refused.
 
 What would unblock it:
 
-- Phone test: join LabMacAuth once (rejected, the lab RADIUS log shows the User-Name), add that MAC to the lab RADIUS users, join again (est. 15 min).
 - Other formats: a small RADIUS proxy on the AP that rewrites User-Name and User-Password, or a hostapd patch (est. 1 day).
 - VLAN Assignment: write `dynamic_vlan` for WPA-Personal SSIDs with MAC authentication, then test with a VLAN from RADIUS (est. 2 h). Open SSIDs need an OpenWrt change.
 
@@ -1718,16 +1717,6 @@ What would unblock it:
 
 - Make a test CA and client certificate, add them as a Certificate Profile in the lab controller, turn RadSec on, and capture the SET (est. 1 h).
 - Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
-
-### RADIUS Proxy phone test
-
-Why it is parked:
-
-- RADIUS Proxy is applied (see [RADIUS Proxy](#radius-proxy)). A phone has not joined through it yet.
-
-What would unblock it:
-
-- Join the lab MAC authentication SSID with the profile's Proxy on. Check the lab RADIUS server gets the request through the controller and the phone joins (est. 15 min, same session as the MAC authentication phone test).
 
 ### DHCP Option 82
 
