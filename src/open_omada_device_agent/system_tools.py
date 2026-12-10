@@ -11,14 +11,14 @@ def get_system_uptime() -> int:
     return max(0, int(time.time() - psutil.boot_time()))
 
 
-def get_memory_utilization() -> float:
-    """Return host memory utilization as a percentage."""
-    return round(float(psutil.virtual_memory().percent), 1)
+def get_memory_utilization() -> int:
+    """Return host memory use in whole percent, as an EAP225 sends it."""
+    return round(float(psutil.virtual_memory().percent))
 
 
-def get_cpu_utilization() -> float:
-    """Return non-blocking host CPU utilization as a percentage."""
-    return round(float(psutil.cpu_percent(interval=None)), 1)
+def get_cpu_utilization() -> int:
+    """Return non-blocking host CPU use in whole percent, as an EAP225 sends it."""
+    return round(float(psutil.cpu_percent(interval=None)))
 
 
 def get_cpu_detail() -> dict[str, object]:
