@@ -1685,16 +1685,29 @@ What would unblock it:
 Why it is parked:
 
 - The controller sends `aiRoaming` 0 or 1. The agent logs it and changes nothing.
-- The EAP225 sends `aiRoamingOffset` in `wSettings_*`, but it was 0 in all 420 INFORMs logged in the lab (2026-11-25 to 2026-12-09), so nothing yet shows what AI Roaming changes on the AP (Unknown).
+- The EAP225 sends `aiRoamingOffset` in `wSettings_5G` and `wSettings_2G`. It was 0 in all 420 INFORMs logged in the lab from 2026-11-25 to 2026-12-09, while AI Roaming was off. With AI Roaming on, it changes (Observed, see the capture below). What the EAP does with it is Unknown.
+- The EAP225 reports `supportAIRoaming: 1` in `devCap` (Observed). The agent does not report it.
+- With AI Roaming on, the controller also sends the EAP225 a SET with a larger `roaming` object (Observed, lab, 2026-12-09 and 2026-12-10). Besides the flags it has:
+  - `neighborList`: one entry per own BSSID, each with an `apList` of neighbour radios (`bssid`, `mac`, `channel`, `freq`, `rid`, `hop`).
+  - `topo`: one entry per AP, with channel utilisation and rates per band (`chUti2g`, `chUti5g`, `rxR5g`, ...), `ethUti`, `ethR`, `staNum2g` and the other client counts (-1 here), and `offset`, a list of 4 numbers.
+  - `pat`: per AP, a list of 192 numbers with `bandNum` 4, `bwNum` 6 and `mcslevelNum` 4 (4 × 6 × 4 = 96, so 2 numbers per entry). Inferred: a rate table. Meaning Unknown.
+  - `spec`: per AP and radio, `mimo`, `bw` and `mcs`.
+  - `fullNeighborIntv`: 23 every time. Unit Unknown.
+- The controller sent this SET 10 times between 19:16 and 00:35. In `topo`, `offset` carries the EAP's own reported values back, in the order 2.4 GHz, 5 GHz, then two zeros (Inferred: 5 GHz-2 and 6 GHz). In the lab, `topo` only listed the EAP225 itself, because the Jio does not report AI Roaming support.
+- The agent reads only the flags from `roaming` and ignores the rest.
 - TP-Link describes it as its own algorithm on top of 802.11k/v Fast Roaming. With it on, each EAP sends its load to the controller, and the controller sends the neighbour topology and load back to neighbouring EAPs. Each EAP then learns a roaming threshold per client from that ([forum topic 263600](https://community.tp-link.com/en/business/forum/topic/263600), TP-Link staff). It needs firmware support on the EAP, and not every model has it ([forum topic 643734](https://community.tp-link.com/en/home/forum/topic/643734)). Nobody outside TP-Link seems to have published how the threshold is worked out.
-- Inferred: `aiRoamingOffset` is that learned threshold change, and the load data could travel in INFORM fields the agent already sends (`wSettings_*` utilisation, client counts). Neither is confirmed.
+- Inferred: `aiRoamingOffset` is that learned threshold, and the controller shares it and each AP's load with the neighbours through `topo`. Not confirmed.
 - Rule 3: the agent should not claim it until it does something an EAP does.
 
 What would unblock it:
 
-1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys. Started 2026-12-09 19:15 IST: AI Roaming and Ping-Pong are on in the lab. The SET carried `aiRoaming` 1 and no new keys (Observed). First value (Observed, lab, 2026-12-09): the EAP225's 5 GHz `aiRoamingOffset` went from 0 to 84 at 20:44, in the first INFORM after two phones joined it, and was 82 from 20:51. Its 2.4 GHz offset stayed 0, and no client was on 2.4 GHz. What the number means is still Unknown.
-2. If the offset changes: work out what it moves (Inferred: a roaming signal threshold), then apply it to Non-Stick's threshold (est. 2 h).
-3. If nothing changes: the EAP225 may not support it. Try the EAP650 at home, and look for a new SET key or component that carries the neighbour data.
+1. Capture (1 h, lab): turn AI Roaming on with the EAP225, leave clients on it for a day, and check whether `aiRoamingOffset` ever leaves 0, and whether the controller sends new SET keys. Started 2026-12-09 19:15 IST: AI Roaming and Ping-Pong are on in the lab. The SET carried `aiRoaming` 1 and no new keys (Observed). First value (Observed, lab, 2026-12-09): the EAP225's 5 GHz `aiRoamingOffset` went from 0 to 84 at 20:44, in the first INFORM after two phones joined it, and was 82 from 20:51. Its 2.4 GHz offset stayed 0, and no client was on 2.4 GHz. Overnight result (Observed, lab, 2026-12-09 20:44 to 2026-12-10 08:12):
+   - The offset is 0 until a client joins that band. Then it is 80 to 89, and once 125 on 2.4 GHz (22:12 to 22:47).
+   - It changes only in small steps (84, 82, 81 on 5 GHz) and holds for hours. 5 GHz stayed 80 from 00:27 to 08:12, mostly with no 5 GHz client, so it does not follow the clients' live signal.
+   - It went back to 0 at 00:00 and in 3 single INFORMs (21:39, 22:07, 22:32), then returned within minutes. Each time, the controller sent a new `roaming` SET within 3 minutes after the reset.
+   - Inferred: a learned signal threshold in dBm without the sign (80 would be -80 dBm). The 125 does not fit this. Unknown.
+2. Next (est. 1 h, lab, needs a phone): walk a phone away from the EAP225 and back, and see whether it roams or is kicked near the reported threshold, and whether the offset moves.
+3. If the offset is a threshold: apply it to Non-Stick's threshold on the agent, and decide whether the agent should report `supportAIRoaming` and send its own offset (est. 2 h). Rule 3 still applies.
 
 ### SSID multicast options (SSID item `multiCast`)
 
