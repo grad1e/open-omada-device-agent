@@ -792,6 +792,7 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
 - Tested:
   - Unit tests: parsing, the checks on values, UCI lines, the delays, the schedule interplay, the probes and the UCI apply.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with Internet, Up Delay 40 s and Down Delay 50 s, the Jio's pings to 1.1.1.1 and 8.8.8.8 were blocked with nftables. The SSID went off on both bands 52 s later. After the block was lifted it came back 41 s later, with `disabled` and the marker removed. The other SSID on the radio stayed up. The controller logged no errors.
+  - Validated (lab Jio, 2026-12-10, SET while paused): PpskTest paused 56 s after its pings were blocked. Changing its Up Delay in the controller sent a SET that rebuilt the SSID, and it stayed off air on both bands with the marker kept. It came back 51 s after the block was lifted.
 - Not tested: a real gateway or internet outage, and how an EAP behaves (see Waiting for a real EAP).
 - Known limits:
   - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
