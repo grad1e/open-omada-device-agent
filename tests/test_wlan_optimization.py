@@ -302,3 +302,75 @@ def test_components_advertise_wlan_optimization():
     assert components["powerControl"] == "1.0"
     off = ap_components_v2(_caps(supports_wlan_optimization=False))
     assert "channelDeploy" not in off and "powerControl" not in off
+
+
+def test_mapper_reads_a_background_scan():
+    update = parse_config_body({"channelDeploy": {"scanChannel": {"cmdId": 1, "type": 1}}})
+
+    assert update.channel_deploy == (ChannelDeployRequest(scan=True, radio_id=-1, channel=0, cmd_id=1, scan_type=1),)
+
+
+def test_background_scan_sends_every_channel_of_each_radio_in_one_notify():
+    runner = Runner(
+        {
+            ("iw", "dev", "phy1-ap0", "survey", "dump"): [_survey(100, 10), _survey(250, 70)],
+            ("iw", "dev", "phy1-ap0", "scan", "ap-force"): SCAN_5200,
+            ("iw", "dev", "phy1-ap0", "info"): IW_INFO_5G,
+            # The 2.4 GHz radio cannot scan: it is left out.
+            ("iw", "dev", "phy0-ap0", "survey", "dump"): "",
+            ("iw", "dev", "phy0-ap0", "scan"): CommandResult(240, "", "busy"),
+            ("iw", "dev"): IW_DEV,
+        }
+    )
+    optimizer, notifications = _optimizer(runner)
+
+    result = optimizer.reconcile(
+        parse_config_body({"channelDeploy": {"scanChannel": {"cmdId": 1, "type": 1}}}), _caps()
+    )
+
+    assert result.applied
+    assert ("iw", "dev", "phy1-ap0", "scan", "ap-force") in runner.calls
+    [notification] = notifications.drain()
+    assert notification.subject == NOTIFY_SUBJECT_SET_NOTIFY
+    assert notification.content == {
+        "cmdId": 1,
+        "channelDeploy": {
+            "scanResult": [
+                {
+                    "radioId": 1,
+                    "chWidth": 5,
+                    "channels": [
+                        {"ch": 36, "cu": 2, "nf": -92, "bss": [{"m": "02-AA-BB-CC-DD-23", "r": -60, "b": 2}]},
+                        {
+                            "ch": 40,
+                            "cu": 40,
+                            "nf": -95,
+                            "bss": [
+                                {"m": "02-AA-BB-CC-DD-21", "r": -71, "b": 3},
+                                {"m": "02-AA-BB-CC-DD-22", "r": -80, "b": 5},
+                            ],
+                        },
+                    ],
+                }
+            ]
+        },
+    }
+
+
+def test_background_scan_with_no_radio_sends_nothing():
+    runner = Runner({("iw", "dev"): IW_DEV})
+    optimizer, notifications = _optimizer(runner)
+
+    optimizer.reconcile(parse_config_body({"channelDeploy": {"scanChannel": {"cmdId": 1, "type": 1}}}), _caps())
+
+    assert notifications.drain() == []
+
+
+def test_dev_cap_reports_background_scan_with_wlan_optimization():
+    from open_omada_device_agent.adapters.outbound.openwrt.device_profile import GenericOpenWrtAccessPointProfile
+
+    profile = GenericOpenWrtAccessPointProfile.__new__(GenericOpenWrtAccessPointProfile)
+    profile._capabilities = _caps()
+    assert profile.dev_cap()["supportBackground"] == 1
+    profile._capabilities = _caps(supports_wlan_optimization=False)
+    assert "supportBackground" not in profile.dev_cap()
