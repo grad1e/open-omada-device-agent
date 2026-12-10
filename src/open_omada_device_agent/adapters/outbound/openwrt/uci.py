@@ -75,6 +75,7 @@ from .uci_rates import (
     _rate_control_lines,
 )
 from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
+from .dhcp_option82 import option82_errors, option82_lines
 from .uci_multicast import multicast_exception_lines, multicast_lines
 from .ssid_condition import COND_OFF_OPTION, condition_pause_lines, ssid_condition_errors, ssid_condition_lines
 from .uci_schedule import SCHEDULE_OFF_OPTION, _schedule_errors, _schedule_lines
@@ -538,11 +539,14 @@ def validate_update(
             errors.append("SSID VLAN requested but platform capability is disabled")
         errors.extend(_vlan_pool_errors(wlan))
         errors.extend(_dynamic_vlan_errors(wlan, capabilities))
-        # Option 82 is refused whatever OMADA_CAP_OPTION82 says: nothing
-        # writes it yet, and accepting it would tell the controller a setting
-        # works that is not applied.
-        if wlan.vlan.dhcp_option82 is not None and wlan.vlan.dhcp_option82.enabled:
-            errors.append("DHCP Option 82 is not implemented")
+        option82 = wlan.vlan.dhcp_option82
+        if option82 is not None and option82.enabled:
+            if not capabilities.supports_option82:
+                errors.append("DHCP Option 82 is off on this AP (OMADA_CAP_OPTION82=false)")
+            else:
+                errors.extend(
+                    option82_errors(True, option82.format, option82.circuit_id + option82.remote_id)
+                )
         if wlan.iot_enhanced:
             errors.append("Enhanced IoT Connectivity is not implemented")
         errors.extend(ssid_condition_errors(wlan.condition, capabilities))
@@ -1036,6 +1040,8 @@ def _wlan_lines(
         lines.extend(multicast_lines(section, wlan.multicast))
     if capabilities.supports_ssid_condition:
         lines.extend(ssid_condition_lines(section, wlan.condition))
+    if capabilities.supports_option82:
+        lines.extend(option82_lines(section, wlan.vlan.dhcp_option82, wlan.vlan.vlan_id))
     if wlan.client_isolation and capabilities.supports_guest_network and not wlan.portal.enabled:
         # Guest Network: a fixed interface name lets GuestNetworkFilter keep
         # these clients off the LAN. A portal SSID is on its own routed
