@@ -430,6 +430,7 @@ Status: 🟡
   - the SSID is WPA-Enterprise or PPSK.
   - the RADIUS profile has VLAN Assignment on (the controller then sends `dyVlanMode` 1). OpenWrt allows RADIUS VLANs on WPA-Personal SSIDs but not on open ones (Observed: `ap.uc`). This is not built.
   - the server, port or secret is bad, as for WPA-Enterprise.
+- When MAC authentication of an open SSID is refused, the agent removes that SSID from the AP, so it does not stay up open with no MAC check. A WPA-Personal SSID keeps its key.
 - Turn it off with `OMADA_CAP_RADIUS_MAC_AUTH=false`. It is on when hostapd has EAP (full `wpad`).
 
 #### RADIUS Proxy
