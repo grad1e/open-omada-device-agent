@@ -46,6 +46,7 @@ from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
 from ..adapters.outbound.openwrt.coa_relay import CoaRelay
+from ..adapters.outbound.openwrt.dhcp_option82 import DhcpOption82Relay
 from ..adapters.outbound.openwrt.url_filter import OpenWrtUrlFilter
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
@@ -245,6 +246,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # hostapd listens for CoA per SSID on local ports; the relay takes
         # requests on port 3799, also while the controller is away.
         CoaRelay().start()
+    if capabilities.supports_option82:
+        # Adds Option 82 to client DHCP requests; stops dropping them within
+        # 30 s if the agent stops.
+        DhcpOption82Relay(profile.identity().mac.omada).start()
     return AgentRuntime(
         configuration=ApplyDeviceConfiguration(
             capability_detector=lambda: capabilities,

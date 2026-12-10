@@ -60,6 +60,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | SNMP | ✅ | Optional |
 | LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
 | VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable. A phone on an SSID VLAN was tested; an uplink that serves the VLAN was not. An SSID with a VLAN pool of more than one VLAN is refused |
+| DHCP Option 82 | 🧪 | Off by default (`OMADA_CAP_OPTION82`). Adds Option 82 to client DHCP requests on the SSID (ASCII fields). Tested on the AP; not yet with a client |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |
 | Portal guest logout | ⏳ | The logout page a guest opens themselves (RADIUS portals only). Works on a real EAP, not built yet. Unauthorize from the controller works |
 | Band steering, Non-Stick Roaming | 🧪 | Use the full `wpad` and `usteer`, which the deploy script installs. Non-Stick requests list nearby APs of the same SSID. In a test with an EAP, a phone accepted one and moved to the EAP |

@@ -46,6 +46,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | Conditional SSID Broadcast | 🧪 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
 | SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
+| DHCP Option 82 | 🧪 Off by default (`OMADA_CAP_OPTION82`). Adds Option 82 to client DHCP requests on the SSID; not yet tested with a client | [DHCP Option 82 config](#dhcp-option-82-config) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
@@ -525,10 +526,34 @@ Status: 🟡
 - Validated with a client (lab AP, OpenWrt 25.12.6, 6.3.0.112, Android phone): a WPA2-PSK SSID on VLAN 20, with a temporary DHCP server on `br-ovlan20` on the AP. The phone joined, got an address from it and answered ping from the AP. Frames sent by the phone itself (ARP, IGMP and mDNS from its VLAN 20 address) left the uplink port tagged with VLAN 20 (`tcpdump` on `lan1`, filtered on the phone's MAC). Setting the SSID back to Default removed the bridge.
   - Not tested: a VLAN 20 network upstream (DHCP and internet from the router), because the lab uplink does not carry VLAN 20.
   - For such a test, note that the OpenWrt firewall drops input on `br-ovlan<id>` (it is in no zone). That does not affect clients, whose traffic is bridged to the uplink, but a DHCP server on the AP itself needs an accept rule.
-- Option 82 is always refused, whatever `OMADA_CAP_OPTION82` says. Nothing applies it yet.
+- DHCP Option 82: see [DHCP Option 82 config](#dhcp-option-82-config).
 - Dynamic VLAN: see [Dynamic VLAN config](#dynamic-vlan-config).
 - PPSK: see [PPSK config](#ppsk-config).
 - RADIUS for an SSID works only with WPA-Enterprise (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)).
+
+### DHCP Option 82 config
+
+Status: 🧪
+
+- SSID editor → DHCP Option 82. Off by default: set `OMADA_CAP_OPTION82=true` to apply it. With the switch off, an SSID with Option 82 on is refused, as before.
+- The SSID item carries `dhcpOp82` (Observed: lab, 6.3.0.112, 2026-12-11, SSID Name as Circuit-ID, AP Radio MAC as Remote-ID, ASCII, delimiter `:`): `{"option82En": true, "option82Format": 0, "delimiter": ":", "circuitId": [4], "remoteId": [2], "siteName": "Default"}`.
+- Field codes (Observed, UI order and the capture): 1 Wireless VLAN ID, 2 AP Radio MAC, 3 SSID Type, 4 SSID Name, 5 AP Ethernet MAC, 6 Site Name. `option82Format` 0 is ASCII (Observed), 1 is Binary (Inferred).
+- OpenWrt has no setting for it, so the agent does it itself:
+  - The SSID section keeps the settings (`openomada_opt82_*`).
+  - An nftables netdev table (`openomada_opt82`) drops client DHCP requests (UDP port 67) as they come in on the SSID's interfaces, before the bridge sees them.
+  - A packet socket on the same interface gets a copy first. The agent adds Option 82 as the last option, replaces any Option 82 the client sent, fixes the lengths and checksums, and sends the request out through the interface's bridge with the client's MAC.
+  - The drop only matches while the interface is in a set whose elements time out after 30 s. The agent renews them every 10 s, so if the agent stops, DHCP works again without Option 82 within 30 s.
+- Each field is written as text and joined by the delimiter. SSID Name and Site Name are sent as named. Wireless VLAN ID is the SSID's VLAN, or 1 without one. MACs are written as `AA-BB-CC-DD-EE-FF`, the radio MAC being the SSID interface's MAC. How an EAP writes MACs and VLAN 1 is Unknown (Inferred from how the controller shows them).
+- Refused: the binary format, the SSID Type field and unknown field codes.
+- Validated (lab Jio, 2026-12-11, with the switch on and Option 82 on a test SSID):
+  - The table and the alive set load on both radios' interfaces, the controller logs no errors, and the other SSIDs are not affected.
+  - A DHCP Discover built by the agent's code and sent through `br-lan` left the uplink with `Agent-Information (82)`, Circuit-ID the SSID name and Remote-ID the radio MAC, and a valid UDP checksum. The lab DHCP server answered with an Offer.
+  - The packet filter passes incoming UDP to port 67 and nothing else.
+- Not tested: a Wi-Fi client getting an address through it (needs a phone). The drop at the ingress hook has not run with a real client either.
+- Known limits:
+  - The server's replies keep the Option 82 it echoes. An EAP may remove it (Unknown).
+  - Dynamic VLAN interfaces (RADIUS VLAN Assignment) get no Option 82.
+  - A DHCP server on the AP itself does not see the requests, because they are sent out through the bridge, not up to the AP. The agent is for APs, not routers.
 
 ### Dynamic VLAN config
 
@@ -1717,16 +1742,12 @@ What would unblock it:
 
 Why it is parked:
 
-- The SSID item carries `dhcpOp82`. The agent refuses it when it is on.
-- Controller fields (Observed: lab, Controller 6.3.0.112, after saving it in the UI): `option82En`, `option82Format` (ASCII 0, Binary 1 Inferred), `delimiter`, `circuitId` and `remoteId` (lists of codes) and `siteName`.
-- Codes (Observed, from the order of the UI list): 1 Wireless VLAN ID, 2 AP Radio MAC, 3 SSID Type, 4 SSID Name, 5 AP Ethernet MAC, 6 Site Name.
-- The SET body for an SSID with Option 82 on was not captured: the test SSID was off, so the controller sent nothing.
-- No OpenWrt wireless option or hostapd setting adds Option 82 (Observed: OpenWrt 25.12 wireless schema and `ap.uc`). `isc-dhcp-relay` can add it, but it puts the interface name in the circuit ID and relays the request with its own address. That is not what an EAP does.
+- Built and off by default (see [DHCP Option 82 config](#dhcp-option-82-config)). It has not run with a Wi-Fi client yet, so `OMADA_CAP_OPTION82` stays off.
 
 What would unblock it:
 
-- Capture the SET with Option 82 on an SSID that is on (est. 15 min).
-- Build it in the agent (est. 1 day plus tests). One way: an `nft` rule drops client DHCP requests on the SSID interface while the agent is alive (a set element with a timeout, so DHCP works again if the agent stops). The agent reads the same requests with a raw socket, adds Option 82 and sends them on the uplink.
+- Phone test (est. 15 min): set `OMADA_CAP_OPTION82=true` on the lab AP, turn Option 82 on for a test SSID and connect a phone. Check that the phone gets an address, and that `tcpdump -i lan1 -vvv port 67` shows its Discover and Request with Option 82. Then turn it on by default.
+- Check how a real EAP writes MACs and VLAN 1 in the fields, and whether it removes Option 82 from the replies (est. 20 min with an EAP and a capture on its uplink).
 
 ### SSID VLAN pools
 
