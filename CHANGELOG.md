@@ -128,6 +128,11 @@ All notable changes to this project are documented in this file.
 - Conditional SSID Broadcast: a SET that rebuilds a paused SSID no longer
   turns it back on for a few seconds. The link checks no longer hold the
   wireless lock, so a SET does not wait up to about 3 s for the pings.
+- URL filtering: with the switch off, a failed table cleanup (for example
+  no `nft`) no longer fails every full sync. With no upstream DNS server,
+  client DNS is no longer redirected to an instance that cannot answer. It
+  uses `OMADA_OPENWRT_LAN_BRIDGE` instead of always `br-lan`, waits for a
+  stopped instance to free its port, and warns once per skipped SSID.
 - A `macFilterAssoc` rule of type 1 (an SSID's multicast filter group) no
   longer fails the whole SET. The agent drops it, since it is not a client
   filter and the agent does not apply multicast filtering.

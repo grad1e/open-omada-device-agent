@@ -1083,7 +1083,8 @@ Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and 
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): the lab rule (Deny `blocked.example.com` and `*.example.net` on one SSID) started one instance and loaded the tables on both of the SSID's interfaces, with `SET_RESPONSE` error 0. The instance answered 0.0.0.0 for both blocked names, and real addresses for `example.net` and `openwrt.org`. Two phones on the SSID first sent only DNS over TLS. Once port 853 was dropped they sent plain DNS: 13 queries in about a minute were redirected and each got an answer from the instance (conntrack), and the phones stayed connected. A restart left the old instance running, so the agent now stops it at start (BusyBox has no `pkill`). The controller logged no errors.
 - Not tested: opening a blocked site from a phone, IPv6 DNS, and Permit rules.
 - Known limits:
-  - Only SSIDs bridged into `br-lan` are filtered. An SSID on a VLAN bridge is skipped with a warning.
+  - Only SSIDs bridged into the LAN bridge (`OMADA_OPENWRT_LAN_BRIDGE`, default `br-lan`) are filtered. An SSID on a VLAN bridge is skipped with one warning.
+  - If `/tmp/resolv.conf.d/resolv.conf.auto` has no `nameserver` (a static IP with no DNS server set), nothing is redirected and the SET reports an error, so client DNS keeps working.
   - DNS over HTTPS, a resolver on another port, and cached answers are not filtered.
   - If an instance does not start, its SSIDs are not redirected, so their DNS keeps working, and the SET reports an error.
   - Stopping the agent leaves the filter running until the next start or reboot.

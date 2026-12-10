@@ -177,7 +177,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Multicast filter table and conversion limit; follows Wi-Fi reloads.
         MulticastFilter().start()
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
-    url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE)
+    url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE, bridge=settings.openwrt_lan_bridge or "br-lan")
     if capabilities.supports_url_filter:
         # Start the saved rules' DNS filter now, even while the controller is away.
         url_filter.start(enabled=True)
