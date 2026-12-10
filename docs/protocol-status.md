@@ -1399,7 +1399,12 @@ Status: 🟡
   - Validated: lab. The controller stored the Jio's results in `globalrfscanresult` (`load_util`, `ns_floor`, `bandwidth`, as for the EAP225) and matched the EAP225's BSSID to that AP.
 - The plan comes back as ordinary `wirelessBasic_2G` and `wirelessBasic_5G` SETs, which the UCI adapter applies.
   - Validated: lab, Global optimization. The Jio's 2.4 GHz radio moved from channel 9 (20/40 Auto) to channel 1 at 20 MHz. No `ERROR` or `Exception` in `server.log`.
-- `OMADA_CAP_WLAN_OPTIMIZATION=false` stops listing the components, so the controller excludes the AP again.
+- Background scan: the agent reports `supportBackground: 1` in the adoption `devCap` (an `ApDevCapV2` field), so Optimize Now sends one `{"scanChannel": {"cmdId": 1, "type": 1}}` with no channel list (Observed: lab, Controller 6.3.0.112). The controller sent the same body to the EAP225.
+  - The agent runs one `iw dev <ap> scan ap-force` per radio and sends one SET_NOTIFY with every channel the radio reports in `iw survey dump`, as the EAP225 does.
+  - The EAP225 answered after about 100 s with all channels of both radios, `cu` and `nf` 0 and BSSes as `{"m", "r"}` (Observed). The agent fills `cu` and `nf` from the survey and adds `b`.
+  - Validated: lab Jio and EAP225, Global mode. The Jio sent 2 radios (13 and 27 channels) within seconds. The run finished as Success in Optimization History, and `server.log` had no `ERROR` or `Exception`.
+  - A full scan takes the radio off its channel for a few seconds in short steps. Clients may notice a short delay.
+- `OMADA_CAP_WLAN_OPTIMIZATION=false` stops listing the components and `supportBackground`, so the controller excludes the AP again.
 
 Not tested:
 
@@ -1409,8 +1414,6 @@ Not tested:
 
 Known limits:
 
-- `type` 1 (scan all radios at once) goes only to APs that report `supportBackground` (Inferred: controller code). The agent does not report it, so it gets the slower per-channel scan.
-  - A real EAP225-Outdoor (firmware 5.3.1) reports it: the controller stores `device_misc.support_background: 1` for it (Observed: lab, Controller 6.3.0.112). So real EAPs on recent firmware likely get the background scan (Inferred from this one AP).
 - `cu` for a channel other than the AP's own covers only the 0.5 s dwell, so it is rough.
 
 ### Mesh
@@ -1446,7 +1449,7 @@ Known gaps that are not being worked on now, and why.
 - [Switch and other device profiles](#switch-and-other-device-profiles)
 - [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
 - [Periodic rogue AP scan](#periodic-rogue-ap-scan)
-- [WLAN Optimization background scan and Adaptive mode](#wlan-optimization-background-scan-and-adaptive-mode)
+- [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode)
 - [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
 - [SET keys not seen yet](#set-keys-not-seen-yet)
 - [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
@@ -1639,22 +1642,17 @@ What would unblock it:
 
 - A local controller that shows the results.
 
-### WLAN Optimization background scan and Adaptive mode
+### WLAN Optimization Adaptive mode
 
-The controller sends one `scanChannel` with `type` 1 to an AP that reports `supportBackground`, and the AP scans every channel at once. Adaptive WLAN Optimization (RRM) uses its own settings and messages.
+Adaptive WLAN Optimization (RRM) uses its own settings and messages. The background scan is done (see WLAN Optimization).
 
 Why it is parked:
 
-- The per-channel scan works and is Validated.
-- The `type` 1 body (`scanParams`, `chanList`, `scanMode`) has not been seen on the wire, and RRM reports go through a separate monitor path.
-- A real EAP225-Outdoor on firmware 5.3.1 reports background-scan support (Observed: lab controller database, `device_misc.support_background: 1`).
-- Whether an EAP650 reports it is Unknown. The flag is not in the device-detail API or the model templates, and was not found in the web app code that was searched (the WLAN Optimization page's own code may not have been loaded). So for now it can only be read from the database of a controller with that AP adopted.
+- RRM reports go through a separate monitor path, not seen on the wire yet.
 
-What would unblock it (est. half a day for the background scan; Adaptive mode needs 2 to 3 days of research first):
+What would unblock it (est. 2 to 3 days of research first):
 
-1. Read `device_misc.support_background` for other EAP models on a self-hosted controller (its database is reachable), to confirm which real EAPs use the background scan.
-2. Report `supportBackground` from a probe build, run Optimize Now, and log the `channelDeploy` body to get the `type` 1 fields.
-3. For RRM, turn Adaptive on in the lab and watch what the AP receives.
+1. Turn Adaptive on in the lab and watch what the AP receives.
 
 ### Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)
 
