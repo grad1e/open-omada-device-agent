@@ -955,6 +955,7 @@ Status: 🟡
 - Agent versions before this fix read bits 3–5 as 11, 6 and 9 Mbps.
   - Validated (lab, 6.3.0.112, after the fix): 5 GHz management at 6 Mbps with "Send Beacons at 6 Mbps" gives hostapd `basic_rates=60` and `beacon_rate=60`, and both APs come back up.
   - Observed: with "Disable CCK Rates" ticked and the 2.4 GHz management slider showing 6 Mbps, the controller still sends 5.5 Mbps (bit 2) as the management rate, so the agent adds 5.5 Mbps back as a basic rate.
+  - Observed (lab, 6.3.0.112, EAP225-Outdoor v3, 2026-12-11): a real EAP keeps 5.5 Mbps too, so the agent stays as it is. Its beacons and probe responses, captured from the lab Jio's radio during a channel 6 scan, listed `1* 2* 5.5* 11* 6* 9 12* 18` (`*` = basic) both before and after "Disable CCK Rates" plus a 6 Mbps management rate. Only the rate it sent them at changed: 12 Mbps (minimum rate 12) before, 6 Mbps after.
 - OpenWrt sets rates per radio, not per SSID: the agent writes `supported_rates` (allowed rates plus the management rate), `basic_rate` (the management rate, else the lowest allowed rate; with require, every allowed rate too) and `beacon_rate` (`10` on 2.4 GHz, `60` on 5 GHz) on the `wifi-device`, marked `openomada_rates`, and removes only its own options when the control is off.
 - When SSIDs on one radio ask for different settings, the radio keeps its defaults and the agent logs a warning.
 - Each agent SSID stores its own setting as `openomada_rate_ctl` (`rateCtl,manageRateCtl`), so an incremental SET that carries only one SSID still counts the others on the radio.
@@ -1848,7 +1849,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [LLDP neighbours](#lldp-neighbours)
 - [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down)
 - [802.11 Rate Control on the air](#80211-rate-control-on-the-air)
-- [Rate Control with CCK off on a real EAP](#rate-control-with-cck-off-on-a-real-eap)
 - [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing)
 - [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
 - [Radio mapping on other boards](#radio-mapping-on-other-boards)
@@ -1899,11 +1899,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - The agent's mapping of "require clients" and the management rate to basic rates is Inferred.
 - With a Wi-Fi sniffer (monitor mode), check that beacons and data stay at or above the minimum rate, that "Send Beacons at 1 Mbps" (2.4 GHz) and "Send Beacons at 6 Mbps" (5 GHz) send beacons at that rate, and compare the basic rates with a real EAP using the same settings (est. 30 min).
-
-### Rate Control with CCK off on a real EAP
-
-- With "Disable CCK Rates" ticked and 2.4 GHz management on, the slider shows 6 Mbps but the controller sends 5.5 Mbps as the management rate (Observed: lab, 6.3.0.112). The agent applies it, so 5.5 Mbps comes back as a basic rate.
-- On a real EAP with the same settings, check its basic rates (sniffer or SSH): does it drop 5.5 Mbps? If so, the agent should too (est. 30 min).
 
 ### Prohibit Wi-Fi Sharing
 
