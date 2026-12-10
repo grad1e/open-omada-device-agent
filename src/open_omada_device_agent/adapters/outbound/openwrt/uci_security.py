@@ -566,9 +566,6 @@ def _proxy_errors(
 
 
 
-COA_OPTIONS = ("dae_client", "dae_secret", "dae_port", COA_CLIENT_OPTION)
-
-
 def coa_lines(section: str, client: str, secret: str, port: int) -> list[str]:
     """hostapd's CoA listener for one SSID section, reached through the relay."""
     return [
