@@ -7,7 +7,8 @@ Addresses, names and secrets are made up.
 import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
-from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch, validate_update
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.uci import OpenWrtUciAdapter, build_uci_batch, validate_update
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.wireless.domain import RadioBand
 
@@ -183,3 +184,31 @@ def test_vlan_assignment_with_mac_authentication_is_refused():
     errors = validate_update(_update(dyVlanMode=1), _caps(supports_dynamic_vlan=True))
 
     assert any("VLAN Assignment with MAC authentication is not supported" in error for error in errors)
+
+
+class _Runner:
+    def __init__(self, show):
+        self.calls = []
+        self.show = show
+
+    def run(self, args, *, input_text=None):
+        self.calls.append((tuple(args), input_text))
+        if args[:3] == ["uci", "-q", "show"]:
+            return CommandResult(0, self.show, "")
+        return CommandResult(0, "", "")
+
+
+def test_open_ssid_whose_mac_authentication_is_refused_is_removed():
+    # The SSID is up open from before; MAC authentication with a format
+    # OpenWrt cannot send must not leave it open with no MAC check.
+    show = (
+        f"wireless.{SECTION}=wifi-iface\n"
+        f"wireless.{SECTION}.openomada_managed='1'\n"
+        f"wireless.{SECTION}.encryption='none'\n"
+    )
+    runner = _Runner(show)
+    result = OpenWrtUciAdapter(runner).reconcile(_update(_mac_auth(macFmt=5)), _caps())
+
+    assert not result.applied
+    batches = [text for args, text in runner.calls if args == ("uci", "-q", "batch")]
+    assert batches == [f"delete wireless.{SECTION}\ncommit wireless\n"]

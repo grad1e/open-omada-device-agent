@@ -295,10 +295,14 @@ class OpenWrtUciAdapter:
         turn a disabled section back on. The next accepted SET rebuilds it.
         """
         error = "; ".join(errors)
+        # An open SSID whose MAC authentication is refused would otherwise
+        # stay up open with no MAC check.
+        controller_host = self._controller_host()
         refused = {
             _wlan_section(wlan)
             for wlan in _active_wlans(update, capabilities)
-            if _security_mode_errors(wlan, capabilities)
+            if _security_mode_errors(wlan, capabilities, controller_host)
+            or mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled, controller_host=controller_host)
         }
         if not refused:
             return ReconciliationResult(applied=False, changed=False, error=error)
