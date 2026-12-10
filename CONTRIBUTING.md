@@ -22,6 +22,27 @@ with one of these:
 - **Inferred**: strongly suggested by behavior but not yet independently proven.
 - **Unknown**: field or behavior exists, but semantics are not established.
 
+## Feature switches (`OMADA_CAP_*`)
+
+With no `OMADA_CAP_*` line in `.env`, the agent should act as an EAP would:
+it reports every feature the AP can apply and applies what the controller
+sends. A switch is only there to override that default.
+
+- A feature is on by default when the AP has what it needs (packages, kernel,
+  hardware). The agent checks this at startup, so a missing tool turns the
+  feature off without a switch.
+- A new feature starts off by default, until it is Validated with a real
+  client on a real AP. Say in its `docs/configuration.md` row why it is off
+  and what test turns it on.
+- Once that test passes, make it on by default in its own pull request. Its
+  switch stays, as a way to turn it off.
+- A feature that can harm the AP (for example one that crashes hostapd)
+  stays off until it is fixed.
+- The agent only reads `.env`. Settings the controller sends go to UCI and
+  the agent's state files, never to `.env`.
+- A switch never makes the agent report a feature it cannot apply (AGENTS.md
+  rule 3). Turning one on where a check fails leaves the feature off.
+
 ## AI-assisted changes
 
 Changes written with AI coding tools are welcome. If you submit one, you are
