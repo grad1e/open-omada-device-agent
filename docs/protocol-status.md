@@ -1634,7 +1634,8 @@ Why it is parked:
 
 What would unblock it (est. 3 h, then a 15 min lab test):
 
-1. Capture what the controller sends the AP when the guest presses Log Out (agent log with the Jio as the AP, or a capture on a real EAP).
+1. Capture what the controller sends the AP when the guest presses Log Out (agent log with the Jio as the AP, or a capture on a real EAP). Do this at home, with the controller on a wired host.
+   - Tried in the lab (2026-12-11 21:11, EAP225, open SSID, RADIUS Server portal with Portal Logout on): the phone was sent to `http://<controller>:8088/portal/entry`, but the page failed with `ERR_ADDRESS_UNREACHABLE`. The lab controller's host is on a Wi-Fi network that does not pass broadcast ARP to it, so a new device cannot find its address (Inferred from an earlier lab finding). The test needs a controller that guests can reach.
 2. On the guest network, answer the logout domain with the AP's address and redirect `/portal/logout` to the controller's `/portal/logout`, like the `/portal/entry` redirect.
 3. Find out what `token` must hold. Try the redirect without it first.
 4. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
@@ -1934,6 +1935,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Radio mapping on other boards](#radio-mapping-on-other-boards)
 - [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh)
 - [Inferred INFORM and sync details: check on an EAP650](#inferred-inform-and-sync-details-check-on-an-eap650)
+- Guest logout capture: needs a controller that guests can reach, so it waits for the home setup. Steps: [Guest logout](#guest-logout-portal-logout-domain).
 
 ### Management VLAN
 
