@@ -816,6 +816,7 @@ Status: 🟡
 
 - openNDS enforcement, free-policy walled garden, TP-Link EAP External Portal query redirects, `clientConfig.unauth`, and client-state reporting are available on OpenWrt.
 - Hosted portal UI and Controller `/hotspot/extPortal/auth` submission are external to the agent.
+- An External LDAP Server portal arrives as the SSID's `portal` true and `authType` 15, with no `ldap` key (Observed: lab Jio, 2026-12-12). The agent applied it. Not tested with a phone.
 
 #### Guest network
 
@@ -1465,12 +1466,17 @@ Parity order. These can be closed with the lab controller's `server.log` and the
 3. Done 2026-12-12: WLAN schedule while the controller is down. The EAP225 keeps its schedule, and now the agent does too (see [WLAN schedule](#wlan-schedule)).
 4. Done 2026-12-12: EAP ACL IPv6 rules and port groups, sent by the controller and loaded on the Jio (see [EAP ACL](#eap-acl)).
 
-Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen yet](#set-keys-not-seen-yet)). Items that need a phone, a VLAN uplink or a switch come after.
+5. Done 2026-12-12: the six never-captured SET keys an EAP683 UR can get (see [SET keys not seen yet](#set-keys-not-seen-yet)). Nothing to build without Daryl: packet capture, the remote terminal and mesh are parked below.
+
+Items that need a phone, a VLAN uplink or a switch come next.
 
 - [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
 - [Portal query on join](#portal-query-on-join)
 - [Config request after a reconnect](#config-request-after-a-reconnect)
 - [Link-state REPORT](#link-state-report)
+- [Packet capture](#packet-capture)
+- [Remote terminal](#remote-terminal)
+- [Mesh](#mesh)
 
 - [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
 - [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance)
@@ -1807,13 +1813,77 @@ Narrowed on 2026-12-12 (Controller 6.3.0.112). The controller sends most of thes
 - `packageCapture` (1.0) and `terminalSetting` (1.0): on-demand tools, with no config version change.
 - `ldap` (1.0) and `mesh` (1.1).
 
-A real EAP683 UR is never sent the others (Wi-Fi Calling, EoGRE, WIDS/WIPS, RRM, power and energy saving, OUI-based VLAN, wired 802.1X, speed test, remote reset, loopback, uplink port, port bandwidth control, full channel detect, spectral scan), so they are not parity work for the Jio. The 6 above are next: each needs a test build that reports the component, to capture the SET (est. 15 min each), and then a decision to build, accept as passive, or keep refusing.
+A real EAP683 UR is never sent the others (Wi-Fi Calling, EoGRE, WIDS/WIPS, RRM, power and energy saving, OUI-based VLAN, wired 802.1X, speed test, remote reset, loopback, uplink port, port bandwidth control, full channel detect, spectral scan), so they are not parity work for the Jio.
+
+Captured on 2026-12-12 with a test build that reported the six components (lab Jio, Controller 6.3.0.112). The agent does not report them, so a normal Jio still gets none of these keys:
+
+- `lanPortSettings`, `bindVlans`: never sent, to the EAP225 or the test build, in four days of controller logs (Observed). An AP with one LAN port and an empty `lanVlanPorts` gets nothing to set. Nothing to build.
+- `ldap`: never sent. An LDAP profile alone sends nothing. A portal with External LDAP Server sends only an SSID change with `portal` true and `authType` 15 (Observed), and the controller checks the user with the LDAP server itself (Inferred). The agent applied that SSID with no error. Nothing to build. See [Captive portal](#captive-portal).
+- `packageCapture`: sent when a capture starts. Parked, see [Packet capture](#packet-capture).
+- `terminalSetting`: sent when a terminal session opens. Parked, see [Remote terminal](#remote-terminal).
+- `mesh`: sent in the full sync. Parked, see [Mesh](#mesh).
 
 Keys looked at on 2026-12-10 (Controller 6.3.0.112). The controller sends each one only to an AP that reports the named component at version 1.0 or later (Inferred: controller code). The agent reports none of them, so none reaches it.
 
 - `multicastRateLimit` (component `multicastRateLimit`): packets-per-second limits per frame type. With a test build that reported the component, a full sync sent the site's default (Observed): `{"enable": false, "arp": false, "arpPps": 256, "nd", "ndPps", "igmp", "igmpPps", "dhcp", "dhcpPps", "dhcpv6", "dhcpv6Pps", "mdns", "mdnsPps", "otherbcast", "otherbcastPps": 64, "othermcast", "othermcastPps": 64}`. No page in the lab controller sets it (searched the SSID, LAN, device and feature search pages), so a change cannot be captured or tested. Unblock: find where a controller sets it (another version, or the API), then build it with an nft `limit rate N/second` per frame type on the SSID interfaces (est. 2 h).
 - `loadBalance` (component `loadBalance`): `{"loadBalanceConfig": {"apLBThres": 10, "apLBTolerance": 5}}`. The controller code sets these two numbers itself, with no setting behind them (Inferred). What an EAP does with them is Unknown. Not to be confused with the per-radio `loadBalance_2G`/`loadBalance_5G` (Maximum Associated Clients), which the agent applies. Unblock: learn what they mean on a real EAP. Until then reporting the component would claim a feature the agent does not have (Rule 3).
 - `mdns` (component `mdns`): the site's mDNS reflector rules: `{"rule": [{"operation", "ruleId", "status", "client": {"vlan": [...]}, "service": {"vlan": [...]}, "buildInServices", "customServices", "defaultVlan"}], "customService": [{"operation", "ruleId", "serviceId"}]}` (Inferred: controller classes). Component `mdns` also makes the controller show PMF as supported and offer the SSID multicast options on APs without the model flag for them (Inferred), so it can only be reported once an mDNS reflector works. Unblock: an mDNS reflector that forwards chosen services between VLANs (umdns or avahi), est. one day.
+
+### Packet capture
+
+Network Tools → Packet Capture. The agent does not report the component, so the controller does not offer the Jio for a wireless capture.
+
+What was seen (Observed: lab EAP225, Controller 6.3.0.112, 2026-12-12):
+
+- SET `packageCapture` {`nid` (a UUID), `captureInfo` {`duration`, `totalSize` 1048576, `packageSize`, `interface` ("LAN Port", or the SSID name), `captureMode` 0 for wired or `channel` 0 for wireless}, `operation` "start"}. The EAP answers `{"packageCapture": {"errCode": 0}}`.
+- GET `pktCapStatus` {`getStatus`: 1} every 5 s. The EAP answers 1 while it captures and 0 when it is done.
+- When done, the EAP sends NOTIFY (type 80) with `sub` 6, `ctnt` {`cmdId` (the `nid`), `type` 1, `errCode` 0, `fileInfos` {`fileName` "<MAC>_<date-time>.tgz", `filePath`, `fileSize`, `md5`}}.
+- The file stays on the EAP until the user clicks Download.
+
+Why it is parked:
+
+- How the file gets to the controller after Download is Unknown. It was not clicked, because that saves a file on the lab Mac and needs Daryl's OK.
+- The Jio has `tcpdump`, so the capture itself is simple.
+
+What would unblock it:
+
+1. Start a short wireless capture on the EAP225, click Download, and read the messages to and from the EAP in `server.log` (est. 10 min).
+2. Build: start `tcpdump` on the SSID's interface, answer the GET, send the NOTIFY, then serve the file the way the EAP does (est. 1 day).
+3. Wired capture on the Jio also needs a LAN port the controller can list (Unknown).
+
+### Remote terminal
+
+Network Tools → Terminal. The agent does not report the component, so the session fails on the Jio.
+
+What was seen (Observed: lab EAP225, Controller 6.3.0.112, 2026-12-12):
+
+- SET `terminalSetting` {`enable` true, `token`, `port` 29816, `heartbeatFrequency` 10, `SSL` {`enable` true}}. A paired EAP also gets the key and IV for its encrypted session.
+- The EAP answers `errCode` 0, then opens a TLS connection to the controller on port 29816 and logs in with the token. The controller log names the protocol RTTY.
+
+Why it is parked:
+
+- It gives the controller a root shell on the AP. Whether the agent should offer that is Daryl's call.
+- The session protocol is only partly seen.
+
+What would unblock it:
+
+- Daryl decides to offer it, with an `OMADA_CAP_*` switch that is off by default (Rule 5: no EAP-only lockout of OpenWrt itself).
+- Then compare the session with the OpenWrt `rtty` package and build on it if it matches (est. 1 day, Unknown if it matches).
+
+### Mesh
+
+A test build that reported `mesh` 1.1, `meshInform` 2.1 and `supportMesh` 1 got this in the full sync (Observed: lab Jio, Controller 6.3.0.112, 2026-12-12):
+
+- `mesh` {`isNewConfig` 1, `configMesh` {`enable` 1}, `configTargetIP` {`enable` 0}, `scanParent` 0, `fullSector` true}.
+
+Why it is parked:
+
+- Mesh needs a second AP and an unplugged uplink to test, and Daryl's hands.
+- The mesh INFORM and uplink fields are not seen yet.
+
+What would unblock it:
+
+- Two OpenWrt APs with an 802.11s backhaul (mesh11sd), and an EAP mesh pair to compare INFORMs (est. 2 days).
 
 ### RADIUS MAC authentication formats
 
