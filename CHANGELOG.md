@@ -144,6 +144,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An EAP ACL port group with a `portType` other than 0 (a range) is
+  refused, as port masks already were.
 - WLAN schedules and PPSK key expiry keep working while the controller is
   away, as an EAP's do. Before, the agent checked them only while
   connected.

@@ -1557,6 +1557,8 @@ def _parse_address_group(item: Mapping[str, Any], kind: int, label: str) -> Grou
         kind=kind,
         subnets=tuple(str(value) for value in _acl_list(item.get(subnet_key), f"{label} {subnet_key}")),
         ports=tuple(ports),
-        port_masks=bool(item.get("portMasks")),
+        # IPv6 port groups carry portType 0 with portRanges (Observed: lab,
+        # 6.3.0.112). Any other type is treated as masks and refused.
+        port_masks=bool(item.get("portMasks")) or _optional_int(item.get("portType")) not in (None, 0),
     )
     return GroupChange(operation=operation, kind=kind, group_id=group_id, group=group)

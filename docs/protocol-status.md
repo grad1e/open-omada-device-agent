@@ -1157,11 +1157,15 @@ Status: 🟡
 - Refused: a rule that names an unknown group, a group with port masks (`portMasks`), a bad subnet or protocol, and any rule while `OMADA_CAP_ACL=false`. Groups alone are always accepted, because every full sync sends them.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a Permit rule from two SSIDs to `IPGroup_Any` came in a full sync, loaded as one line on the 4 SSID interfaces, and was saved. The agent answered with no error.
 - Validated (same Jio): `nft -c` accepted the tables built for SSID, network, IP group, IP-Port group and IPv6-Port group rules with TCP, UDP and ICMP.
+- Validated (lab Jio, 2026-12-12): the controller sent an IPv6-Port group and an IP-Port group, and a rule for each. The SETs matched the parser, the agent answered with no error, and nft loaded one line per rule:
+  - Deny from one SSID to an IPv6-Port group (`2001:db8:1::/48`, ports 8443 and 9000–9001): `ip6 daddr` with TCP/UDP `dport { 8443, 9000-9001 }` on that SSID's 2 interfaces.
+  - Deny from `IPGroup_Any` to an IP-Port group (`198.51.100.0/24`, port 8080): `ip daddr` with `dport 8080` on all 4 interfaces, with no source match.
+  - The IPv6-Port group carries `"portType": 0` next to `portRanges`. The IPv4 IP-Port group has no `portType` (Observed). The UI offers only "IP-Port Range" for both, so the agent refuses any other `portType` as a port mask.
 - Validated (phone test, lab Jio, 2026-12-10): with the lab rule set to Deny, an Android phone on the SSID could not open an IPv4-only site. Set back to Permit, the site opened again.
 
 Not tested:
 
-- IPv6 rules and port groups sent by the controller (only built from captured formats).
+- Traffic through IPv6 and port-group rules. Only the table was checked, because the lab has no Wi-Fi client that can reach IPv6 or those ports.
 - A full sync with no `acl` key clears all rules. That the controller leaves the key out when there are no rules is Inferred.
 - What a real EAP does with replies, and with traffic between two of its own clients.
 
@@ -1459,7 +1463,7 @@ Parity order. These can be closed with the lab controller's `server.log` and the
 1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. `connRec` `wpaMode`/`8021XMethod` need nothing. The INFORM list is done. Next in the parity order: GET and NOTIFY.
 2. Done 2026-12-11: [GET and NOTIFY from the controller](#get-and-notify-from-the-controller). Nothing to change for GET and NOTIFY. It found three messages an EAP sends that the agent does not: the portal query, the config request and the link-state REPORT (Parked below).
 3. Done 2026-12-12: WLAN schedule while the controller is down. The EAP225 keeps its schedule, and now the agent does too (see [WLAN schedule](#wlan-schedule)).
-4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
+4. Done 2026-12-12: EAP ACL IPv6 rules and port groups, sent by the controller and loaded on the Jio (see [EAP ACL](#eap-acl)).
 
 Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen yet](#set-keys-not-seen-yet)). Items that need a phone, a VLAN uplink or a switch come after.
 
@@ -1467,7 +1471,6 @@ Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen 
 - [Portal query on join](#portal-query-on-join)
 - [Config request after a reconnect](#config-request-after-a-reconnect)
 - [Link-state REPORT](#link-state-report)
-- [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups)
 
 - [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
 - [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance)
@@ -1652,17 +1655,6 @@ What would unblock it:
 
 1. Find where the controller shows it: compare the EAP225's and the Jio's device logs after both lose the controller for a minute (est. 30 min).
 2. If it shows: send the agent's own reconnect history in the same shape, with its own cause text (est. 1 to 2 h).
-
-### EAP ACL IPv6 rules and port groups
-
-Why it is parked:
-
-- IPv6 rules and port groups are built from captured formats only (see [EAP ACL](#eap-acl), Not tested).
-
-What would unblock it (est. 30 min):
-
-1. In the lab, add an IPv6 rule and a rule with a port group, capture the SET, and check it matches the parser.
-2. Check that `nft` loads the table on the Jio, and that a wired client (the lab Mac) is blocked as the rule says.
 
 ### Non-Stick removal after an accepted roam
 

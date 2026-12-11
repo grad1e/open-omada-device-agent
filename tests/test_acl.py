@@ -263,6 +263,27 @@ def test_port_mask_group_is_refused_only_when_used(tmp_path):
     assert not result.applied and "port masks" in result.error
 
 
+def test_port_type_zero_is_a_range_and_other_types_are_refused(tmp_path):
+    adapter = OpenWrtAcl(None, runner=FakeRunner(), sys_net=sys_net(tmp_path))
+    rule = {**LAB_RULE, "dstType": 7, "destination": [5]}
+
+    def group(port_type):
+        return {
+            "ipv6PortGroup": {
+                "ipv6PortGroups": [
+                    {"id": 5, "operation": 1, "ipv6Subnets": ["2001:db8:1::/48"], "portType": port_type,
+                     "portRanges": [[8443, 8443], [9000, 9001]]}
+                ]
+            }
+        }
+
+    ranged = parse_config_body({"configVersion": 3, "acl": {"acls": [rule]}, **group(0)})
+    assert adapter.reconcile(ranged, CAPS_ON).applied
+    masked = parse_config_body({"configVersion": 4, "acl": {"acls": [rule]}, **group(1)})
+    result = adapter.reconcile(masked, CAPS_ON)
+    assert not result.applied and "port masks" in result.error
+
+
 def test_bad_subnet_is_refused(tmp_path):
     adapter = OpenWrtAcl(None, runner=FakeRunner(), sys_net=sys_net(tmp_path))
     bad = {"ipGroup": {"ipGroups": [{"id": 300330309, "operation": 1, "ipSubnets": ['192.0.2.4/24" ; flush ruleset']}]}}
