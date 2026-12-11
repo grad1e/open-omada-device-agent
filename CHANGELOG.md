@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- INFORM `wSettings_*.txR`: each radio's top PHY rate at the width it runs
+  on, as an EAP sends it (for example `866.7Mbps`).
 - DHCP Option 82 on SSIDs, on by default (`OMADA_CAP_OPTION82=false` turns
   it off). The agent adds Option 82 to client DHCP requests with the chosen
   fields (ASCII). If the agent stops, DHCP works again without Option 82
