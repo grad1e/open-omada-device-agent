@@ -1455,13 +1455,16 @@ Known gaps that are not being worked on now, and why.
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
 1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. `connRec` `wpaMode`/`8021XMethod` need nothing. The INFORM list is done. Next in the parity order: GET and NOTIFY.
-2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
+2. Done 2026-12-11: [GET and NOTIFY from the controller](#get-and-notify-from-the-controller). Nothing to change for GET and NOTIFY. It found three messages an EAP sends that the agent does not: the portal query, the config request and the link-state REPORT (Parked below).
 3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
 
 Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen yet](#set-keys-not-seen-yet)). Items that need a phone, a VLAN uplink or a switch come after.
 
 - [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
+- [Portal query on join](#portal-query-on-join)
+- [Config request after a reconnect](#config-request-after-a-reconnect)
+- [Link-state REPORT](#link-state-report)
 - [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups)
 
 - [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
@@ -1603,15 +1606,50 @@ No other type or unit difference was found in the current build. `cpuUti` and `m
 
 ### GET and NOTIFY from the controller
 
+Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12-11, every ECSP message to and from the EAP225 and the Jio):
+
+- GET: the controller sent one `GET_REQUEST` in four days, to the EAP225: `{"pktCapStatus": {"getStatus": 1}}`, when the Packet Capture tool was opened. The EAP answered `{"errcode": 0, "pktCapStatus": {"status": 0}}`. The agent has no packet capture and answers unsupported, which is right (Rule 3).
+- NOTIFY: the controller sent none to either AP. Both APs send their own `NOTIFY_REQUEST` (subject 2, `rfScan`) for WLAN Optimization. The agent's scan results carry an extra `rid`, which the EAP's do not. The controller took both.
+- So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. They are parked below: [Portal query on join](#portal-query-on-join), [Config request after a reconnect](#config-request-after-a-reconnect) and [Link-state REPORT](#link-state-report). The EAP's firmware upgrade messages are left out on purpose: the agent never upgrades (Rule 1).
+
+### Portal query on join
+
 Why it is parked:
 
-- The agent answers every `GET_REQUEST` with unsupported-key metadata, and every NOTIFY with an empty reply (see [GET](#get) and [NOTIFY](#notify)). Which GETs and NOTIFYs the controller sends a real EAP, and what the EAP answers, is Unknown.
+- The EAP225 sends message type 64 with `{"queryInfos": [{"mac", "ssid", "rid"}]}` when a client joins a portal SSID. The controller answers with type 128, `{"authedUsers": [{"mac", "rid", "ssid", "rst"}]}`, and the EAP replies with an empty type 352 (Observed: lab, 2026-12-11 21:12 and 21:13, during the portal test, 9 times).
+- Inferred: this is how an EAP learns that a guest who already logged in, for example on another AP, does not need the portal again.
+- The agent handles type 128 when the controller sends it, but never sends the type 64 query. A guest who moves from an EAP to the Jio may see the portal again (Inferred, not tested).
 
-What would unblock it (est. 1 to 2 h):
+What would unblock it:
 
-1. Grep the lab `server.log` for GET and NOTIFY messages to and from the EAP225 over a day, by type and key.
-2. For each one the controller also sends the Jio, answer as the EAP225 does, one PR per type.
-3. If the controller sends the EAP225 none, record that here and close the item.
+1. At home with a portal SSID and the software controller: log a phone in on the EAP650, then move it to a Jio, and see whether the portal comes back (est. 30 min).
+2. If it does: send type 64 from the agent when a client joins a portal SSID, and let the type 128 answer authorize it in openNDS (est. 2 h).
+
+### Config request after a reconnect
+
+Why it is parked:
+
+- Twice the EAP225 sent message type 36864 with `{"configVersion": <n>}` right after it set up a new session with the controller (Observed: 2026-12-09 01:17 and 08:48). The controller answered type 40960 with the whole configuration in one message (SSIDs, rate limits and the rest, with `errorCode`), or once with `{"errorCode", "reset"}`.
+- Inferred: an EAP asks for the configuration when its saved version may be old, instead of waiting for SETs.
+- The agent gets its configuration from SETs and keeps its own `configVersion`. It has not been seen to miss a configuration, so this is low priority.
+
+What would unblock it:
+
+1. Find when an EAP sends it: restart the lab EAP225 with a stale configuration (change a setting while it is off) and watch the log (est. 30 min).
+2. Decide whether the agent should ask the same way (est. 2 h if yes).
+
+### Link-state REPORT
+
+Why it is parked:
+
+- The EAP225 sends a `REPORT` (type 0x150000) after it reconnects. `reportData` is JSON text with a `state` list of `{timestamp, prevState, curState, eventCauseStr}`. Causes seen: `INFORM_TMO`, and `INNER_ERR` or `OTHER_MODULE` text naming its own state machine (rebuild or prelink failed, version change) (Observed: 9 reports, 2026-12-08 to 2026-12-11).
+- How the controller shows it is Unknown. It may be the reason text for a disconnect in the device log.
+- The agent sends no REPORT.
+
+What would unblock it:
+
+1. Find where the controller shows it: compare the EAP225's and the Jio's device logs after both lose the controller for a minute (est. 30 min).
+2. If it shows: send the agent's own reconnect history in the same shape, with its own cause text (est. 1 to 2 h).
 
 ### EAP ACL IPv6 rules and port groups
 
@@ -2050,6 +2088,7 @@ These are built from the lab EAP225 and the controller code, and labelled Inferr
 - SET reply on a failed SET: the error code per section and whether failed and good sections can mix. Send a SET the EAP refuses (for example a channel it does not have) and read the reply.
 - `lanMCastStat`: which frames it counts. Send a known number of mDNS and SSDP packets on the LAN and compare the counts.
 - `wSettings.region`: what the EAP650 sends with the site country set to India, to decode the EAP225's 841.
+- Portal query on join: log a phone in to a portal SSID on the EAP650, move it to a Jio, and see whether the portal comes back (est. 30 min, see [Portal query on join](#portal-query-on-join)).
 - `radioTraffic` on Wi-Fi 6: the EAP650's `txRP`, `txEP` and `rxDP` next to the agent's (est. 10 min, same log).
 - `wSettings.txR` on Wi-Fi 6: what the EAP650 sends at each width, to check the agent's HE rates (MCS 11, 0.8 µs guard interval, Inferred). Wait until the home gateway's built-in controller is replaced by a software controller, then read `txR` from its `server.log`, read only (est. 10 min).
 - `txMulP`/`txMulB` unit: compare with a steady multicast stream sent to its clients.
