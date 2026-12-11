@@ -545,7 +545,7 @@ Status: 🧪
   - The drop only matches while the interface is in a set whose elements time out after 30 s. The agent renews them every 10 s, so if the agent stops, DHCP works again without Option 82 within 30 s.
 - Each field is written as text and joined by the delimiter. SSID Name and Site Name are sent as named. Wireless VLAN ID is the SSID's VLAN, or 1 without one. MACs are written as `AA-BB-CC-DD-EE-FF`, the radio MAC being the SSID interface's MAC. How an EAP writes MACs and VLAN 1 is Unknown (Inferred from how the controller shows them).
 - Refused: the binary format, the SSID Type field, unknown field codes, and Option 82 on a portal SSID (its DHCP server runs on the AP, which a request sent out through the bridge never reaches).
-- After a `wifi reload` makes an interface again under the same name, the agent opens its socket again and reloads the table within 10 s. The kernel removes a netdev chain when its device goes away.
+- After a `wifi reload` makes an interface again under the same name, the agent opens its socket again and reloads the table within 10 s. The kernel removes a netdev chain when its device goes away. Validated: lab Jio, 2026-12-11. `wifi down radio0; wifi up radio0` gave `phy0-ap1` a new ifindex (165 to 169). The agent opened its socket again, and the table had both chains again.
 - Validated (lab Jio, 2026-12-11, with the switch on and Option 82 on a test SSID):
   - The table and the alive set load on both radios' interfaces, the controller logs no errors, and the other SSIDs are not affected.
   - A DHCP Discover built by the agent's code and sent through `br-lan` left the uplink with `Agent-Information (82)`, Circuit-ID the SSID name and Remote-ID the radio MAC, and a valid UDP checksum. The lab DHCP server answered with an Offer.
@@ -1746,7 +1746,7 @@ Why it is parked:
 
 What would unblock it:
 
-- Phone test (est. 15 min): set `OMADA_CAP_OPTION82=true` on the lab AP, turn Option 82 on for a test SSID and connect a phone. Check that the phone gets an address, and that `tcpdump -i lan1 -vvv port 67` shows its Discover and Request with Option 82. Then turn it on by default.
+- Phone test (est. 15 min). The lab AP is ready: it has `OMADA_CAP_OPTION82=true`, and the test SSID PpskTest has Option 82 on (ASCII, Circuit-ID SSID Name, Remote-ID AP Radio MAC). Connect a phone to it. Check that the phone gets an address, and that `tcpdump -i lan1 -vvv port 67` shows its Discover and Request with Option 82. Then turn Option 82 off on the SSID, and decide whether to turn the switch on by default.
 - Check how a real EAP writes MACs and VLAN 1 in the fields, and whether it removes Option 82 from the replies (est. 20 min with an EAP and a capture on its uplink).
 
 ### SSID VLAN pools
@@ -1898,6 +1898,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Removal after an accepted roam: see [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam) under Parked.
 - Done: a real EAP as the old AP. Observed (lab, 6.3.0.112, 2026-12-06): with the phone on the EAP225, walking to the Jio made the phone join the Jio at 13:52:21. The controller had it on the Jio by 13:52:30 (its `server.log` names the Jio for the phone at that second). The other way round (Jio to EAP) took about 10 minutes. The controller sent the old AP no message during the roam. So an EAP stops listing a client that left by itself within seconds (how is Unknown), and the agent should too. See "Known limit" in [Site roaming settings](#site-roaming-settings-wireless-features).
 - Done: Wi-Fi-off baseline. The controller keeps a client about 5 minutes after the AP drops it, for the EAP225 and the Jio alike.
+- Clients at home seldom accept a request (Observed: 3 Jios, Dec 8 to 11, Non-Stick on, AI Roaming off). One Jio got 7 accepts for 57 requests, one 1 for 18, and one none for 46. Left: find which clients refuse, at what signal, and with which candidate list (est. 30 min from the AP logs).
 
 ### Fixed-IP reservation
 
@@ -1908,6 +1909,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Done: FT from an EAP225-Outdoor v3 to the Jio on WPA2-PSK (Validated). On WPA2-PSK/WPA3-SAE that EAP offers no SAE, so the phone did a full SAE join (see [802.11r](#80211r)).
 - Left: FT from the Jio to an EAP (needs the EAP's side, for example a capture), and FT-SAE between the Jio and a Wi-Fi 6 EAP. A full handshake between the EAP and the agent means the EAP's key holders differ from ours.
 - Also check plain WPA-PSK and PMF Mandatory.
+- hostapd logs `nl80211: kernel reports: key addition failed` just before most FT joins (Observed: 3 home Jios, Dec 8 to 11, 160 of 169 such lines came right before an `auth_alg=ft` join). The clients still joined. Whether this is harmless on mt76 is Inferred only.
 - Then, with Load Balance on, walk away from one AP and stand next to the other: does the phone move by itself, or stay on the far AP until the signal drops out? Staying means a steering daemon (`usteer`, see Parked work) is needed (est. 40 min).
 
 ### LLDP neighbours
