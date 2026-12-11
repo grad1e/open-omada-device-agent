@@ -1703,9 +1703,9 @@ What would unblock it (est. 2 to 3 days of research first):
 Why it is parked:
 
 - SSID editor → Advanced → Prohibit Wi-Fi Sharing: stops connected clients from sharing the Wi-Fi onward to other devices.
-- The SSID item carries `prohibitWifiShare` (Observed: always `false` in the lab).
-  - Inferred: the controller treats the agent's reported `ssid` component version as supporting it, and shows the option where the controller edition allows it, so turning it on would report success while the agent ignores it (a known gap in "advertise only what works").
-- How an EAP enforces it (for example by dropping traffic whose TTL shows it was forwarded by a client) is Unknown.
+- The SSID item carries `prohibitWifiShare`. Observed: `true` when the option is on (lab, 2026-12-11), and the controller sends it to the agent too.
+  - Observed (lab, 2026-12-11): turning it on sent `prohibitWifiShare: true` to the agent, which applied the SET with no error. So the controller shows the option as working while the agent ignores it (a known gap in "advertise only what works").
+- How an EAP enforces it (for example by dropping traffic whose TTL shows it was forwarded by a client) is Unknown. The EAP225's command line showed no change (see [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) under Waiting).
 
 What would unblock it:
 
@@ -1989,8 +1989,9 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Prohibit Wi-Fi Sharing
 
-- On a real EAP with SSH on: record its firewall, bridge, traffic-control and kernel settings before and after turning the option on.
-- Then let a client share its connection as a hotspot and check whether a second device behind it gets internet, with the option on and off (est. 20 min).
+- Done (Observed: lab EAP225-Outdoor v3, Controller 6.3.0.112, 2026-12-11 21:30): with SSH Login on for the site, the EAP gives a TP-Link command line (`EAP>`, then `enable`), not a Linux shell. Its `show modules` and `show nat-rules` were the same before and after the option was turned on, apart from packet counters. No TTL match module is loaded, and `show syslog` has nothing about it. How the EAP enforces the option is still Unknown: the filter and bridge tables, and the Wi-Fi driver, cannot be read from that command line.
+- The controller sent `prohibitWifiShare: true` in the SSID items to both APs, the agent too. The agent applied the SET with no error, so it reports success for a setting it ignores.
+- Left: let a client share its connection as a hotspot and check whether a second device behind it gets internet, with the option on and off (est. 20 min, needs a phone with hotspot and a second device).
 
 ### Conditional SSID Broadcast Control
 
