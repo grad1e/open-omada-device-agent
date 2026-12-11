@@ -1268,6 +1268,7 @@ Status: 🟡
   - The record of a rolled-back change stays in `/tmp`, so a reboot forgets it.
   - Validated (lab AP, OpenWrt 25.12.6): a static address on an unreachable subnet was applied, then the AP was rebooted 60 s later. After the boot the agent guarded the change again and the old address came back 180 s later. A leftover note whose controller was reachable was confirmed and cleaned up.
   - Not tested: a power cut in the moment between the copy and the uci commit (unit tests only).
+  - Known limits, left as they are on purpose (Inferred: code review, 2026-12-09): a power cut before the note is written leaves an unused copy behind. A change that was never applied is still marked as rejected. A restore that fails is tried again on every boot.
   - A Management VLAN change also puts the wireless copy back after a reboot.
     - Validated (lab Jio, OpenWrt 25.12.6, 6.3.0.112, 2026-12-09): Management VLAN 30 was turned on where the uplink does not carry it, and the AP was rebooted 75 s later. After the boot the agent guarded the change again, and 180 s later `/etc/config/network` and `/etc/config/wireless` were back, byte for byte the same as before (same md5). The SSIDs were on `lan` again. The controller's later "off" changed nothing.
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
@@ -1738,6 +1739,8 @@ What would unblock it:
 
 - Turn each setting on in the lab controller, capture the SET, then implement it, accept it as passive, or keep refusing it (est. 10–15 min per key to capture).
 
+Where it stands (2026-12-11): of the keys an AP config can carry, the agent handles 70. About 34 need hardware an OpenWrt AP does not have, or are controller housekeeping. 5 are blocked (below). About 25 that could reach an OpenWrt AP have never been captured: LAN port settings, on-demand tools, Wi-Fi extras such as Wi-Fi Calling and EoGRE, and VLAN and 802.1X options. The key names come from controller code, so the list is kept outside the repository (Rule 1). A key gets its name here once it is seen on the wire.
+
 Keys looked at on 2026-12-10 (Controller 6.3.0.112). The controller sends each one only to an AP that reports the named component at version 1.0 or later (Inferred: controller code). The agent reports none of them, so none reaches it.
 
 - `multicastRateLimit` (component `multicastRateLimit`): packets-per-second limits per frame type. With a test build that reported the component, a full sync sent the site's default (Observed): `{"enable": false, "arp": false, "arpPps": 256, "nd", "ndPps", "igmp", "igmpPps", "dhcp", "dhcpPps", "dhcpv6", "dhcpv6Pps", "mdns", "mdnsPps", "otherbcast", "otherbcastPps": 64, "othermcast", "othermcastPps": 64}`. No page in the lab controller sets it (searched the SSID, LAN, device and feature search pages), so a change cannot be captured or tested. Unblock: find where a controller sets it (another version, or the API), then build it with an nft `limit rate N/second` per frame type on the SSID interfaces (est. 2 h).
@@ -1856,6 +1859,10 @@ What would unblock it:
    - The test was not clean: the Jio's own Non-Stick asked the phones to roam at -76 to -86 dBm, and some moves followed those requests.
 3. Build: only if a real EAP is seen doing something. The EAP225 did nothing visible, so copying an EAP is not possible yet. An agent-only option (Inferred, not EAP behaviour): count each client's joins per AP from hostapd events, and stop Non-Stick and band steering from moving a client that passes the thresholds, so the agent does not add to the bouncing. About half a day, with unit tests using a fake hostapd. Next real data: the same walk with the EAP650 at home.
 4. Lab check (30 min): the bouncing phone settles on one AP, and the agent logs why.
+5. Before building, a home walk with the EAP650 (decided 2026-12-09), on a lab controller:
+   - APs in different rooms, Ping-Pong on with the threshold at 4, 20 to 30 s per room, 5 or more round trips in 5 minutes, phone screen on. Turn Non-Stick off for a clean run.
+   - Jio side: `logread` AP-STA-CONNECTED and AP-STA-DISCONNECTED lines and the Non-Stick lines.
+   - EAP650 side: the controller's debug log (`READ: ecsp message`). Client MACs are hashed in `clients` and `connRec`, so read the `connRec` stage codes (`0x1`, `0x2`, `0x5` ending in `01` is a join that worked, `0x60010007` is a leave) and `roamRec`, which has the plain MAC.
 
 ### AI Roaming
 
@@ -1927,6 +1934,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - On an uplink that carries VLAN 20, put a test SSID on VLAN 20 and connect a phone: does it get an address from the VLAN 20 network and reach the internet? (est. 15 min).
 - Done so far: a phone on a VLAN 20 SSID got an address from a temporary DHCP server on the AP, and frames sent by the phone left the uplink tagged. What is left needs a router or switch that serves VLAN 20.
+- With the same uplink, also test a VLAN from RADIUS ([Dynamic VLAN config](#dynamic-vlan-config)) and a PPSK key's VLAN ([PPSK config](#ppsk-config)): the client gets an address on that VLAN and reaches the internet (est. 15 min each).
 
 ### Non-Stick Roaming with two APs
 
