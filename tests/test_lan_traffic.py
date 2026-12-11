@@ -60,7 +60,7 @@ def test_reports_the_busiest_wired_port_that_is_up(tmp_path: Path) -> None:
 
     assert item == {
         "rxP": 10, "txP": 11, "rx": 5000, "tx": 13,
-        "rxDP": 14, "txDP": 15, "rxEP": 16, "txEP": 17, "uti": 0,
+        "rxDP": 14, "txDP": 15, "rxEP": 16, "txEP": 17, "rxRP": 0, "txRP": 0, "uti": 0,
     }
 
 

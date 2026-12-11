@@ -61,7 +61,11 @@ class LanTraffic:
             self._port = None
             return None
         item = dict(counters)
-        # The EAP225 sends 0; the agent does not measure link use.
+        # The EAP225 sends these as 0 (Observed: lab controller log,
+        # 2026-12-11). A wired port has no retries, and the agent does not
+        # measure link use.
+        item["rxRP"] = 0
+        item["txRP"] = 0
         item["uti"] = 0
         return item
 
