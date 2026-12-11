@@ -139,6 +139,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An SSID with Prohibit Wi-Fi Sharing on is refused, so the controller shows
+  it as failed. Before, the agent ignored the option and reported success.
 - INFORM `deviceInfo.cpuUti` and `memUti` are whole percent, as an EAP225
   sends them, not decimals.
 - RADIUS CoA (Disconnect) works on SSIDs on more than one radio and is now

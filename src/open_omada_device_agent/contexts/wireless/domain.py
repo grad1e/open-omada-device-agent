@@ -348,6 +348,8 @@ class WirelessNetwork:
     condition: "SsidCondition | None" = None
     # Enhanced IoT Connectivity (SSID item ``iotEnhancedEn``).
     iot_enhanced: bool | None = None
+    # Prohibit Wi-Fi Sharing (SSID item ``prohibitWifiShare``).
+    prohibit_wifi_share: bool | None = None
     # The SSID's raw controller data holds the Wi-Fi key: keep it out of repr.
     raw: Mapping[str, Any] = field(default_factory=dict, repr=False)
 

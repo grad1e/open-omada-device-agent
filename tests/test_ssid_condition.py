@@ -60,6 +60,12 @@ def test_enhanced_iot_is_refused():
     assert validate_update(parse_config_body(_body(iotEnhancedEn=False)), _caps()) == ()
 
 
+def test_prohibit_wifi_sharing_is_refused():
+    update = parse_config_body(_body(prohibitWifiShare=True))
+    assert "Prohibit Wi-Fi Sharing is not implemented" in validate_update(update, _caps())
+    assert validate_update(parse_config_body(_body(prohibitWifiShare=False)), _caps()) == ()
+
+
 def test_uci_lines():
     batch = build_uci_batch(parse_config_body(_body(SEEN)), _caps(supports_ssid_condition=True))
     assert "set wireless.openomada_2g_1.openomada_cond_track='1'" in batch
