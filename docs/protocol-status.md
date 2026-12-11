@@ -775,6 +775,7 @@ Status: 🚧
 Status: 🟡
 
 - `wSettings_*` with the operating `ch`/`bw` from `iw dev <if> info`, `rdMode` (e.g. `a/n/ac/ax mixed`), `txPower` as `"<n>dBm"`, `txR` (the radio's top PHY rate at that width, as text such as `"866.7Mbps"`), and `busyUti`/`txUti`/`rxUti`/`interUti` from `iw survey dump` between informs (Validated: lab UI shows mode/channel/width).
+- `radioTraffic_*` `txRP` (the clients' `tx retries`) and the client part of `rxDP` (`rx drop misc`) come from `iw station dump`, as running totals per radio.
 - `radioTraffic_*` byte, packet, drop and error counters are the kernel's interface counters (`/sys/class/net/<ifname>/statistics`), summed over the radio's AP interfaces. They only grow while an interface is up, as a counter should. Before, the agent summed the current clients' counters, which dropped each time a client left. Without sysfs it falls back to that sum. The counters start again from 0 when Wi-Fi reloads an interface. Validated (lab Jio, 2026-12-09, 6.3.0.112): the controller's debug log showed `radioTraffic_5G` tx 354,646,148, and sysfs read 354,686,653 a few seconds later. 0 controller errors. Not tested: whether the controller's charts change.
 
 ### SSID telemetry
@@ -1453,7 +1454,7 @@ Known gaps that are not being worked on now, and why.
 
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
-1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` is done. Next: the `radioTraffic` counters (est. 2 h).
+1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. Next: `lanTraffic` `rxRP`/`txRP` (est. 10 min).
 2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
 3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
@@ -1586,7 +1587,10 @@ Compared on 2026-12-11 (Observed: lab controller `server.log`, Controller 6.3.0.
 New differences, most useful first:
 
 1. Done: `wSettings_*.txR`. The EAP sends the radio's top PHY rate for its current width as text: `"144.4Mbps"` on 2.4 GHz at 20 MHz, `"400.0Mbps"` on 5 GHz at 40 MHz and `"866.7Mbps"` at 80 MHz (two streams). The controller reads it as a string. The agent now works it out from the radio's mode (uci `htmode`), the width it runs on and its stream count (`iw list`): HT MCS 7 and VHT MCS 9 with the short guard interval, which give the EAP225's three values. For HE and EHT it uses MCS 11 and 13 with the 0.8 µs guard interval. No EAP's HE value has been seen, so those are Inferred. Check them against the home EAP650.
-2. `radioTraffic_*` drop, error and retry counters: the EAP's `rxDP`, `txDP`, `rxEP`, `txEP`, `rxRP` and `txRP` are often above 0. The agent's were always 0 in the window. The EAP's 2.4 GHz `rx` and `rxP` were also far higher (5 to 12 MB and 20,000 to 48,000 packets per 150 s, against at most 155 KB and 734 for the agent), so the EAP may count every frame the radio hears, not only its own SSIDs' (Inferred). `rxRP`/`txRP` are probably retried frames (Inferred from the name). Find sources on OpenWrt (est. 2 h).
+2. `radioTraffic_*` drop, error and retry counters. Like the byte counters, they are running totals that grow between INFORMs (Observed: EAP225 series, 2026-12-11; an earlier note here misread them as counts per 150 s). On the EAP225's 5 GHz radio over 30 minutes, `txRP` rose to 1,180 and `txEP` to 59, so `txRP` is probably retried frames and `txEP` failed ones (Inferred). On 2.4 GHz its `rxDP` and `rxEP` were always equal.
+   - Done: the agent now sends `txRP` as the sum of `tx retries` and adds `rx drop misc` to `rxDP`, from `iw station dump`, kept as running totals per radio that do not drop when a client leaves. Before, both were always 0, because the kernel interface counters have no retries and their drops stay 0 on mt76.
+   - Not sent: `txEP` from `tx failed`. On the lab Jio (mt76) `tx failed` is almost the same as `tx retries` (991 against 984), so it is not a count of failed frames (Inferred). `rxEP` and `rxRP` have no source on mt76. These stay 0.
+   - Check with the EAP650 (Wi-Fi 6, home, after the software controller): how its counters compare, and whether `txEP` stays small next to `txRP`.
 3. A `roaming` key in the INFORM, about 1 in 7: usually `{"errCode"}`, sometimes `neighborListV2` (`[{bssid, ch, freq, apList: [{bssid, ch, freq}]}]`) and `patNew` (`{bandNum, bwNum, mcslevelNum, param[], paramUp[][]}`). AI Roaming was on in the lab, so this is probably its data (Inferred). The agent sends none. Needs research first.
 4. `connRec` items carry `8021XMethod` and `wpaMode`. On a WPA-Personal SSID the EAP sent values such as 23616 and 162, so their meaning is Unknown.
 5. `lanTraffic` has `rxRP` and `txRP`, always 0 from the EAP. The agent leaves them out (est. 10 min to send 0).
@@ -2037,6 +2041,7 @@ These are built from the lab EAP225 and the controller code, and labelled Inferr
 - SET reply on a failed SET: the error code per section and whether failed and good sections can mix. Send a SET the EAP refuses (for example a channel it does not have) and read the reply.
 - `lanMCastStat`: which frames it counts. Send a known number of mDNS and SSDP packets on the LAN and compare the counts.
 - `wSettings.region`: what the EAP650 sends with the site country set to India, to decode the EAP225's 841.
+- `radioTraffic` on Wi-Fi 6: the EAP650's `txRP`, `txEP` and `rxDP` next to the agent's (est. 10 min, same log).
 - `wSettings.txR` on Wi-Fi 6: what the EAP650 sends at each width, to check the agent's HE rates (MCS 11, 0.8 µs guard interval, Inferred). Wait until the home gateway's built-in controller is replaced by a software controller, then read `txR` from its `server.log`, read only (est. 10 min).
 - `txMulP`/`txMulB` unit: compare with a steady multicast stream sent to its clients.
 

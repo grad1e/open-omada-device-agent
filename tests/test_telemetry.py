@@ -230,6 +230,10 @@ def test_collect_openwrt_wireless_telemetry_uses_hostapd_for_ssid_client_counts(
                 ),
             ),
             CommandResult(returncode=0, stdout=IW_INFO),
+            CommandResult(
+                returncode=0,
+                stdout="Station 02:aa:bb:cc:dd:01 (on phy0-ap0)\n\ttx retries:\t3\n\ttx failed:\t3\n\trx drop misc:\t1\n",
+            ),
             CommandResult(returncode=0, stdout=SURVEY_DUMP),
         ],
         calls=[],
@@ -265,10 +269,10 @@ def test_collect_openwrt_wireless_telemetry_uses_hostapd_for_ssid_client_counts(
         "txP": 2,
         "rxP": 1,
         "txDP": 0,
-        "rxDP": 0,
+        "rxDP": 1,
         "txEP": 0,
         "rxEP": 0,
-        "txRP": 0,
+        "txRP": 3,
         "rxRP": 0,
     }
     assert runner.calls == [
@@ -276,6 +280,7 @@ def test_collect_openwrt_wireless_telemetry_uses_hostapd_for_ssid_client_counts(
         ("uci", "-q", "show", "wireless"),
         ("ubus", "call", "hostapd.phy0-ap0", "get_clients"),
         ("iw", "dev", "phy0-ap0", "info"),
+        ("iw", "dev", "phy0-ap0", "station", "dump"),
         ("iw", "dev", "phy0-ap0", "survey", "dump"),
     ]
 

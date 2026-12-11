@@ -19,6 +19,7 @@ from .guest_network import is_guest_ifname
 from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
 from .phy_rate import top_phy_rate
+from .station_counters import RadioCounterTotals, merge_station_dumps
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
@@ -96,6 +97,7 @@ class OpenWrtWirelessTelemetry:
         self._runner = runner or SubprocessRunner()
         # Spatial streams per band (from ``iw list``), for ``txR``.
         self._streams = dict(streams or {})
+        self._station_counter_totals = RadioCounterTotals()
         self._surveys: dict[str, ChannelSurvey] = {}
         self._sys_net = sys_net
         self._debugfs = debugfs
@@ -164,6 +166,24 @@ class OpenWrtWirelessTelemetry:
         if result.returncode != 0:
             return {}
         return parse_operating_channel(result.stdout)
+
+    def _station_totals(self, radio_name: str, raw_radio: Mapping[str, Any]) -> dict[str, int]:
+        """Running ``txRP``/``rxDP`` totals over the radio's clients."""
+        dumps = []
+        for interface in _interfaces(raw_radio.get("interfaces")):
+            ifname = _interface_ifname(interface)
+            if not ifname:
+                continue
+            try:
+                result = self._runner.run(["iw", "dev", ifname, "station", "dump"])
+            except OSError:
+                return self._station_counter_totals.last(radio_name)
+            if result.returncode != 0:
+                return self._station_counter_totals.last(radio_name)
+            dumps.append(result.stdout)
+        if not dumps:
+            return self._station_counter_totals.last(radio_name)
+        return self._station_counter_totals.update(radio_name, merge_station_dumps(dumps))
 
     def _bad_fcs_since_last(self, ifname: str) -> int | None:
         """Frames with a bad checksum the radio received since the last INFORM.
@@ -239,6 +259,10 @@ class OpenWrtWirelessTelemetry:
             bad_fcs = self._bad_fcs_since_last(ifname)
             if isinstance(traffic, dict) and bad_fcs is not None:
                 traffic["badfcs"] = bad_fcs
+            if isinstance(traffic, dict) and band is not None:
+                for key, total in self._station_totals(str(radio_name), raw_radio).items():
+                    # Add to the interface counter (rxDP), which stays 0 on mt76.
+                    traffic[key] = int(traffic.get(key) or 0) + total
             try:
                 result = self._runner.run(["iw", "dev", ifname, "survey", "dump"])
             except OSError:

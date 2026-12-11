@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- INFORM `radioTraffic_*` `txRP` (retried frames) and the clients' dropped
+  frames in `rxDP`, as running totals per radio. Both were always 0.
 - INFORM `wSettings_*.txR`: each radio's top PHY rate at the width it runs
   on, as an EAP sends it (for example `866.7Mbps`).
 - DHCP Option 82 on SSIDs, on by default (`OMADA_CAP_OPTION82=false` turns
