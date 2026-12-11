@@ -671,6 +671,7 @@ def _parse_ssid_item(
         multicast=_parse_multicast(data.get("multiCast")),
         condition=_parse_ssid_condition(data.get("ssidCondCtrl")),
         iot_enhanced=_optional_bool(data.get("iotEnhancedEn")),
+        prohibit_wifi_share=_optional_bool(data.get("prohibitWifiShare")),
         vlan=WirelessVlanIntent(
             vlan_id=vlan_id,
             vlan_pool_ids=tuple(str(value) for value in data.get("vlanPoolIds") or ()),

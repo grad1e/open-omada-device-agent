@@ -553,6 +553,10 @@ def validate_update(
                 )
         if wlan.iot_enhanced:
             errors.append("Enhanced IoT Connectivity is not implemented")
+        if wlan.prohibit_wifi_share:
+            # How an EAP enforces it is Unknown (lab EAP225, 2026-12-11), so
+            # refuse it rather than report a setting the agent ignores.
+            errors.append("Prohibit Wi-Fi Sharing is not implemented")
         errors.extend(ssid_condition_errors(wlan.condition, capabilities))
         if wlan.portal.enabled and not capabilities.supports_portal:
             errors.append("portal WLAN requested but platform capability is disabled")
