@@ -69,8 +69,8 @@ def _recv_until(sock: socket.socket, expected: MessageType, *, dump_json: bool) 
         )
 
 
-# WLAN schedules are checked once a minute, so an SSID turns off or on up to
-# a minute after the range edge.
+# Time-based work while connected (the usteer baseline). WLAN schedules run
+# on their own thread (WlanScheduleWatch).
 SCHEDULE_TICK_SECONDS = 60.0
 
 
@@ -80,8 +80,8 @@ def _tick(services: ManagedSessionServices) -> None:
         return
     try:
         tick()
-    except Exception:  # noqa: BLE001 - a schedule error must not drop the session
-        log.exception("WLAN schedule check failed")
+    except Exception:  # noqa: BLE001 - a tick error must not drop the session
+        log.exception("Periodic check failed")
 
 
 def _apply_site_time_zone(body: dict[str, Any], *, services: ManagedSessionServices) -> None:

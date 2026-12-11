@@ -45,6 +45,7 @@ from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
+from ..adapters.outbound.openwrt.uci_schedule import WlanScheduleWatch
 from ..adapters.outbound.openwrt.coa_relay import CoaRelay
 from ..adapters.outbound.openwrt.dhcp_option82 import DhcpOption82Relay
 from ..adapters.outbound.openwrt.url_filter import OpenWrtUrlFilter
@@ -241,6 +242,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ppsk_profiles=ppsk_profiles,
         controller_host=controller_host,
     )
+    if capabilities.supports_wlan_config:
+        # WLAN schedules and PPSK key expiry keep running while the controller is away.
+        WlanScheduleWatch(wireless.tick).start()
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
         SsidConditionWatch(wireless.condition_tick).start()
@@ -293,6 +297,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 url_filter,
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
+            background_ticks=(wireless,) if capabilities.supports_wlan_config else (),
         ),
         inform=InformAssembler(
             device_info=profile.device_info,

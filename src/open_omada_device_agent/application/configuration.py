@@ -33,15 +33,19 @@ class ApplyConfigurationResult:
     failed_keys: tuple[str, ...] = ()
 
 class ApplyDeviceConfiguration:
-    def __init__(self, *, capability_detector: CapabilityDetector, platform_ports: tuple[ConfigurationPort, ...], command_ports: tuple[ConfigurationPort, ...], allow_ack_only_config: bool = False) -> None:
+    def __init__(self, *, capability_detector: CapabilityDetector, platform_ports: tuple[ConfigurationPort, ...], command_ports: tuple[ConfigurationPort, ...], allow_ack_only_config: bool = False, background_ticks: tuple[ConfigurationPort, ...] = ()) -> None:
         self._detect = capability_detector
         self._platform_ports = platform_ports
         self._command_ports = command_ports
         self._allow_ack_only_config = allow_ack_only_config
+        # Ports whose tick runs on its own thread, also while the controller is away.
+        self._background_ticks = background_ticks
 
     def tick(self) -> None:
-        """Time-based work (WLAN schedules, usteer baseline); call about once a minute."""
+        """Time-based work (usteer baseline); call about once a minute while connected."""
         for port in self._platform_ports + self._command_ports:
+            if any(port is background for background in self._background_ticks):
+                continue
             tick = getattr(port, "tick", None)
             if tick is not None:
                 tick()
