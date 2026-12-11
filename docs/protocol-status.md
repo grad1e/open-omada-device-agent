@@ -2037,7 +2037,7 @@ These are built from the lab EAP225 and the controller code, and labelled Inferr
 - SET reply on a failed SET: the error code per section and whether failed and good sections can mix. Send a SET the EAP refuses (for example a channel it does not have) and read the reply.
 - `lanMCastStat`: which frames it counts. Send a known number of mDNS and SSDP packets on the LAN and compare the counts.
 - `wSettings.region`: what the EAP650 sends with the site country set to India, to decode the EAP225's 841.
-- `wSettings.txR` on Wi-Fi 6: what the EAP650 sends at each width, to check the agent's HE rates (MCS 11, 0.8 µs guard interval, Inferred). Read it from the home controller's log or API, read only (est. 10 min).
+- `wSettings.txR` on Wi-Fi 6: what the EAP650 sends at each width, to check the agent's HE rates (MCS 11, 0.8 µs guard interval, Inferred). Wait until the home gateway's built-in controller is replaced by a software controller, then read `txR` from its `server.log`, read only (est. 10 min).
 - `txMulP`/`txMulB` unit: compare with a steady multicast stream sent to its clients.
 
 ## Capability policy
