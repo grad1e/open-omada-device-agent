@@ -1778,10 +1778,18 @@ Why it is parked:
   - Observed: with `radiusProfile` 1.1 also reported and RadiusTest (WPA-Enterprise, profile without RadSec) on, no `radiusProfile` key came. The SSID items carried the servers as before, with no `radSecEnable` field.
   - Inferred (controller classes): the `radiusProfile` key has `profiles[]` with `profileId`, `name`, `vlanAssignment`, `requireMessageAuthenticator`, `acctEnable`, `interimUpdate`, `interimUpdateInterval`, `proxyId`, `proxyPort`, `coa`, `operation`, and `authServers[]`/`acctServers[]` with `ip`, `port`, `pwd`, `domain`, `radSecEnable`, `caCert` and `clientCert`. `caCert` and `clientCert` hold a `cert` `profileId`, not the PEM. SSID server entries carry only `radSecEnable`.
 
+- Observed (lab Jio with a test build reporting `radiusProfile` 1.1 and `cert` 1.0, Controller 6.3.0.112, 2026-12-11 20:55): saving a new RADIUS profile with RadSec on sent a SET with only a `radiusProfile` key, before any SSID used the profile:
+  - `{"radiusProfile": {"profiles": [{"profileId", "vlanAssignment": 0, "requireMessageAuthenticator": 1, "authServers": [{"ip", "port": 2083, "pwd", "radSecEnable": true, "caCert", "clientCert"}], "acctEnable": 0, "interimUpdate": 0, "interimUpdateInterval": 600, "coa": {"enable": 0}, "operation": 1}]}}`. No `name`, and no `acctServers` with accounting off.
+  - `caCert` and `clientCert` are the `profileId`s of the certificates in the `cert` key, which the full sync had sent before.
+  - The port moved to 2083 when RadSec was ticked.
+  - A WPA-Enterprise SSID put on that profile then carried only `wpaRadiusProfileId` (the profile's `profileId`) and the NAS-ID, with no `radiusAuth` servers. The agent refused it ("without a RADIUS authentication server").
+- So only a RadSec profile moves its servers out of the SSID item. With a profile without RadSec, the SSID items kept the servers (see above). To use RadSec the agent would keep the `radiusProfile` entries and look the servers up by `wpaRadiusProfileId`.
+
 What would unblock it:
 
-- Capture a SET with RadSec on: in the lab, turn RadSec on for a RADIUS profile that an enabled SSID uses, with a test build that reports `radiusProfile` 1.1 and `cert` 1.0 (est. 30 min). This marks the profile as RadSec for good (see above), so use a profile made for it, not LabRadius2.
-- Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
+1. Store `radiusProfile` entries and look up the servers of an SSID by profile ID, behind a switch, before reporting 1.1 (est. 3 h with tests).
+2. Then decide between `radsecproxy` on the AP and keeping the refusal (est. 1 day to build and test with FreeRADIUS on port 2083).
+3. Lab profile LabRadSec (RadSec on) now exists for this. Keep LabRadius2 for normal RADIUS tests.
 
 ### DHCP Option 82
 
