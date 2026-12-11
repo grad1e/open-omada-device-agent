@@ -107,7 +107,13 @@ def refused_roam(message: Any) -> str | None:
     mac = body.get("address", body.get("addr"))
     if not isinstance(status, int) or status == 0 or not isinstance(mac, str):
         return None
-    text = f"{mac.lower()} {_STATUS.get(status, 'refused')} (status {status})"
+    if isinstance(status, bool):
+        # ``ubus subscribe`` prints hostapd's 8-bit fields as true or false,
+        # so only "not 0" is known (Observed: lab Jio, 2026-12-11). The code
+        # is in the system log line ``BSS-TM-RESP ... status_code=``.
+        text = f"{mac.lower()} refused"
+    else:
+        text = f"{mac.lower()} {_STATUS.get(status, 'refused')} (status {status})"
     hex_list = body.get("candidate-list")
     candidates = client_candidates(hex_list) if isinstance(hex_list, str) else []
     if candidates:

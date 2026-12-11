@@ -36,6 +36,9 @@ def test_only_an_accepting_answer_counts():
     assert accepted_roam("phy1-ap0", _accept(target=None)) == AcceptedRoam("phy1-ap0", MAC, None)
     # Status 7: no suitable candidate; the client stays.
     assert accepted_roam("phy1-ap0", _accept(status=7)) is None
+    # As ubus prints it: false is an accept, true is not.
+    assert accepted_roam("phy1-ap0", _accept(status=False)) == AcceptedRoam("phy1-ap0", MAC, TARGET)
+    assert accepted_roam("phy1-ap0", _accept(status=True)) is None
     assert accepted_roam("phy1-ap0", _accept(mac="not-a-mac")) is None
     assert accepted_roam("phy1-ap0", {"bss-transition-query": {"address": MAC}}) is None
     assert accepted_roam("phy1-ap0", ["x"]) is None
@@ -282,6 +285,9 @@ def test_a_refusal_is_described_with_the_clients_own_candidates():
     )
     assert refused_roam(_accept(status=7, target=None)) == f"{MAC} refused, no suitable candidate (status 7)"
     assert refused_roam(_accept()) is None
+    # ubus prints the 8-bit status as a boolean: only "not 0" is known.
+    assert refused_roam(_accept(status=True, target=None)) == f"{MAC} refused"
+    assert refused_roam(_accept(status=False)) is None
     # A bad list is left out, not fatal.
     answer["bss-transition-response"]["candidate-list"] = "zz"
     assert refused_roam(answer) == f"{MAC} refused, has its own candidate list (status 6)"
