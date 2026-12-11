@@ -362,7 +362,49 @@ def test_session_tick_survives_an_exception(caplog):
 
     _tick(SimpleNamespace(configuration=SimpleNamespace(tick=boom)))
 
+    assert "Periodic check failed" in caplog.text
+
+
+def test_schedule_watch_runs_without_a_controller_and_survives_errors(caplog):
+    from open_omada_device_agent.adapters.outbound.openwrt.uci_schedule import WlanScheduleWatch
+
+    calls = []
+
+    def tick():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("uci crashed")
+
+    watch = WlanScheduleWatch(tick)
+    watch.check()
+    watch.check()
+
+    assert len(calls) == 2
     assert "WLAN schedule check failed" in caplog.text
+
+
+def test_background_tick_ports_are_skipped_by_the_session_tick():
+    from open_omada_device_agent.application.configuration import ApplyDeviceConfiguration
+
+    ticked = []
+
+    class Port:
+        def __init__(self, name):
+            self.name = name
+
+        def tick(self):
+            ticked.append(self.name)
+
+    wireless, usteer = Port("wireless"), Port("usteer")
+    configuration = ApplyDeviceConfiguration(
+        capability_detector=lambda: None,
+        platform_ports=(wireless,),
+        command_ports=(usteer,),
+        background_ticks=(wireless,),
+    )
+    configuration.tick()
+
+    assert ticked == ["usteer"]
 
 
 def test_scheduler_component_is_reported_with_wlan_config():

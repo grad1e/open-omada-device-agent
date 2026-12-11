@@ -144,6 +144,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- WLAN schedules and PPSK key expiry keep working while the controller is
+  away, as an EAP's do. Before, the agent checked them only while
+  connected.
 - An SSID with Prohibit Wi-Fi Sharing on is refused, so the controller shows
   it as failed. Before, the agent ignored the option and reported success.
 - INFORM `deviceInfo.cpuUti` and `memUti` are whole percent, as an EAP225

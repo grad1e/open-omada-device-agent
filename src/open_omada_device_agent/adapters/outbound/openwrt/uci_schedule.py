@@ -1,7 +1,10 @@
 """WLAN schedule UCI: turn SSIDs off outside their schedule."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+import threading
+import time
+from collections.abc import Callable, Mapping
 
 from ....contexts.wireless.schedule import (
     MINUTES_PER_DAY,
@@ -14,6 +17,8 @@ from ....contexts.wireless.schedule import (
 from .uci_mac_filter import MAC_FILTER_BANDS
 from .ssid_condition import COND_OFF_OPTION
 from .uci_syntax import _set
+
+log = logging.getLogger("open_omada.uci")
 
 
 # wifi-iface option marking an SSID the WLAN schedule turned off, so the agent
@@ -58,3 +63,36 @@ def _schedule_errors(change: ScheduleChange) -> list[str]:
         if rule.action not in (0, 1):
             errors.append(f"unsupported schedulerAssoc action {rule.action}")
     return errors
+
+
+# The schedule is checked once a minute, so an SSID turns off or on up to a
+# minute after the range edge.
+SCHEDULE_CHECK_SECONDS = 60.0
+
+
+class WlanScheduleWatch:
+    """Runs the WLAN schedule check once a minute, also while the controller
+    is away. An EAP225 turned a scheduled SSID off on time with its
+    controller stopped (Observed: lab, 2026-12-11)."""
+
+    def __init__(self, tick: Callable[[], object]) -> None:
+        self._tick = tick
+
+    def start(
+        self, interval: float = SCHEDULE_CHECK_SECONDS, sleep: Callable[[float], None] = time.sleep
+    ) -> threading.Thread:
+        def run() -> None:
+            while True:
+                self.check()
+                sleep(interval)
+
+        thread = threading.Thread(target=run, name="wlan-schedule", daemon=True)
+        thread.start()
+        return thread
+
+    def check(self) -> None:
+        """One round. Never raises."""
+        try:
+            self._tick()
+        except Exception:  # noqa: BLE001 - a background check must not stop
+            log.exception("WLAN schedule check failed")

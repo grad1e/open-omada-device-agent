@@ -964,10 +964,12 @@ Status: 🟡
     - An edit arrives as `operation` 2 for the old rules plus 1 for the new ones. Deleting a range sends one `operation` 2 rule for the range alone.
   - `schedulerAssoc` rules {`ssidId`, `band` 0/1, `profileId`, `action` 0 = radio off during the range / 1 = radio on during the range}, with no `operation`. Each rule is the SSID's whole schedule, and no `profileId` means none.
   - Inferred: `operation` 3 = update as for the MAC filter, Weekday = Mon–Fri, Weekend = Sat–Sun, an end before the start runs past midnight, start = end means the whole day.
-- The agent keeps the state, saved with the MAC filter state. Once a minute while connected to the controller, it sets `disabled` on agent SSIDs in the site's local time. It marks them `openomada_schedule_off`, so it only turns back on what it turned off.
+- The agent keeps the state, saved with the MAC filter state. Once a minute, also while the controller is away, it sets `disabled` on agent SSIDs in the site's local time. It marks them `openomada_schedule_off`, so it only turns back on what it turned off.
   - The running agent follows a site time zone change, because OpenWrt's libc re-reads `/etc/TZ` (Observed).
 - Changes happen up to a minute after the range edge.
-  - Unknown: whether an EAP keeps its schedule while the controller is down (the agent checks only while connected).
+  - An EAP keeps its schedule while the controller is down, and so does the agent (since 2026-12-12). Observed: lab, 2026-12-11. With the controller stopped from 23:45 to 23:53, the EAP225 turned a "Radio On 18:00–23:50" SSID off at 23:50 and kept its other SSIDs on air (scans from the lab Jio at 23:51, 23:52 and 23:52). The agent then checked only while connected, and turned it off at 23:53 after it reconnected.
+  - Validated: lab Jio, 2026-12-12. With the controller stopped, the Jio's clock zone was shifted so its local time crossed 18:00. The agent turned the SSID back on at 18:00:45 local, and off again at the next check after the zone was put back.
+  - PPSK key expiry runs on the same check, so it also keeps working while the controller is away.
 - Refused: other `type`/`day` codes, times outside 00:00–24:00, other bands and actions.
   - Validated: lab, a "Radio On" range outside the current time turns both SSIDs off at once, an edit that covers now turns them back on, the minute check turns them off at the range end (13:05 → 13:05:35), and unlinking or deleting the range leaves them on.
 - The agent reports the `scheduler` component (`1.0`) with WLAN config.
@@ -1456,7 +1458,7 @@ Parity order. These can be closed with the lab controller's `server.log` and the
 
 1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. `connRec` `wpaMode`/`8021XMethod` need nothing. The INFORM list is done. Next in the parity order: GET and NOTIFY.
 2. Done 2026-12-11: [GET and NOTIFY from the controller](#get-and-notify-from-the-controller). Nothing to change for GET and NOTIFY. It found three messages an EAP sends that the agent does not: the portal query, the config request and the link-state REPORT (Parked below).
-3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
+3. Done 2026-12-12: WLAN schedule while the controller is down. The EAP225 keeps its schedule, and now the agent does too (see [WLAN schedule](#wlan-schedule)).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
 
 Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen yet](#set-keys-not-seen-yet)). Items that need a phone, a VLAN uplink or a switch come after.
@@ -1995,7 +1997,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Fixed-IP reservation](#fixed-ip-reservation)
 - [802.11r roaming](#80211r-roaming)
 - [LLDP neighbours](#lldp-neighbours)
-- [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down)
 - [802.11 Rate Control on the air](#80211-rate-control-on-the-air)
 - [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing)
 - [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
@@ -2042,12 +2043,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 ### LLDP neighbours
 
 - With the AP cabled to an Omada switch: do the switch's chassis ID, port and capabilities show for the AP in the controller, do they clear after LLDP Off, and which chassis ID does the switch see for the AP? (est. 10 min).
-
-### WLAN schedule while the controller is down
-
-- The agent checks the schedule only while connected.
-- Link a time range to an SSID on a real EAP, stop the controller, and cross a range edge: does the EAP still turn the SSID off or on? (est. 20 min).
-- The lab EAP225 is enough, with no phone: the lab Jio can see whether the EAP's SSID is on air with `iw dev phy1-ap0 scan ap-force`.
 
 ### 802.11 Rate Control on the air
 
