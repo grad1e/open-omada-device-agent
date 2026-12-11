@@ -1454,7 +1454,7 @@ Known gaps that are not being worked on now, and why.
 
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
-1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. Next: `connRec` `8021XMethod` and `wpaMode` (research, est. 1 h).
+1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. `connRec` `wpaMode`/`8021XMethod` need a WPA3 and 802.1X capture on the EAP225 (15 min, phone). The INFORM list is otherwise done. Next in the parity order: GET and NOTIFY.
 2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
 3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
@@ -1505,6 +1505,7 @@ Why it is parked:
   - DHCP (`step` 2): Observed `0xF0000001` with `dur` 160 ms after a join. The AP must see the DHCP exchange to time it; on a dumb AP the server is upstream.
   - The client leaving (`step` 3): Observed `0x60020003`, `dur` 0, when a phone forgot the network. The meaning of `0x2` and `3` is Inferred (802.11 reason 3, "leaving").
   - Other failures, for example `CLIENT_REPLY_TIMEOUT`, `AP_REFUSE` and MAC filter rejects. Their numbers are not known.
+- Some EAP records also carry `wpaMode` and `8021XMethod` (Observed: lab controller log, 2026-12-11). Of the EAP225's 86 records that day, 14 had them, on join and leave records. All were on WPA2-Personal SSIDs, and the values look random: `wpaMode` 44, 105, 162 or 234, and `8021XMethod` 23616 to 51842 (Inferred: unset memory on a PSK join). The agent sends neither field, and the controller shows the join the same way. What an EAP sends for a WPA3 (SAE) join or an 802.1X join is Unknown. How the controller shows them is Unknown.
 
 What would unblock it (est. 30 min in the lab per case, then 1 to 2 hours to build each):
 
@@ -1512,6 +1513,7 @@ What would unblock it (est. 30 min in the lab per case, then 1 to 2 hours to bui
 2. Cause the case on the EAP225: a client that walks away mid-join, a client on the MAC filter list, a phone that leaves.
 3. Read the EAP's `connRec` and find the matching hostapd events.
 4. For DHCP, check whether the agent's DHCP snooping already sees the exchange.
+5. `wpaMode` and `8021XMethod` (15 min in the lab, needs a phone): join a phone to a WPA3-Personal SSID and to the 802.1X SSID (RadiusTest) on the EAP225, and read both fields in its `connRec`. If they are real values there, send the same from the SSID's security mode (est. 1 h). hostapd's join events do not say which EAP method a client used, so `8021XMethod` may only be possible for SSIDs that allow one method.
 
 ### Other client keys
 
@@ -1592,7 +1594,7 @@ New differences, most useful first:
    - Not sent: `txEP` from `tx failed`. On the lab Jio (mt76) `tx failed` is almost the same as `tx retries` (991 against 984), so it is not a count of failed frames (Inferred). `rxEP` and `rxRP` have no source on mt76. These stay 0.
    - Check with the EAP650 (Wi-Fi 6, home, after the software controller): how its counters compare, and whether `txEP` stays small next to `txRP`.
 3. A `roaming` key in the INFORM, about 1 in 7. Researched 2026-12-11: it is AI Roaming's report side, see [AI Roaming](#ai-roaming). Parked with it: sending it alone would claim AI Roaming (Rule 3).
-4. `connRec` items carry `8021XMethod` and `wpaMode`. On a WPA-Personal SSID the EAP sent values such as 23616 and 162, so their meaning is Unknown.
+4. `connRec` items carry `8021XMethod` and `wpaMode`. Researched 2026-12-11, see [Other `connRec` records](#other-connrec-records). Nothing to change for WPA2-Personal. WPA3 and 802.1X joins need a capture first.
 5. Done: `lanTraffic` `rxRP` and `txRP`, always 0 from the EAP. The agent now sends them as 0 too.
 6. `portalAuthClients`: the EAP sends it, empty, in every INFORM. The agent sends it only when a guest is logged in, or as `[]` when there is no client at all. This is on purpose: a failed openNDS read must not log every guest out on the controller.
 
