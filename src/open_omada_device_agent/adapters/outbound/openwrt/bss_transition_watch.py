@@ -27,6 +27,8 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
+from .non_stick_candidates import describe_report
+
 log = logging.getLogger("open_omada.openwrt.non_stick")
 
 _MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
@@ -54,6 +56,63 @@ def accepted_roam(iface: str, message: Any) -> AcceptedRoam | None:
         return None
     target = body.get("target-bssid")
     return AcceptedRoam(iface, mac.lower(), target.lower() if isinstance(target, str) else None)
+
+
+# BSS Transition Management status codes (IEEE 802.11-2020 Table 9-428).
+_STATUS = {
+    1: "refused",
+    2: "refused, too few beacons",
+    3: "refused, too little capacity",
+    4: "refused, BSS termination not wanted",
+    5: "refused, BSS termination delay asked",
+    6: "refused, has its own candidate list",
+    7: "refused, no suitable candidate",
+    8: "refused, leaving the ESS",
+}
+_NEIGHBOR_REPORT = 52
+
+
+def client_candidates(hex_list: str) -> list[str]:
+    """The client's own candidates: Neighbor Report elements in hex, as hostapd passes them."""
+    try:
+        data = bytes.fromhex(hex_list)
+    except ValueError:
+        return []
+    found = []
+    position = 0
+    while position + 2 <= len(data):
+        element_id, length = data[position], data[position + 1]
+        body = data[position + 2 : position + 2 + length]
+        position += 2 + length
+        if element_id == _NEIGHBOR_REPORT and len(body) == length:
+            text = describe_report(body)
+            if text is not None:
+                found.append(text)
+    return found
+
+
+def refused_roam(message: Any) -> str | None:
+    """A log line for an answer that is not an accept, or None.
+
+    hostapd adds ``candidate-list`` when the client sends its own list, as
+    with status 6 (field name in the ``wpad`` 25.12 binary; Observed on home
+    Jios: one phone answered 6 to most requests).
+    """
+    if not isinstance(message, dict):
+        return None
+    body = message.get("bss-transition-response")
+    if not isinstance(body, dict):
+        return None
+    status = body.get("status-code")
+    mac = body.get("address", body.get("addr"))
+    if not isinstance(status, int) or status == 0 or not isinstance(mac, str):
+        return None
+    text = f"{mac.lower()} {_STATUS.get(status, 'refused')} (status {status})"
+    hex_list = body.get("candidate-list")
+    candidates = client_candidates(hex_list) if isinstance(hex_list, str) else []
+    if candidates:
+        text += f"; its candidates: {', '.join(candidates)}"
+    return text
 
 
 def json_messages(lines: Iterable[str]) -> Iterator[Any]:
@@ -136,6 +195,9 @@ class BssTransitionWatch:
             started = self._clock()
             try:
                 for message in json_messages(self._lines(iface, stop)):
+                    refusal = refused_roam(message)
+                    if refusal is not None:
+                        log.info("Non-Stick: %s on %s", refusal, iface)
                     roam = accepted_roam(iface, message)
                     if roam is not None:
                         log.info(

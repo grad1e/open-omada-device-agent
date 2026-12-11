@@ -263,3 +263,31 @@ def test_an_accepted_roam_resets_the_unanswered_count(tmp_path):
     port.poll()
 
     assert MAC not in policy._unanswered
+
+
+def _report(bssid, channel, preference):
+    body = bytes.fromhex(bssid.replace(":", "")) + bytes(4) + bytes((128, channel, 9, 3, 1, preference))
+    return body
+
+
+def test_a_refusal_is_described_with_the_clients_own_candidates():
+    from open_omada_device_agent.adapters.outbound.openwrt.bss_transition_watch import refused_roam
+
+    element = _report("02:aa:bb:cc:dd:51", 36, 255)
+    answer = _accept(status=6, target=None)
+    answer["bss-transition-response"]["candidate-list"] = (bytes((52, len(element))) + element).hex()
+
+    assert refused_roam(answer) == (
+        f"{MAC} refused, has its own candidate list (status 6); its candidates: 02:aa:bb:cc:dd:51 ch36 pref 255"
+    )
+    assert refused_roam(_accept(status=7, target=None)) == f"{MAC} refused, no suitable candidate (status 7)"
+    assert refused_roam(_accept()) is None
+    # A bad list is left out, not fatal.
+    answer["bss-transition-response"]["candidate-list"] = "zz"
+    assert refused_roam(answer) == f"{MAC} refused, has its own candidate list (status 6)"
+
+
+def test_the_request_log_names_the_candidates_sent():
+    from open_omada_device_agent.adapters.outbound.openwrt.non_stick_candidates import describe_candidates
+
+    assert describe_candidates([_report("02:aa:bb:cc:dd:52", 149, 254).hex(), "zz"]) == "02:aa:bb:cc:dd:52 ch149 pref 254"

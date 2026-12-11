@@ -327,6 +327,8 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- Non-Stick Roaming logs each refused roam request with its status and the
+  client's own candidate APs, and names the candidates it sent.
 - CONTRIBUTING.md says how `OMADA_CAP_*` switches work: with none set the
   agent acts as an EAP would, new features start off until Validated with a
   real client, and then turn on by default with the switch kept as an

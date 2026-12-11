@@ -62,7 +62,7 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import RadioBand
 from .bss_transition_watch import BssTransitionWatch
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
-from .non_stick_candidates import NonStickCandidates
+from .non_stick_candidates import NonStickCandidates, describe_candidates
 from .rogue_ap_scan import band_for_frequency
 
 log = logging.getLogger("open_omada.openwrt.non_stick")
@@ -381,11 +381,12 @@ class OpenWrtSoftRoaming:
                 self._policy.failed(request)
                 continue
             log.info(
-                "Non-Stick: asked %s on %s (%d dBm) to roam, %d candidate(s)%s",
+                "Non-Stick: asked %s on %s (%d dBm) to roam, %d candidate(s)%s%s",
                 request.mac,
                 request.iface,
                 request.signal,
                 len(request.candidates),
+                f" ({describe_candidates(request.candidates)})" if request.candidates else "",
                 ", disconnecting in about 10 s" if request.disassociate else "",
             )
         return requests
