@@ -125,6 +125,34 @@ def neighbor_report_hex(neighbour: NeighbourAp, preference: int) -> str | None:
     return body.hex()
 
 
+def describe_report(body: bytes) -> str | None:
+    """``bssid ch<n> pref <p>`` for a Neighbor Report element body, or None if too short."""
+    if len(body) < 13:
+        return None
+    text = f"{':'.join(f'{octet:02x}' for octet in body[:6])} ch{body[11]}"
+    position = 13
+    while position + 2 <= len(body):
+        sub_id, sub_len = body[position], body[position + 1]
+        if sub_id == _CANDIDATE_PREFERENCE and sub_len >= 1 and position + 2 < len(body):
+            text += f" pref {body[position + 2]}"
+            break
+        position += 2 + sub_len
+    return text
+
+
+def describe_candidates(reports: Iterable[str]) -> str:
+    """The candidates we send (hex bodies), for the log."""
+    described = []
+    for report in reports:
+        try:
+            text = describe_report(bytes.fromhex(report))
+        except ValueError:
+            text = None
+        if text is not None:
+            described.append(text)
+    return ", ".join(described)
+
+
 def _same_band(a: RadioBand, b: RadioBand | None) -> bool:
     five = (RadioBand.FIVE_G, RadioBand.FIVE_G2)
     return a is b or (a in five and b in five)
