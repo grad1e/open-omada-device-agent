@@ -1801,6 +1801,14 @@ What would unblock it:
 
 Where it stands (2026-12-11): of the keys an AP config can carry, the agent handles 70. About 34 need hardware an OpenWrt AP does not have, or are controller housekeeping. 5 are blocked (below). About 25 that could reach an OpenWrt AP have never been captured: LAN port settings, on-demand tools, Wi-Fi extras such as Wi-Fi Calling and EoGRE, and VLAN and 802.1X options. The key names come from controller code, so the list is kept outside the repository (Rule 1). A key gets its name here once it is seen on the wire.
 
+Narrowed on 2026-12-12 (Controller 6.3.0.112). The controller sends most of these keys only to an AP that reports a named component (Inferred: controller code). The controller's model template for the EAP683 UR, the model the Jio reports, lists the component for only 6 of the about 25 keys (Observed: lab controller data):
+
+- `lanPortSettings` (`lanPort` 1.1), `bindVlans` (`binVlan` 1.0): LAN port settings and LAN port VLANs.
+- `packageCapture` (1.0) and `terminalSetting` (1.0): on-demand tools, with no config version change.
+- `ldap` (1.0) and `mesh` (1.1).
+
+A real EAP683 UR is never sent the others (Wi-Fi Calling, EoGRE, WIDS/WIPS, RRM, power and energy saving, OUI-based VLAN, wired 802.1X, speed test, remote reset, loopback, uplink port, port bandwidth control, full channel detect, spectral scan), so they are not parity work for the Jio. The 6 above are next: each needs a test build that reports the component, to capture the SET (est. 15 min each), and then a decision to build, accept as passive, or keep refusing.
+
 Keys looked at on 2026-12-10 (Controller 6.3.0.112). The controller sends each one only to an AP that reports the named component at version 1.0 or later (Inferred: controller code). The agent reports none of them, so none reaches it.
 
 - `multicastRateLimit` (component `multicastRateLimit`): packets-per-second limits per frame type. With a test build that reported the component, a full sync sent the site's default (Observed): `{"enable": false, "arp": false, "arpPps": 256, "nd", "ndPps", "igmp", "igmpPps", "dhcp", "dhcpPps", "dhcpv6", "dhcpv6Pps", "mdns", "mdnsPps", "otherbcast", "otherbcastPps": 64, "othermcast", "othermcastPps": 64}`. No page in the lab controller sets it (searched the SSID, LAN, device and feature search pages), so a change cannot be captured or tested. Unblock: find where a controller sets it (another version, or the API), then build it with an nft `limit rate N/second` per frame type on the SSID interfaces (est. 2 h).
