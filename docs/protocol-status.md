@@ -1454,7 +1454,7 @@ Known gaps that are not being worked on now, and why.
 
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
-1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. Next: the `roaming` key, which needs research first.
+1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. Next: `connRec` `8021XMethod` and `wpaMode` (research, est. 1 h).
 2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
 3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
@@ -1591,7 +1591,7 @@ New differences, most useful first:
    - Done: the agent now sends `txRP` as the sum of `tx retries` and adds `rx drop misc` to `rxDP`, from `iw station dump`, kept as running totals per radio that do not drop when a client leaves. Before, both were always 0, because the kernel interface counters have no retries and their drops stay 0 on mt76.
    - Not sent: `txEP` from `tx failed`. On the lab Jio (mt76) `tx failed` is almost the same as `tx retries` (991 against 984), so it is not a count of failed frames (Inferred). `rxEP` and `rxRP` have no source on mt76. These stay 0.
    - Check with the EAP650 (Wi-Fi 6, home, after the software controller): how its counters compare, and whether `txEP` stays small next to `txRP`.
-3. A `roaming` key in the INFORM, about 1 in 7: usually `{"errCode"}`, sometimes `neighborListV2` (`[{bssid, ch, freq, apList: [{bssid, ch, freq}]}]`) and `patNew` (`{bandNum, bwNum, mcslevelNum, param[], paramUp[][]}`). AI Roaming was on in the lab, so this is probably its data (Inferred). The agent sends none. Needs research first.
+3. A `roaming` key in the INFORM, about 1 in 7. Researched 2026-12-11: it is AI Roaming's report side, see [AI Roaming](#ai-roaming). Parked with it: sending it alone would claim AI Roaming (Rule 3).
 4. `connRec` items carry `8021XMethod` and `wpaMode`. On a WPA-Personal SSID the EAP sent values such as 23616 and 162, so their meaning is Unknown.
 5. Done: `lanTraffic` `rxRP` and `txRP`, always 0 from the EAP. The agent now sends them as 0 too.
 6. `portalAuthClients`: the EAP sends it, empty, in every INFORM. The agent sends it only when a guest is logged in, or as `[]` when there is no client at all. This is on purpose: a failed openNDS read must not log every guest out on the controller.
@@ -1911,6 +1911,12 @@ Why it is parked:
   - `fullNeighborIntv`: 23 every time. Unit Unknown.
 - The controller sent this SET 10 times between 19:16 and 00:35. In `topo`, `offset` carries the EAP's own reported values back, in the order 2.4 GHz, 5 GHz, then two zeros (Inferred: 5 GHz-2 and 6 GHz). In the lab, `topo` only listed the EAP225 itself, because the Jio does not report AI Roaming support.
 - The agent reads only the flags from `roaming` and ignores the rest.
+- The EAP225 also sends a `roaming` key in its INFORM (Observed: lab controller log, 2026-12-11, AI Roaming and Ping-Pong on). In 173 of about 1,200 INFORMs that day:
+  - 147 times it was only `{"errCode": 1}`. What the code means is Unknown.
+  - About every 5 minutes it had `neighborListV2`: one entry per own BSSID (`bssid`, `ch`, `freq`) with an `apList` of the radios it hears (`bssid`, `ch`, `freq`). The list had its own other BSSIDs and 8 radios that are not the Jio's (channels 1, 11, 36 and 149). None of the Jio's BSSIDs were in it.
+  - A few times it had `patNew` (`bandNum` 4, `bwNum` 6, `mcslevelNum` 4, and `param`, 192 numbers, or `paramUp`, a list of lists). After that the controller sent the EAP a `roaming` SET with only `pat` and `paramUp`.
+- The controller's `informInterval` map asks for `roaming` every 3 steps (30 s), `roaming.probeClients` every 3 and `roaming.neighborListV2` every 30 (300 s) (Observed). The EAP225 never sent `probeClients`.
+- What the agent could send: a neighbour list from its own scan is possible (the rogue AP scan already sees nearby radios). But the controller only uses the list for APs that report AI Roaming support, and the threshold (`offset`) and `pat` are still Unknown. Sending only the list would claim a feature the agent does not run (Rule 3), so nothing is built yet.
 - TP-Link describes it as its own algorithm on top of 802.11k/v Fast Roaming. With it on, each EAP sends its load to the controller, and the controller sends the neighbour topology and load back to neighbouring EAPs. Each EAP then learns a roaming threshold per client from that ([forum topic 263600](https://community.tp-link.com/en/business/forum/topic/263600), TP-Link staff). It needs firmware support on the EAP, and not every model has it ([forum topic 643734](https://community.tp-link.com/en/home/forum/topic/643734)). Nobody outside TP-Link seems to have published how the threshold is worked out.
 - Inferred: `aiRoamingOffset` is that learned threshold, and the controller shares it and each AP's load with the neighbours through `topo`. Not confirmed.
 - Rule 3: the agent should not claim it until it does something an EAP does.
@@ -1923,7 +1929,7 @@ What would unblock it:
    - It went back to 0 at 00:00 and in 3 single INFORMs (21:39, 22:07, 22:32), then returned within minutes. Each time, the controller sent a new `roaming` SET within 3 minutes after the reset.
    - Inferred: a learned signal threshold in dBm without the sign (80 would be -80 dBm). The 125 does not fit this. Unknown.
 2. Next (est. 1 h, at home on the EAP650, needs a phone): walk a phone away from the AP and back, and see whether it roams or is kicked near the reported threshold, and whether the offset moves.
-3. If the offset is a threshold: apply it to Non-Stick's threshold on the agent, and decide whether the agent should report `supportAIRoaming` and send its own offset (est. 2 h). Rule 3 still applies.
+3. If the offset is a threshold: apply it to Non-Stick's threshold on the agent, and decide whether the agent should report `supportAIRoaming` and send its own offset and `neighborListV2` from its scan (est. 3 h). Rule 3 still applies.
 
 ### SSID options the controller does not send
 
