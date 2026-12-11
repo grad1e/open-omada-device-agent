@@ -6,10 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
-- DHCP Option 82 on SSIDs, off by default (`OMADA_CAP_OPTION82`). The agent
-  adds Option 82 to client DHCP requests with the chosen fields (ASCII). If
-  the agent stops, DHCP works again without Option 82 within 30 s. Not yet
-  tested with a Wi-Fi client.
+- DHCP Option 82 on SSIDs, on by default (`OMADA_CAP_OPTION82=false` turns
+  it off). The agent adds Option 82 to client DHCP requests with the chosen
+  fields (ASCII). If the agent stops, DHCP works again without Option 82
+  within 30 s. Tested with a phone.
 - WLAN Optimization background scan. Optimize Now now sends one scan
   request, and the AP scans all channels of each radio at once and answers
   in one message, as recent EAPs do. Before, the controller scanned one
