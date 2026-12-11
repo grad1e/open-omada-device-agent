@@ -550,7 +550,11 @@ Status: 🧪
   - The table and the alive set load on both radios' interfaces, the controller logs no errors, and the other SSIDs are not affected.
   - A DHCP Discover built by the agent's code and sent through `br-lan` left the uplink with `Agent-Information (82)`, Circuit-ID the SSID name and Remote-ID the radio MAC, and a valid UDP checksum. The lab DHCP server answered with an Offer.
   - The packet filter passes incoming UDP to port 67 and nothing else.
-- Not tested: a Wi-Fi client getting an address through it (needs a phone). The drop at the ingress hook has not run with a real client either.
+- Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-11 20:46, phone on the test SSID on 5 GHz, Wi-Fi turned off and on):
+  - Each of the phone's three DHCP Requests left the uplink with `Agent-Information (82)`: Circuit-ID the SSID name, Remote-ID the 5 GHz SSID interface's MAC (`AA-BB-CC-DD-EE-FF`). The lab DHCP server sent an ACK each time, and the phone answered ping.
+  - The client's own request did not reach the uplink a second time, so the drop at the ingress hook worked.
+  - A client on another SSID without Option 82 sent requests in the same window without the option.
+- Not tested: more than one client at once, and a DHCP server that echoes Option 82 (the lab server sent none back).
 - Known limits:
   - The server's replies keep the Option 82 it echoes. An EAP may remove it (Unknown).
   - Dynamic VLAN interfaces (RADIUS VLAN Assignment) get no Option 82.
