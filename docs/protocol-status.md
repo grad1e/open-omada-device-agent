@@ -1453,7 +1453,7 @@ Known gaps that are not being worked on now, and why.
 
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
-1. [INFORM timing and shape](#inform-timing-and-shape-match-the-eap225), step 3: compare every INFORM field of the Jio with the EAP225's (est. 1 h).
+1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). Next: fix them one per PR, starting with `wSettings_*.txR` (est. 1 h).
 2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
 3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
@@ -1483,6 +1483,7 @@ Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen 
 - [Other client keys](#other-client-keys)
 - [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
 - [INFORM timing and shape (match the EAP225)](#inform-timing-and-shape-match-the-eap225)
+- [INFORM differences from the EAP225](#inform-differences-from-the-eap225)
 - [Roaming records (`roamRec`, `bSteerRec`)](#roaming-records-roamrec-bsteerrec)
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
@@ -1576,7 +1577,22 @@ What would unblock it (each step is its own PR, with a lab check: deploy, then 1
 
 1. Dropped (2026-12-10): one telemetry snapshot shared by both collectors. The radio read now runs about every 150 s, so the saving is small.
 2. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
-3. Compare every INFORM key and its type and unit, the Jio against the EAP225, from the same `server.log` window (both APs are on the lab controller). List each difference as missing, extra, other type or other unit, then fix one per PR (est. 1 h for the list).
+3. Done (2026-12-11): every INFORM key, type and value range compared, see [INFORM differences from the EAP225](#inform-differences-from-the-eap225). Fix them one per PR.
+
+### INFORM differences from the EAP225
+
+Compared on 2026-12-11 (Observed: lab controller `server.log`, Controller 6.3.0.112, about 1,200 INFORMs from each AP over the day, and 72 and 74 from 21:04 to 21:40 with the current agent). Key paths, types and value ranges only. Differences already listed elsewhere are left out: `chanRec`, `mesh`, `log`, `roamRec` (PR 125), the PHY error and multicast counters and the `wSettings` extras (see [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)), and the client fields `ccq`, `type`, `radiusUsername`, `ap`, `txFP` and `txRP`.
+
+New differences, most useful first:
+
+1. `wSettings_*.txR`: the EAP sends the radio's top PHY rate for its current width as text: `"144.4Mbps"` on 2.4 GHz at 20 MHz, `"400.0Mbps"` on 5 GHz at 40 MHz and `"866.7Mbps"` at 80 MHz (two streams). The agent sends none. It can work it out from the radio's mode, width and streams (est. 1 h).
+2. `radioTraffic_*` drop, error and retry counters: the EAP's `rxDP`, `txDP`, `rxEP`, `txEP`, `rxRP` and `txRP` are often above 0. The agent's were always 0 in the window. The EAP's 2.4 GHz `rx` and `rxP` were also far higher (5 to 12 MB and 20,000 to 48,000 packets per 150 s, against at most 155 KB and 734 for the agent), so the EAP may count every frame the radio hears, not only its own SSIDs' (Inferred). `rxRP`/`txRP` are probably retried frames (Inferred from the name). Find sources on OpenWrt (est. 2 h).
+3. A `roaming` key in the INFORM, about 1 in 7: usually `{"errCode"}`, sometimes `neighborListV2` (`[{bssid, ch, freq, apList: [{bssid, ch, freq}]}]`) and `patNew` (`{bandNum, bwNum, mcslevelNum, param[], paramUp[][]}`). AI Roaming was on in the lab, so this is probably its data (Inferred). The agent sends none. Needs research first.
+4. `connRec` items carry `8021XMethod` and `wpaMode`. On a WPA-Personal SSID the EAP sent values such as 23616 and 162, so their meaning is Unknown.
+5. `lanTraffic` has `rxRP` and `txRP`, always 0 from the EAP. The agent leaves them out (est. 10 min to send 0).
+6. `portalAuthClients`: the EAP sends it, empty, in every INFORM. The agent sends it only when a guest is logged in, or as `[]` when there is no client at all. This is on purpose: a failed openNDS read must not log every guest out on the controller.
+
+No other type or unit difference was found in the current build. `cpuUti` and `memUti` are whole numbers now, as on the EAP.
 
 ### GET and NOTIFY from the controller
 
