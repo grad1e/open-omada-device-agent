@@ -209,7 +209,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
 | `OMADA_CAP_DHCP_TRACKING` | auto on OpenWrt with `ubus` | Include observed DHCP lease clients |
-| `OMADA_CAP_OPTION82` | `false` | Adds DHCP Option 82 to client DHCP requests on SSIDs that ask for it. Off: such SSIDs are refused. Not yet tested with a client |
+| `OMADA_CAP_OPTION82` | auto | Adds DHCP Option 82 to client DHCP requests on SSIDs that ask for it. On when the AP has `uci` and `nft`. Off: such SSIDs are refused |
 | `OMADA_CAP_LED` | path-based | Enable sysfs LED brightness/trigger writes |
 | `OMADA_CAP_CLIENT_OPERATIONS` | auto on OpenWrt with `ubus` | Enable supported client control commands |
 | `OMADA_CAP_CLIENT_RATE_LIMITS` | on when `nft -c` accepts the table | Per-client rate limits from the controller, in an nftables bridge table |

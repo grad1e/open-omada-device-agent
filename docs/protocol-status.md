@@ -46,7 +46,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | Conditional SSID Broadcast | 🧪 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
 | SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
-| DHCP Option 82 | 🧪 Off by default (`OMADA_CAP_OPTION82`). Adds Option 82 to client DHCP requests on the SSID; not yet tested with a client | [DHCP Option 82 config](#dhcp-option-82-config) |
+| DHCP Option 82 | 🟡 Adds Option 82 to client DHCP requests on the SSID (ASCII fields), on by default; tested with a phone | [DHCP Option 82 config](#dhcp-option-82-config) |
 | WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
@@ -533,9 +533,9 @@ Status: 🟡
 
 ### DHCP Option 82 config
 
-Status: 🧪
+Status: 🟡
 
-- SSID editor → DHCP Option 82. Off by default: set `OMADA_CAP_OPTION82=true` to apply it. With the switch off, an SSID with Option 82 on is refused, as before.
+- SSID editor → DHCP Option 82. On by default where the AP has `uci` and `nft`. `OMADA_CAP_OPTION82=false` turns it off, and then an SSID with Option 82 on is refused.
 - The SSID item carries `dhcpOp82` (Observed: lab, 6.3.0.112, 2026-12-11, SSID Name as Circuit-ID, AP Radio MAC as Remote-ID, ASCII, delimiter `:`): `{"option82En": true, "option82Format": 0, "delimiter": ":", "circuitId": [4], "remoteId": [2], "siteName": "Default"}`.
 - Field codes (Observed, UI order and the capture): 1 Wireless VLAN ID, 2 AP Radio MAC, 3 SSID Type, 4 SSID Name, 5 AP Ethernet MAC, 6 Site Name. `option82Format` 0 is ASCII (Observed), 1 is Binary (Inferred).
 - OpenWrt has no setting for it, so the agent does it itself:
@@ -1787,11 +1787,10 @@ What would unblock it:
 
 Why it is parked:
 
-- Built and off by default (see [DHCP Option 82 config](#dhcp-option-82-config)). It has not run with a Wi-Fi client yet, so `OMADA_CAP_OPTION82` stays off.
+- It works with a phone and is on by default (see [DHCP Option 82 config](#dhcp-option-82-config)). What a real EAP writes is not known.
 
 What would unblock it:
 
-- Phone test (est. 15 min). The lab AP is ready: it has `OMADA_CAP_OPTION82=true`, and the test SSID PpskTest has Option 82 on (ASCII, Circuit-ID SSID Name, Remote-ID AP Radio MAC). Connect a phone to it. Check that the phone gets an address, and that `tcpdump -i lan1 -vvv port 67` shows its Discover and Request with Option 82. Then turn Option 82 off on the SSID, and decide whether to turn the switch on by default.
 - Check how a real EAP writes MACs and VLAN 1 in the fields, and whether it removes Option 82 from the replies (est. 20 min with an EAP and a capture on its uplink).
 
 ### SSID VLAN pools

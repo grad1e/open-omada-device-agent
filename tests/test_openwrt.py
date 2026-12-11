@@ -360,6 +360,16 @@ def test_ssid_vlan_is_on_by_default_with_uci():
     assert not detect_platform_capabilities(env={}, command_exists=no_uci).supports_ssid_vlan
 
 
+
+def test_option82_is_on_by_default_with_uci_and_nft():
+    tools = lambda names: lambda name: f"/usr/bin/{name}" if name in names else None  # noqa: E731
+    with_nft = tools({"uci", "ubus", "nft"})
+    assert detect_platform_capabilities(env={}, command_exists=with_nft).supports_option82
+    assert not detect_platform_capabilities(
+        env={"OMADA_CAP_OPTION82": "false"}, command_exists=with_nft
+    ).supports_option82
+    assert not detect_platform_capabilities(env={}, command_exists=tools({"uci", "ubus"})).supports_option82
+
 class _NetworkRunner(RecordingRunner):
     def __init__(self, network_show=""):
         super().__init__()

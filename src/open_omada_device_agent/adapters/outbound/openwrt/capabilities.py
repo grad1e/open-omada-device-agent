@@ -193,7 +193,9 @@ def detect_platform_capabilities(
         supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", openwrt and has_uci),
         supports_portal=_feature(values, "OMADA_CAP_PORTAL", openwrt and has_opennds),
         supports_dhcp_tracking=_feature(values, "OMADA_CAP_DHCP_TRACKING", openwrt and has_ubus),
-        supports_option82=_feature(values, "OMADA_CAP_OPTION82", False),
+        # DHCP Option 82: an nftables netdev drop plus a packet socket that
+        # sends the request on with the option (dhcp_option82.py).
+        supports_option82=_feature(values, "OMADA_CAP_OPTION82", openwrt and has_uci and has_nft),
         supports_led_control=_feature(
             values,
             "OMADA_CAP_LED",
