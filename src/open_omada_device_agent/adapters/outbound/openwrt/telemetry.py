@@ -18,6 +18,7 @@ from .station_details import ClientActivity, wifi_mode
 from .guest_network import is_guest_ifname
 from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
+from .phy_rate import top_phy_rate
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
@@ -90,8 +91,11 @@ class OpenWrtWirelessTelemetry:
         debugfs: Path = Path("/sys/kernel/debug/ieee80211"),
         thermal: Path = Path("/sys/class/thermal"),
         clock: Any = time.monotonic,
+        streams: Mapping[RadioBand, int] | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
+        # Spatial streams per band (from ``iw list``), for ``txR``.
+        self._streams = dict(streams or {})
         self._surveys: dict[str, ChannelSurvey] = {}
         self._sys_net = sys_net
         self._debugfs = debugfs
@@ -219,6 +223,15 @@ class OpenWrtWirelessTelemetry:
             if ifname is None:
                 continue
             info.update(self._operating_channel(ifname))
+            htmode = str(_mapping(raw_radio.get("config")).get("htmode") or "")
+            streams = self._streams.get(band) if band is not None else None
+            tx_rate = (
+                top_phy_rate(htmode, str(info.get("bw") or ""), streams, two_g=band is RadioBand.TWO_G)
+                if streams
+                else None
+            )
+            if tx_rate is not None:
+                info["txR"] = tx_rate
             radio_temp = self._radio_temperature(ifname)
             if band is not None and radio_temp is not None:
                 temperature[band] = radio_temp

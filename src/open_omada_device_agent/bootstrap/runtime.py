@@ -136,7 +136,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             "OpenWrt bootstrap completed with warning(s): %s",
             "; ".join(bootstrap_result.warnings),
         )
-    wireless_telemetry = OpenWrtWirelessTelemetry()
+    wireless_telemetry = OpenWrtWirelessTelemetry(
+        streams={hardware.band: hardware.streams for hardware in capabilities.radio_hardware}
+    )
     rogue_ap_scanner = OpenWrtRogueApScanner()
     client_snooper = BridgeClientSnooper(settings.client_snoop_interfaces)
     notifications = OutboundNotifications()
