@@ -38,7 +38,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
 | Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
-| WLAN Optimization | 🟡 Optimize Now scans the AP one channel at a time; the agent scans off channel with `iw` and reports load, noise and nearby APs. The new channel, width and power plan arrives as normal radio settings | [WLAN Optimization](#wlan-optimization) |
+| WLAN Optimization | 🟡 Optimize Now sends one background scan; the agent scans every channel off channel with `iw` and reports load, noise and nearby APs. The new channel, width and power plan arrives as normal radio settings. Adaptive mode is not built | [WLAN Optimization](#wlan-optimization) |
 | Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
 | Channel Scanning (RF scan) | 🟡 Statistics → Channel Scanning scans every channel with `iw` and reports channel use and nearby networks per channel | [Channel Scanning (RF scan)](#channel-scanning-rf-scan) |
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
@@ -1446,6 +1446,18 @@ Status: 🚧
 
 Known gaps that are not being worked on now, and why.
 
+Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
+
+1. [INFORM timing and shape](#inform-timing-and-shape-match-the-eap225), step 3: compare every INFORM field of the Jio with the EAP225's (est. 1 h).
+2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
+3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
+4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
+
+Then the never-captured SET keys, 10 to 15 minutes each (see [SET keys not seen yet](#set-keys-not-seen-yet)). Items that need a phone, a VLAN uplink or a switch come after.
+
+- [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
+- [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups)
+
 - [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
 - [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance)
 - [Switch and other device profiles](#switch-and-other-device-profiles)
@@ -1559,6 +1571,30 @@ What would unblock it (each step is its own PR, with a lab check: deploy, then 1
 
 1. Dropped (2026-12-10): one telemetry snapshot shared by both collectors. The radio read now runs about every 150 s, so the saving is small.
 2. Check the controller UI after each step: client list, AP traffic graphs, SSID client counts and how quickly a new client appears (est. 15 min each).
+3. Compare every INFORM key and its type and unit, the Jio against the EAP225, from the same `server.log` window (both APs are on the lab controller). List each difference as missing, extra, other type or other unit, then fix one per PR (est. 1 h for the list).
+
+### GET and NOTIFY from the controller
+
+Why it is parked:
+
+- The agent answers every `GET_REQUEST` with unsupported-key metadata, and every NOTIFY with an empty reply (see [GET](#get) and [NOTIFY](#notify)). Which GETs and NOTIFYs the controller sends a real EAP, and what the EAP answers, is Unknown.
+
+What would unblock it (est. 1 to 2 h):
+
+1. Grep the lab `server.log` for GET and NOTIFY messages to and from the EAP225 over a day, by type and key.
+2. For each one the controller also sends the Jio, answer as the EAP225 does, one PR per type.
+3. If the controller sends the EAP225 none, record that here and close the item.
+
+### EAP ACL IPv6 rules and port groups
+
+Why it is parked:
+
+- IPv6 rules and port groups are built from captured formats only (see [EAP ACL](#eap-acl), Not tested).
+
+What would unblock it (est. 30 min):
+
+1. In the lab, add an IPv6 rule and a rule with a port group, capture the SET, and check it matches the parser.
+2. Check that `nft` loads the table on the Jio, and that a wired client (the lab Mac) is blocked as the rule says.
 
 ### Non-Stick removal after an accepted roam
 
@@ -1923,6 +1959,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - The agent checks the schedule only while connected.
 - Link a time range to an SSID on a real EAP, stop the controller, and cross a range edge: does the EAP still turn the SSID off or on? (est. 20 min).
+- The lab EAP225 is enough, with no phone: the lab Jio can see whether the EAP's SSID is on air with `iw dev phy1-ap0 scan ap-force`.
 
 ### 802.11 Rate Control on the air
 
