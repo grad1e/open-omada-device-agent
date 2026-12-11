@@ -279,7 +279,7 @@ Status: 🟡
       - So `probeReqNum` can be much lower than an EAP's, and `devNum` a little lower. Counting every frame would need a monitor interface running all the time, and the agent does not do that. `probeReqNum` only goes to the usage statistics upload, and `devNum` was close.
     - Not tested: whether the anomaly checks fire from the agent's numbers.
     - Unknown: whether the EAP counts `devNum` the same way.
-  - `lanTraffic`: counters of the AP's wired uplink, `{rxP, txP, rx, tx, rxDP, txDP, rxEP, txEP, uti}` (packets, bytes, dropped and errored packets, each way, and link use).
+  - `lanTraffic`: counters of the AP's wired uplink, `{rxP, txP, rx, tx, rxDP, txDP, rxEP, txEP, rxRP, txRP, uti}` (packets, bytes, dropped and errored packets, each way, and link use).
     - The EAP225-Outdoor sends running totals since boot, `uti` 0 and no `port` (Observed: lab controller log, 2026-12-09). The controller reads all of these keys and `port` (Observed: controller 6.3.0.112 code).
     - The agent reads `/sys/class/net/<port>/statistics` of the uplink port. It sends `uti` 0, as the EAP225 did.
     - The uplink is the wired bridge port the default gateway's MAC is learned on (from `/proc/net/route`, `/proc/net/arp` and the bridge's `brforward` table), so a busy PC on another port is not taken for it. This also works with Management VLAN on, where the default route is on `br-ovlan<id>`.
@@ -1454,7 +1454,7 @@ Known gaps that are not being worked on now, and why.
 
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
-1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. Next: `lanTraffic` `rxRP`/`txRP` (est. 10 min).
+1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. Next: the `roaming` key, which needs research first.
 2. [GET and NOTIFY from the controller](#get-and-notify-from-the-controller) (est. 1 to 2 h).
 3. [WLAN schedule while the controller is down](#wlan-schedule-while-the-controller-is-down), with the lab EAP225 (est. 30 min, then 30 min to change the agent).
 4. [EAP ACL IPv6 rules and port groups](#eap-acl-ipv6-rules-and-port-groups) (est. 30 min).
@@ -1593,7 +1593,7 @@ New differences, most useful first:
    - Check with the EAP650 (Wi-Fi 6, home, after the software controller): how its counters compare, and whether `txEP` stays small next to `txRP`.
 3. A `roaming` key in the INFORM, about 1 in 7: usually `{"errCode"}`, sometimes `neighborListV2` (`[{bssid, ch, freq, apList: [{bssid, ch, freq}]}]`) and `patNew` (`{bandNum, bwNum, mcslevelNum, param[], paramUp[][]}`). AI Roaming was on in the lab, so this is probably its data (Inferred). The agent sends none. Needs research first.
 4. `connRec` items carry `8021XMethod` and `wpaMode`. On a WPA-Personal SSID the EAP sent values such as 23616 and 162, so their meaning is Unknown.
-5. `lanTraffic` has `rxRP` and `txRP`, always 0 from the EAP. The agent leaves them out (est. 10 min to send 0).
+5. Done: `lanTraffic` `rxRP` and `txRP`, always 0 from the EAP. The agent now sends them as 0 too.
 6. `portalAuthClients`: the EAP sends it, empty, in every INFORM. The agent sends it only when a guest is logged in, or as `[]` when there is no client at all. This is on purpose: a failed openNDS read must not log every guest out on the controller.
 
 No other type or unit difference was found in the current build. `cpuUti` and `memUti` are whole numbers now, as on the EAP.

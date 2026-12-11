@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- INFORM `lanTraffic` carries `rxRP` and `txRP` (0), as an EAP225 sends them.
 - INFORM `radioTraffic_*` `txRP` (retried frames) and the clients' dropped
   frames in `rxDP`, as running totals per radio. Both were always 0.
 - INFORM `wSettings_*.txR`: each radio's top PHY rate at the width it runs
