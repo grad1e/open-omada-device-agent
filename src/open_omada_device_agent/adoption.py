@@ -252,6 +252,26 @@ def _device_credentials(services: ManagedSessionServices, preconnect_body: Mappi
     return username, upper_md5(services.settings.device_password)
 
 
+def controller_portal_ports(system_body: Any) -> tuple[int | None, int | None]:
+    """The controller's portal page ports (HTTP, HTTPS) from SYSTEM_NEGOTIATION.
+
+    ``controllerSetting`` carries ``portalHttpPort`` and ``portalHttpsPort``
+    (Observed: 18088 and 18843 from a Docker controller, 6.3.0.112).
+    """
+    setting = system_body.get("controllerSetting") if isinstance(system_body, dict) else None
+    if not isinstance(setting, dict):
+        return None, None
+
+    def port(key: str) -> int | None:
+        try:
+            value = int(setting.get(key))
+        except (TypeError, ValueError):
+            return None
+        return value if 1 <= value <= 65535 else None
+
+    return port("portalHttpPort"), port("portalHttpsPort")
+
+
 def _handle_system_negotiation(system_body: Any, *, services: ManagedSessionServices, controller_id: str) -> None:
     """Use what SYSTEM_NEGOTIATION carries: the site time zone and Device Account."""
     if not isinstance(system_body, dict):
@@ -449,6 +469,7 @@ def run_v2_adoption(
 
         system_body = system_negotiation.get("body")
         _handle_system_negotiation(system_body, services=services, controller_id=controller_id)
+        portal_http_port, portal_https_port = controller_portal_ports(system_body)
         inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
         inform_schedule = InformSchedule(system_body)
 
@@ -501,6 +522,8 @@ def run_v2_adoption(
             sequence_id=sequence_id,
             updated_at=int(time.time()),
             components=saved_components,
+            portal_http_port=portal_http_port,
+            portal_https_port=portal_https_port,
         ))
         log.info(
             "Managed reconnect state saved to %s (controller=%s:%d, mac=%s); no password is persisted",
@@ -685,6 +708,8 @@ def run_v2_adoption(
                         sequence_id=sequence_id,
                         updated_at=int(time.time()),
                         components=saved_components,
+                        portal_http_port=portal_http_port,
+                        portal_https_port=portal_https_port,
                     ))
                 if set_errcode == CONFIG_OK:
                     log.info(

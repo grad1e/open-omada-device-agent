@@ -46,3 +46,7 @@ class ManagedState:
     # ECSP V2 components ("name=version", sorted) advertised in that session.
     # Empty in state files written before this field existed.
     components: tuple[str, ...] = ()
+    # The controller's portal page ports from SYSTEM_NEGOTIATION
+    # (controllerSetting.portalHttpPort/portalHttpsPort). None until seen.
+    portal_http_port: int | None = None
+    portal_https_port: int | None = None

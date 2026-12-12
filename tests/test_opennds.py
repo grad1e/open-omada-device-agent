@@ -551,3 +551,17 @@ def test_ensure_running_waits_for_a_known_uplink():
     result = OpenNdsPortalAdapter(runner).ensure_running()
     assert result.applied is False and "no default route" in result.error
     assert ("/etc/init.d/opennds", "restart") not in runner.calls
+
+
+def test_controller_login_page_uses_the_controllers_portal_port():
+    # A Docker controller may serve its portal on other ports; it sends them
+    # in SYSTEM_NEGOTIATION (Observed: 18088 and 18843).
+    policy = opennds_portal_policy_from_omada_config(
+        free_policy=None,
+        controller_host="192.0.2.20",
+        portal_ports=(18088, 18843),
+        device_mac="02:00:00:00:00:01",
+    )
+
+    assert policy.portal_redirect_url == "http://192.0.2.20:18088/portal/entry"
+    assert "allow tcp port 18088 to 192.0.2.20" in policy.preauthenticated_user_rules
