@@ -72,3 +72,37 @@ def test_wsettings_carry_the_region_code():
     assert payload["wSettings_5G"]["region"] == 841
     assert payload["wSettings_2G"]["region"] == 841
     assert "region" not in OpenWrtWirelessTelemetry(_Runner()).collect()["wSettings_5G"]
+
+
+def test_mode_and_width_survive_a_wifi_reload_gap():
+    # During ``wifi reload`` the status briefly has no htmode. The controller
+    # then showed "802.11undefined" (Observed: home Jio, 2026-12-12).
+    runner = _Runner()
+    telemetry = OpenWrtWirelessTelemetry(runner)
+    before = telemetry.collect()["wSettings_2G"]
+    assert before["rdMode"] == "b/g/n mixed" and before["bw"] == "HT20"
+
+    reloading = json.loads(json.dumps(STATUS))
+    del reloading["radio1"]["config"]["htmode"]
+    runner.run = lambda args, *, input_text=None: (
+        CommandResult(0, json.dumps(reloading), "")
+        if tuple(args) == ("ubus", "call", "network.wireless", "status")
+        else CommandResult(1, "", "")
+    )
+    during = telemetry.collect()["wSettings_2G"]
+    assert during["rdMode"] == "b/g/n mixed" and during["bw"] == "HT20"
+
+
+def test_a_legacy_radio_gets_no_old_mode():
+    runner = _Runner()
+    telemetry = OpenWrtWirelessTelemetry(runner)
+    telemetry.collect()
+    legacy = json.loads(json.dumps(STATUS))
+    legacy["radio1"]["config"]["htmode"] = "NOHT"
+    runner.run = lambda args, *, input_text=None: (
+        CommandResult(0, json.dumps(legacy), "")
+        if tuple(args) == ("ubus", "call", "network.wireless", "status")
+        else CommandResult(1, "", "")
+    )
+    info = telemetry.collect()["wSettings_2G"]
+    assert info["bw"] == "NOHT" and "rdMode" not in info

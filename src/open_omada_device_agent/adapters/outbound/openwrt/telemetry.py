@@ -109,6 +109,8 @@ class OpenWrtWirelessTelemetry:
         self._clock = clock
         self._fcs_errors: dict[str, int] = {}
         self._last_bytes: tuple[float, int, int] | None = None
+        # Last width and mode seen per ``wSettings_*`` key (see _keep_radio_mode).
+        self._last_radio_mode: dict[str, dict[str, object]] = {}
 
     def collect(self) -> dict[str, object]:
         try:
@@ -130,12 +132,33 @@ class OpenWrtWirelessTelemetry:
             self._sys_net,
         )
         self._merge_live_radio_state(payload, status)
+        self._keep_radio_mode(payload)
         payload.update(self._wifi_rates(payload))
         if self._region is not None:
             for key, value in payload.items():
                 if key.startswith("wSettings_") and isinstance(value, dict):
                     value["region"] = self._region
         return payload
+
+    def _keep_radio_mode(self, payload: Mapping[str, object]) -> None:
+        """Fill ``bw`` and ``rdMode`` with the last values seen when ``bw`` is missing.
+
+        During ``wifi reload`` the radio status briefly has no ``htmode``.
+        Without these keys the controller showed Mode "802.11undefined" and
+        Channel Width "-" until a later inform (Observed: home Jio, Force
+        Provision, Controller 6.3.0.112, 2026-12-12). With ``bw`` present
+        nothing is filled: a legacy radio (``NOHT``) has no ``rdMode``.
+        """
+        for key, value in payload.items():
+            if not key.startswith("wSettings_") or not isinstance(value, dict):
+                continue
+            if value.get("bw") not in (None, ""):
+                self._last_radio_mode[key] = {
+                    field: value[field] for field in ("bw", "rdMode") if field in value
+                }
+            else:
+                for field, last in self._last_radio_mode.get(key, {}).items():
+                    value.setdefault(field, last)
 
     def _wifi_rates(self, payload: Mapping[str, object]) -> dict[str, int]:
         """``txRate``/``rxRate``: Wi-Fi bytes per second since the last call."""
