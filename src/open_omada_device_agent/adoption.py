@@ -98,16 +98,28 @@ def session_fingerprint(profile: object) -> tuple[str, ...]:
     return components
 
 
-def radio_report(profile: object) -> str:
-    """Short hash of the channel list and radio caps a negotiation sends.
+# deviceInfo fields that describe the device. The rest (upTime, cpuUti,
+# memUti, ...) change all the time and would force a negotiation on every
+# reconnect.
+_REPORTED_DEVICE_FIELDS = ("model", "modelVersion", "firmwareVersion", "hardwareVersion")
 
-    The controller builds each radio's channel and width choices from them
-    (Observed: home controller 6.3.0.112, 2026-12-12). They change with the
-    Wi-Fi country.
+
+def device_report(profile: object) -> str:
+    """Short hash of the device facts only a negotiation sends.
+
+    The controller builds each radio's channel and width choices from
+    ``channelInfo`` and ``radioCap``, and shows the model's region from
+    ``deviceMisc.customizeRegion`` (Observed: home controller 6.3.0.112,
+    2026-12-12). A session rebuild sends none of them, so when this hash
+    changes (a new Wi-Fi country, region or model) the agent negotiates.
     """
+    info = profile.device_info()  # type: ignore[attr-defined]
     report = {
         "channelInfo": list(profile.channel_info()),  # type: ignore[attr-defined]
         "radioCap": list(profile.radio_cap()),  # type: ignore[attr-defined]
+        "devCap": dict(profile.dev_cap()),  # type: ignore[attr-defined]
+        "deviceMisc": dict(profile.device_misc()),  # type: ignore[attr-defined]
+        "deviceInfo": {key: info.get(key) for key in _REPORTED_DEVICE_FIELDS},
     }
     raw = json.dumps(report, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -463,19 +475,19 @@ def run_v2_adoption(
             components=components,
         )
         previous = services.state_repository.load() if managed_reconnect else None
-        current_radio_report = radio_report(services.device_profile)
-        radio_report_changed = previous is not None and previous.radio_report != current_radio_report
-        if radio_report_changed:
-            log.info("Channel list or radio caps changed since the last negotiation; negotiating instead of a rebuild")
+        current_device_report = device_report(services.device_profile)
+        device_report_changed = previous is not None and previous.device_report != current_device_report
+        if device_report_changed:
+            log.info("Device facts (channels, radio caps, region, model) changed since the last negotiation; negotiating instead of a rebuild")
         if rebuild_allowed(
             enabled=getattr(services.settings, "ecsp_rebuild", True),
             managed_reconnect=managed_reconnect,
             negotiation_config_version=negotiation_config_version,
-        ) and previous is not None and previous.inform_interval and not radio_report_changed:
+        ) and previous is not None and previous.inform_interval and not device_report_changed:
             # Without a saved INFORM schedule (a state file from an older
             # agent), negotiate once: that saves one for the next rebuild.
-            # The same when the channel list changed: only a negotiation
-            # sends it.
+            # The same when the device facts changed: only a negotiation
+            # sends them.
             # A managed EAP reconnects with a session rebuild, not a new
             # negotiation (Observed: EAP650, see rebuild.py).
             rebuild_body = request_rebuild(
@@ -598,7 +610,7 @@ def run_v2_adoption(
             portal_http_port=portal_http_port,
             portal_https_port=portal_https_port,
             inform_interval=inform_map,
-            radio_report=current_radio_report,
+            device_report=current_device_report,
         ))
         log.info(
             "Managed reconnect state saved to %s (controller=%s:%d, mac=%s); no password is persisted",
@@ -799,7 +811,7 @@ def run_v2_adoption(
                         portal_http_port=portal_http_port,
                         portal_https_port=portal_https_port,
                         inform_interval=inform_map,
-                        radio_report=current_radio_report,
+                        device_report=current_device_report,
                     ))
                 if set_errcode == CONFIG_OK:
                     log.info(

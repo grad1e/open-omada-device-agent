@@ -63,7 +63,7 @@ def load_state(
             portal_http_port=_port(raw.get("portal_http_port")),
             portal_https_port=_port(raw.get("portal_https_port")),
             inform_interval=inform_interval_map(raw.get("inform_interval")),
-            radio_report=str(raw["radio_report"]) if isinstance(raw.get("radio_report"), str) else None,
+            device_report=str(raw["device_report"]) if isinstance(raw.get("device_report"), str) else None,
         )
     except (KeyError, TypeError, ValueError) as exc:
         log.warning("Ignoring invalid managed-state file %s: %s", state_path, exc)

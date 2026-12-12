@@ -82,8 +82,10 @@ class Configuration:
 
 
 class Profile:
-    def __init__(self, channels=(36, 40, 44, 48)):
+    def __init__(self, channels=(36, 40, 44, 48), region=841, up_time=100):
         self.channels = channels
+        self.region = region
+        self.up_time = up_time
 
     def channel_info(self):
         return ({"radioId": 1, "channelList": [{"vl": ch} for ch in self.channels]},)
@@ -91,21 +93,31 @@ class Profile:
     def radio_cap(self):
         return ({"radioId": 1},)
 
+    def dev_cap(self):
+        return {"supportDfs": 0}
 
-SAVED_RADIO_REPORT = adoption.radio_report(Profile())
+    def device_misc(self):
+        return {"customizeRegion": self.region}
+
+    def device_info(self):
+        return {"model": "EAP683 UR", "modelVersion": "1.0", "firmwareVersion": "5.0.4",
+                "hardwareVersion": "1.0", "upTime": self.up_time, "cpuUti": 3}
 
 
-def _state(version=11, inform_interval=None, radio_report=SAVED_RADIO_REPORT):
+SAVED_DEVICE_REPORT = adoption.device_report(Profile())
+
+
+def _state(version=11, inform_interval=None, device_report=SAVED_DEVICE_REPORT):
     return ManagedState(
         inform_interval=inform_interval,
-        radio_report=radio_report,
+        device_report=device_report,
         version=1, mac="02:aa:bb:cc:dd:01", controller_host="192.0.2.10", controller_id=CONTROLLER_ID,
         manage_port=29814, site_id="", username="user", config_version=version, sequence_id=5,
         updated_at=0, components=("c=1",), portal_http_port=8088, portal_https_port=8843,
     )
 
 
-def _services(*, enabled=True, applied=True, inform_interval=None, profile=None, radio_report=SAVED_RADIO_REPORT):
+def _services(*, enabled=True, applied=True, inform_interval=None, profile=None, device_report=SAVED_DEVICE_REPORT):
     if inform_interval is None:
         inform_interval = {"base": 3}
     settings = SimpleNamespace(
@@ -116,7 +128,7 @@ def _services(*, enabled=True, applied=True, inform_interval=None, profile=None,
     return SimpleNamespace(
         settings=settings,
         device_profile=profile or Profile(),
-        state_repository=Repo(_state(inform_interval=inform_interval, radio_report=radio_report)),
+        state_repository=Repo(_state(inform_interval=inform_interval, device_report=device_report)),
         configuration=Configuration(applied), notifications=None, session_reset=None, portal_queries=None,
     )
 
@@ -267,9 +279,9 @@ def test_inform_schedule_survives_the_state_file(tmp_path):
     assert repo.load().inform_interval == {"base": 3, "wSettings_2G": 15}
     repo.save(_state())
     assert repo.load().inform_interval is None
-    assert repo.load().radio_report == SAVED_RADIO_REPORT
-    repo.save(_state(radio_report=None))
-    assert repo.load().radio_report is None
+    assert repo.load().device_report == SAVED_DEVICE_REPORT
+    repo.save(_state(device_report=None))
+    assert repo.load().device_report is None
 
 
 def test_state_without_a_schedule_negotiates_once(controller):
@@ -293,32 +305,47 @@ def test_new_channel_list_negotiates_once(controller):
 
     assert MessageType.REBUILD_REQUEST not in fake.types()
     assert MessageType.DEVICE_NEGOTIATION in fake.types()
-    assert services.state_repository.saved[0].radio_report == adoption.radio_report(new_profile)
+    assert services.state_repository.saved[0].device_report == adoption.device_report(new_profile)
 
 
-def test_state_without_a_radio_report_negotiates_once(controller):
+def test_state_without_a_device_report_negotiates_once(controller):
     fake = controller(rebuild_reply=REBUILD_BODY)
-    services = _services(radio_report=None)  # an older agent's state file
+    services = _services(device_report=None)  # an older agent's state file
 
     _run(services)
 
     assert MessageType.REBUILD_REQUEST not in fake.types()
-    assert services.state_repository.saved[0].radio_report == SAVED_RADIO_REPORT
+    assert services.state_repository.saved[0].device_report == SAVED_DEVICE_REPORT
 
 
-def test_rebuild_keeps_the_radio_report(controller):
+def test_rebuild_keeps_the_device_report(controller):
     fake = controller(rebuild_reply=REBUILD_BODY)
     services = _services()
 
     _run(services)
 
     assert MessageType.REBUILD_REQUEST in fake.types()
-    assert services.state_repository.saved[0].radio_report == SAVED_RADIO_REPORT
+    assert services.state_repository.saved[0].device_report == SAVED_DEVICE_REPORT
 
 
-def test_radio_report_changes_with_the_channel_list():
-    assert adoption.radio_report(Profile()) == adoption.radio_report(Profile())
-    assert adoption.radio_report(Profile()) != adoption.radio_report(Profile(channels=(36, 40)))
+def test_device_report_changes_with_the_channel_list():
+    assert adoption.device_report(Profile()) == adoption.device_report(Profile())
+    assert adoption.device_report(Profile()) != adoption.device_report(Profile(channels=(36, 40)))
+
+
+def test_device_report_follows_the_region_not_the_uptime():
+    assert adoption.device_report(Profile(up_time=5)) == adoption.device_report(Profile(up_time=9000))
+    assert adoption.device_report(Profile(region=841)) != adoption.device_report(Profile(region=276))
+
+
+def test_new_region_negotiates_once(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    services = _services(profile=Profile(region=276))
+
+    _run(services)
+
+    assert MessageType.REBUILD_REQUEST not in fake.types()
+    assert MessageType.DEVICE_NEGOTIATION in fake.types()
 
 
 def test_rebuild_result_matches_the_eap650_entry():
