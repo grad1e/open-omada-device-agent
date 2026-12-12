@@ -233,6 +233,25 @@ def _section_results(
     return results
 
 
+# Keys of a REBUILD_RESPONSE that get no result of their own.
+_REBUILD_META_KEYS = frozenset({"configVersion", "errorCode", "reset"})
+
+
+def rebuild_result_body(
+    body: Mapping[str, Any], *, errcode: int, failed_keys: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    """The ``cfgResults.setResults`` entry for a REBUILD_RESPONSE config.
+
+    After a rebuild with config, an EAP650 sent in its next INFORM an entry
+    with ``errcode`` and one ``{"errCode": n}`` per key of the reply, but no
+    ``sequenceId`` or ``configVersion`` (Observed: home EAP650, 6.3.0.112,
+    2026-12-12). Without it the controller marks every feature as failed
+    with "Device response timed out" 10 minutes later (Observed: home Jio).
+    """
+    config = {key: value for key, value in body.items() if key not in _REBUILD_META_KEYS}
+    return {"errcode": int(errcode), **_section_results(config, errcode=int(errcode), failed_keys=failed_keys)}
+
+
 def _get_response_body(
     request: dict[str, Any],
     *,

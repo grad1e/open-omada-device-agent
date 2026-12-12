@@ -224,10 +224,12 @@ Status: 🟡
 - The agent negotiates instead when it has no saved config version, when its components changed (a full sync is needed), on a first adoption, or with `OMADA_ECSP_REBUILD=false`.
 - If the controller rejects the rebuild or does not answer, the agent negotiates on every reconnect for the next hour.
 - If the config in the reply fails to apply, the next reconnect asks for a full sync.
+- When the reply holds a config, the agent reports its result in the next INFORM's `cfgResults.setResults`, as the EAP650 does. The entry has `errcode` and one `{"errCode": n}` per key of the reply, with SSID and item ids as for a SET, and no `sequenceId` or `configVersion` (Observed: home EAP650, its first INFORM after a Force Provision rebuild, 2026-12-12). A reply with no config gets no entry.
+  - Why: without it the controller waited 10 minutes, then marked every feature of the Jio as failed with "Device response timed out. (ErrorCode: ap_-6)" on the Configuration Result page (Observed: home Jio .8, Force Provision at 17:45, failures at 17:55, 2026-12-12).
 - A rebuild gets no SYSTEM_NEGOTIATION, so the agent saves `informInterval` from the last one in the managed state file and uses it on a rebuild, also after an agent restart. A state file from before this change has none: then the agent negotiates once instead of rebuilding, which saves one.
 - What the four dropped keys do:
   - `errorCode`: the result. The agent checks it before it applies anything.
-  - `reset`: Unknown. The Jio got `reset` 1 with no config (agent restart, version current) and 0 with the full config (Force Provision). The controller's own log line "reset=" is a different flag. It picks whether the controller waits for a config result (Inferred: controller 6.3.0.112 code). No controller error or timeout was seen after either reply.
+  - `reset`: Unknown. The Jio got `reset` 1 with no config (agent restart, version current) and 0 with the full config (Force Provision). The controller's own log line "reset=" is a different flag. It picks whether the controller waits for a config result (Inferred: controller 6.3.0.112 code). No controller error was logged after either reply, but the full config reply was later marked as timed out on the Configuration Result page (see above).
   - `controllerInfo`: the controller's IP, ports, ID and `rollback`. Not used: the agent already follows a controller that moves, through discovery and `/api/info`.
   - `dhcpSrvChanged`: whether the controller's DHCP server changed. Not used: it is for a gateway, not an AP.
 - The agent drops `errorCode`, `reset`, `controllerInfo` and `dhcpSrvChanged` before it applies the config. The SET parser does not know them and would fail the whole config.

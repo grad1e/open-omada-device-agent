@@ -29,9 +29,13 @@ class SetResultLedger:
         self._limit = limit
         self._entries: list[_Entry] = []
 
-    def record(self, body: dict[str, Any]) -> None:
-        """Keep a SET reply body until the controller confirms it."""
-        self._entries.append(_Entry(dict(body)))
+    def record(self, body: dict[str, Any], *, report: bool = False) -> None:
+        """Keep a SET reply body until the controller confirms it.
+
+        ``report`` sends it in the next INFORM too. A SET reply needs that
+        only after a reconnect, but a rebuild result has no reply of its own.
+        """
+        self._entries.append(_Entry(dict(body), report=report))
         del self._entries[: max(0, len(self._entries) - self._limit)]
 
     def start_session(self) -> None:

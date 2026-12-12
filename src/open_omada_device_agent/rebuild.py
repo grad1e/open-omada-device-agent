@@ -30,7 +30,8 @@ from .adoption_handlers import (
     _log_message,
     _recv_until,
 )
-from .adoption_messages import CONFIG_ERROR, CONFIG_OK, _describe_config_update
+from .adoption_messages import CONFIG_ERROR, CONFIG_OK, _describe_config_update, rebuild_result_body
+from .set_results import SET_RESULTS
 from .contexts.lifecycle.application import ManagedSessionServices
 from .device_account import remember_user_account
 
@@ -121,6 +122,8 @@ def apply_rebuild(body: Mapping[str, Any], *, services: ManagedSessionServices, 
     """Apply a REBUILD_RESPONSE: time zone, Device Account, then the config.
 
     Returns the config errcode. Nothing is sent back; an EAP sends no reply.
+    A reply with config gets its result in the next INFORM's ``cfgResults``,
+    as an EAP650 sends it.
     """
     log.info(
         "REBUILD_RESPONSE: configVersion=%r reset=%r keys=%s",
@@ -132,18 +135,20 @@ def apply_rebuild(body: Mapping[str, Any], *, services: ManagedSessionServices, 
     if not any(key not in SESSION_KEYS for key in body):
         remember_user_account(dict(body), services.settings.device_account_file, controller_id)
         return CONFIG_OK
+    failed_keys: tuple[str, ...] = ()
     try:
         # The whole body, as for a SET: its configVersion marks a full sync,
         # so SSIDs the controller no longer has are removed.
         update = parse_config_body({key: value for key, value in body.items() if key not in REPLY_ONLY_KEYS})
         log.info("Parsed REBUILD_RESPONSE config domains: %s", _describe_config_update(update))
-        errcode, _ = _apply_config_update(update, services=services)
+        errcode, failed_keys = _apply_config_update(update, services=services)
     except ValueError as exc:
         log.warning("Could not parse the config in REBUILD_RESPONSE: %s", exc)
-        return CONFIG_ERROR
+        errcode = CONFIG_ERROR
     except Exception:  # noqa: BLE001 - a bad config must not end the agent
         log.exception("Unexpected error while applying REBUILD_RESPONSE")
-        return CONFIG_ERROR
+        errcode = CONFIG_ERROR
+    SET_RESULTS.record(rebuild_result_body(body, errcode=errcode, failed_keys=failed_keys), report=True)
     if errcode == CONFIG_OK:
         remember_user_account(dict(body), services.settings.device_account_file, controller_id)
     return errcode
