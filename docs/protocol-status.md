@@ -1649,7 +1649,7 @@ Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12
 
 ### Portal query on join
 
-Status: built, phone test on hardware pending.
+Status: done.
 
 - An EAP sends message type 64 with `{"queryInfos": [{"mac", "ssid", "rid"}]}` when a client joins a portal SSID. The controller answers with type 128, `{"authedUsers": [{"mac", "rid", "ssid", "rst", ...}]}`. `rst` 1 means the guest already logged in and comes with the session's `start` and `end`. `rst` 0 means it has not. The EAP then replies with an empty type 352.
   - Observed: lab EAP225, 2026-12-11 (9 times). Home EAP650s, Controller 6.3.0.112, 2026-12-12: at 14:40:19 one EAP650 asked about a phone and got `rst` 0, and the phone then logged in there. At 14:40:35 the phone moved to the other EAP650, which asked and got `rst` 1, so the phone got no portal.
@@ -1662,7 +1662,8 @@ Status: built, phone test on hardware pending.
   - A `rst` 1 answer logs the guest in on openNDS, as a login on the AP does. A `rst` 0 answer leaves a guest at the portal alone. Before, it logged the guest out, which would restart its portal visit.
   - Only when openNDS is there and the portal is supported.
 - Not done: the agent does not send the empty type 352 after a type 128 that has no `seq`, as the EAP does. The controller has not been seen to need it.
-- Not tested on hardware: the phone walk (log in on an EAP650, clear the Jio's session, move to the Jio, expect no portal).
+- Validated (home Jio, Controller 6.3.0.112, 2026-12-12, one phone already logged in at the controller): the phone's openNDS session on the Jio was cleared by hand, then the phone turned Wi-Fi off and on. It joined at 15:07:34 and openNDS held it at the portal at 15:07:35. The agent sent type 64 at 15:07:36.087 and the controller answered `rst` 1 15 ms later. openNDS let the phone through at 15:07:36, with no login.
+- Observed: after `ndsctl deauth` by hand, a phone that stays connected is not picked up by openNDS again until it rejoins. That only happens with a manual logout.
 
 ### Reset on Forget
 
