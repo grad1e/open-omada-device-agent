@@ -1,7 +1,6 @@
 """ECSP V2 adoption, managed reconnect, configuration ACKs and informs."""
 from __future__ import annotations
 
-import ssl
 import logging
 import socket
 import time
@@ -13,6 +12,7 @@ from typing import Any
 from .inform_watchdog import InformWatchdog
 from .adapters.inbound.ecsp.crypto import calculate_md5_hash_auth, upper_md5
 
+from .adapters.inbound.ecsp.tls import open_ecsp_tls
 from .adapters.inbound.ecsp.protocol import (
     CipherType,
     MessageType,
@@ -287,33 +287,13 @@ def run_v2_adoption(
         controller_host,
         adopt_port,
     )
-    raw_sock = socket.create_connection(
-        (controller_host, adopt_port),
+    sock = open_ecsp_tls(
+        controller_host,
+        adopt_port,
         timeout=services.settings.tcp_timeout,
+        verify=services.settings.tls_verify,
+        ca_file=services.settings.tls_ca_file,
     )
-
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-    ctx.maximum_version = ssl.TLSVersion.TLSv1_2
-
-    if services.settings.tls_verify:
-        ctx.check_hostname = True
-        ctx.verify_mode = ssl.CERT_REQUIRED
-        if services.settings.tls_ca_file:
-            ctx.load_verify_locations(cafile=services.settings.tls_ca_file)
-        else:
-            ctx.load_default_certs()
-    else:
-        # Omada device-management endpoints commonly use private/self-signed
-        # certificates. Verification is therefore operator-controlled.
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-
-    sock = ctx.wrap_socket(
-        raw_sock,
-        server_hostname=controller_host,
-    )
-    sock.settimeout(services.settings.tcp_timeout)
 
     seq = 1
     started_at = time.monotonic()
