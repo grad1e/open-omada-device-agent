@@ -233,6 +233,12 @@ def detect_platform_capabilities(
         ),
         # Tools -> Network Check runs BusyBox ping/traceroute/nslookup.
         supports_network_check=_feature(values, "OMADA_CAP_NETWORK_CHECK", openwrt),
+        # Tools -> Packet Capture runs tcpdump on the SSID's interfaces.
+        supports_packet_capture=_feature(
+            values,
+            "OMADA_CAP_PACKET_CAPTURE",
+            openwrt and bool(radio_hardware) and which("tcpdump") is not None,
+        ),
         # Config -> Services -> SNMP writes /etc/config/snmpd for net-snmp.
         supports_snmp=_feature(
             values,
@@ -343,6 +349,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_client_rate_limits",
         "supports_rogue_ap_scan",
         "supports_network_check",
+        "supports_packet_capture",
         "supports_wlan_optimization",
         "supports_rf_scan",
         "supports_snmp",

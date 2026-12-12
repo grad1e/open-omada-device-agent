@@ -155,6 +155,10 @@ def ap_components_v2(
         components.update(
             {"ping": "1.0", "traceroute": "1.0", "dnslookup": "1.0", "arptable": "1.0"}
         )
+    if capabilities.supports_packet_capture:
+        # Tools -> Packet Capture (SET packageCapture) and its Download
+        # (SET transferChannel). Versions are the EAP683 UR template's.
+        components.update({"packageCapture": "1.0", "transferChannel": "1.0"})
     if capabilities.supports_snmp:
         # Controller 6.3.0.111 SET_SNMP component; the SET key is ``snmp``.
         # ``service`` >= 1.1 (ApImage.supportSnmpV3Plus) makes the controller

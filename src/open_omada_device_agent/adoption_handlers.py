@@ -266,7 +266,9 @@ def _send_get_response(
     services: ManagedSessionServices,
 ) -> tuple[int, int]:
     request_header = request.get("header") or {}
-    response_body = _get_response_body(request, errcode=CONFIG_ERROR)
+    response_body = _get_response_body(
+        request, errcode=CONFIG_ERROR, handlers=getattr(services, "get_handlers", None)
+    )
     response = build_message(
         mac=services.settings.mac,
         msg_type=MessageType.GET_RESPONSE,

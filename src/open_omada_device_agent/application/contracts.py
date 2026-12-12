@@ -49,6 +49,7 @@ class PlatformCapabilities:
     supports_client_rate_limits: bool = False
     supports_rogue_ap_scan: bool = False
     supports_network_check: bool = False
+    supports_packet_capture: bool = False
     supports_wlan_optimization: bool = False
     supports_rf_scan: bool = False
     supports_snmp: bool = False

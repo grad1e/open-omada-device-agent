@@ -1,8 +1,10 @@
 """The sole default wiring point for application ports and concrete adapters."""
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from functools import lru_cache
 import logging
 import threading
+from typing import Any, Callable
 
 from ..application.configuration import ApplyDeviceConfiguration
 from ..application.contracts import PlatformCapabilities
@@ -28,6 +30,8 @@ from ..adapters.outbound.openwrt.acl import OpenWrtAcl
 from ..adapters.outbound.openwrt.reboot import OpenWrtReboot
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
+from ..adapters.outbound.openwrt.packet_capture import OpenWrtPacketCapture
+from ..file_transfer import FileTransferChannel
 from ..adapters.outbound.openwrt.wlan_optimization import OpenWrtWlanOptimization
 from ..adapters.outbound.openwrt.rf_scan import OpenWrtRfScan
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
@@ -86,6 +90,8 @@ class AgentRuntime:
     notifications: OutboundNotifications
     # Set when the LAN address changes, so the session reconnects from it.
     session_reset: threading.Event
+    # GET keys the agent answers, with the function that builds each answer.
+    get_handlers: Mapping[str, Callable[[Any], dict[str, Any]]] = field(default_factory=dict)
 
 
 @lru_cache(maxsize=1)
@@ -252,6 +258,24 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # hostapd listens for CoA per SSID on local ports; the relay takes
         # requests on port 3799, also while the controller is away.
         CoaRelay().start()
+    def controller_ids() -> tuple[str, str] | None:
+        state = state_repository.load()
+        return (state.controller_host, state.controller_id) if state else None
+
+    packet_capture = OpenWrtPacketCapture(notifications.put, mac=profile.identity().mac.omada)
+    file_transfer = FileTransferChannel(
+        mac=settings.mac,
+        version=settings.ecsp_version,
+        ver_cap=settings.ecsp_ver_cap,
+        controller=controller_ids,
+        files=packet_capture.file,
+        verify=settings.tls_verify,
+        ca_file=settings.tls_ca_file,
+    )
+    get_handlers: dict[str, Callable[[Any], dict[str, Any]]] = {}
+    if capabilities.supports_packet_capture:
+        get_handlers["pktCapStatus"] = lambda _request: {"status": packet_capture.status()}
+
     if capabilities.supports_option82:
         # Adds Option 82 to client DHCP requests; stops dropping them within
         # 30 s if the agent stops.
@@ -282,6 +306,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 ),
                 rogue_ap_scanner,
                 OpenWrtNetworkCheck(notifications.put),
+                packet_capture,
+                file_transfer,
                 OpenWrtWlanOptimization(notifications.put),
                 OpenWrtRfScan(notifications.put),
                 ssid_rates,
@@ -334,6 +360,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         capabilities=capabilities,
         notifications=notifications,
         session_reset=session_reset,
+        get_handlers=get_handlers,
     )
 
 

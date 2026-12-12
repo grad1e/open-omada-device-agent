@@ -689,11 +689,12 @@ def run_v2_adoption(
                 except _BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring a GET_REQUEST that cannot be answered: %s", exc)
                     continue
-                log.error(
-                    "Controller GET_REQUEST key is unsupported locally: errcode=%d sequenceId=%d",
-                    get_errcode,
-                    get_sequence_id,
-                )
+                if get_errcode != CONFIG_OK:
+                    log.error(
+                        "Controller GET_REQUEST key is unsupported locally: errcode=%d sequenceId=%d",
+                        get_errcode,
+                        get_sequence_id,
+                    )
             elif msg_type in {
                 int(MessageType.NOTIFY_REQUEST),
                 int(MessageType.NOTIFY_REQUEST_V2),

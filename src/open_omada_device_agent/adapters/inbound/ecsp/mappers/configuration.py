@@ -11,8 +11,8 @@ from .....contexts.clients.domain import (
 )
 from .....contexts.device.domain import (
     MAX_UTC_OFFSET_MINUTES, MIN_UTC_OFFSET_MINUTES, TIME_ZONE_BASE, DaylightSaving,
-    LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
-    WifiControlLedConfig,
+    LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
+    TimeZoneSetting, TransferChannelRequest, WifiControlLedConfig,
 )
 from .....contexts.networking.url_filter import UrlFilterChange, UrlFilterRule, UrlFilterRuleChange
 from .....contexts.networking.acl import (
@@ -143,6 +143,8 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "portalFreePolicyConfig",
     "rogueApScan",
     "system",
+    "packageCapture",
+    "transferChannel",
     "channelDeploy",
     "rfScan",
     "ppskV3",
@@ -260,6 +262,8 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         rogue_ap_scan=body.get("rogueApScan") is not None,
         system=_parse_system(body.get("system")),
         network_checks=_parse_network_checks(body),
+        packet_capture=_parse_packet_capture(body.get("packageCapture")),
+        transfer_channel=_parse_transfer_channel(body.get("transferChannel")),
         channel_deploy=_parse_channel_deploy(body.get("channelDeploy")),
         rf_scan=_parse_rf_scan(body.get("rfScan")),
         snmp=_parse_snmp(body.get("snmp")),
@@ -546,6 +550,46 @@ def _parse_network_checks(body: Mapping[str, Any]) -> tuple[NetworkCheckRequest,
             )
         )
     return tuple(requests)
+
+
+PACKET_CAPTURE_OPERATIONS = ("start", "stop")
+
+
+def _parse_packet_capture(raw: Any) -> PacketCaptureRequest | None:
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "packageCapture")
+    operation = str(data.get("operation") or "")
+    if operation not in PACKET_CAPTURE_OPERATIONS:
+        raise ValueError(f"unsupported packageCapture operation {operation!r}")
+    info = data.get("captureInfo")
+    info = info if isinstance(info, Mapping) else {}
+    interface = str(info.get("interface") or "")
+    return PacketCaptureRequest(
+        operation=operation,
+        cmd_id=str(data.get("nid") or ""),
+        duration=_optional_int(info.get("duration")),
+        total_size=_optional_int(info.get("totalSize")),
+        packet_size=_optional_int(info.get("packageSize")),
+        interface=interface,
+        # Observed: a wired capture sends captureMode and "LAN Port"; a
+        # wireless one sends channel and the SSID name.
+        wired="captureMode" in info and "channel" not in info,
+        radio_id=_optional_int(info.get("channel")),
+    )
+
+
+def _parse_transfer_channel(raw: Any) -> TransferChannelRequest | None:
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "transferChannel")
+    port = _optional_int(data.get("port"))
+    token = data.get("token")
+    if port is None or not 0 < port < 65536:
+        raise ValueError("transferChannel has no valid port")
+    if not isinstance(token, str) or not token:
+        raise ValueError("transferChannel has no token")
+    return TransferChannelRequest(port=port, token=token, encrypted=bool(data.get("aesKey")))
 
 
 def _parse_radio_config(band: RadioBand, raw: Any) -> RadioConfig:

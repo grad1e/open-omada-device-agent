@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from typing import Any, Callable
 
 from .adapters.inbound.ecsp.mappers.configuration import KNOWN_COMMON_KEYS
@@ -232,7 +233,17 @@ def _section_results(
     return results
 
 
-def _get_response_body(request: dict[str, Any], *, errcode: int = CONFIG_ERROR) -> dict[str, Any]:
+def _get_response_body(
+    request: dict[str, Any],
+    *,
+    errcode: int = CONFIG_ERROR,
+    handlers: Mapping[str, Callable[[Any], dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Answer a GET; keys with a handler get its result, any other key fails it.
+
+    Observed (lab EAP225): ``{"pktCapStatus": {"getStatus": 1}}`` is answered
+    ``{"sequenceId", "errcode": 0, "pktCapStatus": {"status": 1}}``.
+    """
     body = request.get("body") or {}
     if not isinstance(body, dict):
         raise RuntimeError("GET_REQUEST body is not an object")
@@ -240,6 +251,12 @@ def _get_response_body(request: dict[str, Any], *, errcode: int = CONFIG_ERROR) 
     if sequence_id is None:
         raise RuntimeError("GET_REQUEST is missing sequenceId")
     request_keys = tuple(sorted(key for key in body if key != "sequenceId"))
+    handlers = handlers or {}
+    if request_keys and all(key in handlers for key in request_keys):
+        answered: dict[str, Any] = {"sequenceId": int(sequence_id), "errcode": CONFIG_OK}
+        for key in request_keys:
+            answered[key] = handlers[key](body[key])
+        return answered
     response: dict[str, Any] = {
         "sequenceId": int(sequence_id),
         "errcode": int(errcode),
