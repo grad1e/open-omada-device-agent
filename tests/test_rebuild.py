@@ -261,3 +261,49 @@ def test_state_without_a_schedule_negotiates_once(controller):
 
     assert MessageType.REBUILD_REQUEST not in fake.types()
     assert services.state_repository.saved[0].inform_interval == {"base": 3, "chanRec": 6}
+
+
+def test_rebuild_result_matches_the_eap650_entry():
+    from open_omada_device_agent.adoption_messages import rebuild_result_body
+
+    body = dict(REBUILD_BODY, ssid_2G={"ssid": [{"id": 7, "name": "lab-test"}]})
+    result = rebuild_result_body(body, errcode=0)
+
+    assert result["errcode"] == 0
+    assert not {"configVersion", "errorCode", "reset", "sequenceId"} & result.keys()
+    assert result["controllerInfo"] == {"errCode": 0}
+    assert result["dst"] == {"errCode": 0}
+    assert result["ssid_2G"] == {"errCode": 0, "ssid": [{"id": 7, "errCode": 0}]}
+
+
+@pytest.fixture
+def ledger(monkeypatch):
+    from open_omada_device_agent.set_results import SetResultLedger
+
+    fresh = SetResultLedger()
+    monkeypatch.setattr(rebuild, "SET_RESULTS", fresh)
+    return fresh
+
+
+def test_rebuild_result_goes_in_the_next_inform(ledger):
+    rebuild.apply_rebuild(REBUILD_BODY, services=_services(), controller_id=CONTROLLER_ID)
+
+    assert ledger.needs_reply()
+    [entry] = ledger.take_for_inform(5)
+    assert entry["errcode"] == 0
+    assert entry["common"] == {"errCode": 0}
+    ledger.confirm(5)
+    assert len(ledger) == 0
+
+
+def test_failed_rebuild_config_reports_the_error(ledger):
+    rebuild.apply_rebuild(REBUILD_BODY, services=_services(applied=False), controller_id=CONTROLLER_ID)
+
+    [entry] = ledger.take_for_inform(5)
+    assert entry["errcode"] != 0
+
+
+def test_rebuild_without_config_records_nothing(ledger):
+    rebuild.apply_rebuild({"errorCode": 0, "reset": 1}, services=_services(), controller_id=CONTROLLER_ID)
+
+    assert len(ledger) == 0
