@@ -37,6 +37,10 @@ from .device_account import remember_user_account
 log = logging.getLogger("open_omada.adoption")
 
 # Keys of REBUILD_RESPONSE that are not SET keys.
+# Keys only a REBUILD_RESPONSE has. The SET parser does not know them and
+# fails the whole config on them (Observed: home Jio, 2026-12-12,
+# "unsupported keys: errorCode,reset").
+REPLY_ONLY_KEYS = frozenset({"errorCode", "reset", "controllerInfo", "dhcpSrvChanged"})
 SESSION_KEYS = frozenset(
     {"configVersion", "errorCode", "reset", "timeSetting", "dst", "userAccount", "controllerInfo", "dhcpSrvChanged"}
 )
@@ -131,7 +135,7 @@ def apply_rebuild(body: Mapping[str, Any], *, services: ManagedSessionServices, 
     try:
         # The whole body, as for a SET: its configVersion marks a full sync,
         # so SSIDs the controller no longer has are removed.
-        update = parse_config_body(body)
+        update = parse_config_body({key: value for key, value in body.items() if key not in REPLY_ONLY_KEYS})
         log.info("Parsed REBUILD_RESPONSE config domains: %s", _describe_config_update(update))
         errcode, _ = _apply_config_update(update, services=services)
     except ValueError as exc:

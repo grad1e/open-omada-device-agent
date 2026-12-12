@@ -131,6 +131,7 @@ def _run(services, *, managed_reconnect=True, version=11):
 REBUILD_BODY = {
     "configVersion": 18, "errorCode": 0, "reset": True, "controllerInfo": {"rollback": 0},
     "dhcpSrvChanged": {"enable": False}, "dst": {"enable": 0},
+    "timeSetting": {"timeZone": 0},
     "common": {"name": "YXAtdGVzdA=="},
 }
 
@@ -202,10 +203,12 @@ def test_apply_rebuild_applies_a_full_sync():
     assert command.config_version == 18
     assert command.wlan_lists_complete
     assert command.common is not None
+    assert not command.unhandled_keys
 
 
 def test_apply_rebuild_with_only_session_keys_changes_nothing():
     services = _services()
     body = {key: value for key, value in REBUILD_BODY.items() if key != "common"}
     assert rebuild.apply_rebuild(body, services=services, controller_id=CONTROLLER_ID) == 0
-    assert services.configuration.commands == []
+    # Only the site time zone is applied, not a config.
+    assert [c.time_zone is not None for c in services.configuration.commands] == [True]
