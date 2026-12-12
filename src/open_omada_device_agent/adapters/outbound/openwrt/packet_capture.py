@@ -56,6 +56,14 @@ _IW_SSID = re.compile(r"^\s*ssid\s(.*)$")
 _IW_FREQ = re.compile(r"^\s*channel\s+\d+\s+\((\d+)\s*MHz\)")
 
 
+def iw_unescape(text: str) -> str:
+    """Undo ``iw``'s ``\\xNN`` escapes (non-printable bytes, a backslash, edge spaces)."""
+    if "\\x" not in text:
+        return text
+    raw = re.sub(r"\\x([0-9a-fA-F]{2})", lambda m: chr(int(m.group(1), 16)), text)
+    return raw.encode("latin-1", "replace").decode("utf-8", "replace")
+
+
 def radio_id_for(frequency_mhz: int) -> int:
     """Omada radio id for a frequency: 0 = 2.4 GHz, 1 = 5 GHz, 3 = 6 GHz."""
     if frequency_mhz < 3000:
@@ -77,7 +85,7 @@ def ssid_interfaces(iw_dev_output: str, ssid: str, radio_id: int | None = None) 
             continue
         match = _IW_SSID.match(line)
         if match:
-            entries[-1]["ssid"] = match.group(1)
+            entries[-1]["ssid"] = iw_unescape(match.group(1))
             continue
         match = _IW_FREQ.match(line)
         if match:
