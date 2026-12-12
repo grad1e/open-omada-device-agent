@@ -9,7 +9,7 @@ from typing import Any
 
 from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
-from ....contexts.portal.domain import PortalFreePolicy
+from ....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .uci import active_wlans
 from .command_runner import CommandRunner
 from ....application.contracts import PlatformCapabilities
@@ -38,6 +38,13 @@ class OpenWrtPortalRuntime:
         self._runner = runner
         self._controller_host = controller_host
         self._opennds_applied: dict[str, str] = {}
+        # The portal policy from the last SET that carried one (every full
+        # sync does). A SET that only adds a
+        # portal SSID carries no policy, and a full sync with no portal SSID
+        # leaves openNDS as it was. Without this, openNDS kept a redirect to
+        # the controller it had before (Observed, 2026-12-12).
+        self._free_policy: PortalFreePolicy | None = None
+        self._portal_configs: tuple[PortalConfiguration, ...] = ()
         self._interface = config.PORTAL_INTERFACE if interface is None else interface
         self._redirect_port = (
             config.PORTAL_REDIRECT_PORT if redirect_port is None else redirect_port
@@ -68,9 +75,15 @@ class OpenWrtPortalRuntime:
         capabilities: PlatformCapabilities,
     ) -> PortalRuntimeResult:
         needs_portal_wlan = _needs_portal_runtime(update, capabilities)
+        carries_policy = update.portal_free_policy is not None or bool(update.portal_configs)
+        if carries_policy:
+            self._free_policy = update.portal_free_policy
+            self._portal_configs = tuple(update.portal_configs)
         needs_opennds_policy = capabilities.has_opennds and (
-            update.portal_free_policy is not None
-            or bool(update.portal_configs)
+            carries_policy
+            # Rebuild from the stored policy so the redirect follows the
+            # controller that manages the AP now.
+            or (needs_portal_wlan and bool(self._controller_host()))
         )
         if not needs_portal_wlan and not needs_opennds_policy:
             return PortalRuntimeResult(applied=True, changed=False)
@@ -93,8 +106,8 @@ class OpenWrtPortalRuntime:
                 return PortalRuntimeResult(applied=True, changed=started.changed)
             result = self._opennds().apply(
                 opennds_portal_policy_from_omada_config(
-                    free_policy=update.portal_free_policy,
-                    portal_configs=update.portal_configs,
+                    free_policy=self._free_policy,
+                    portal_configs=self._portal_configs,
                     controller_host=self._controller_host(),
                 )
             )
