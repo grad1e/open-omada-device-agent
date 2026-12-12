@@ -93,8 +93,12 @@ class OpenWrtWirelessTelemetry:
         thermal: Path = Path("/sys/class/thermal"),
         clock: Any = time.monotonic,
         streams: Mapping[RadioBand, int] | None = None,
+        region: int | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
+        # ``wSettings_*.region``: an EAP225 sends the same code there as
+        # ``customizeRegion`` at adoption (Observed: 841 in both).
+        self._region = region
         # Spatial streams per band (from ``iw list``), for ``txR``.
         self._streams = dict(streams or {})
         self._station_counter_totals = RadioCounterTotals()
@@ -127,6 +131,10 @@ class OpenWrtWirelessTelemetry:
         )
         self._merge_live_radio_state(payload, status)
         payload.update(self._wifi_rates(payload))
+        if self._region is not None:
+            for key, value in payload.items():
+                if key.startswith("wSettings_") and isinstance(value, dict):
+                    value["region"] = self._region
         return payload
 
     def _wifi_rates(self, payload: Mapping[str, object]) -> dict[str, int]:

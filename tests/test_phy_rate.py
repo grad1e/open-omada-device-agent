@@ -65,3 +65,10 @@ def test_telemetry_uses_the_live_width_and_the_band_streams():
 def test_no_txr_without_stream_counts():
     payload = OpenWrtWirelessTelemetry(_Runner()).collect()
     assert "txR" not in payload["wSettings_5G"]
+
+
+def test_wsettings_carry_the_region_code():
+    payload = OpenWrtWirelessTelemetry(_Runner(), region=841).collect()
+    assert payload["wSettings_5G"]["region"] == 841
+    assert payload["wSettings_2G"]["region"] == 841
+    assert "region" not in OpenWrtWirelessTelemetry(_Runner()).collect()["wSettings_5G"]

@@ -144,7 +144,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             "; ".join(bootstrap_result.warnings),
         )
     wireless_telemetry = OpenWrtWirelessTelemetry(
-        streams={hardware.band: hardware.streams for hardware in capabilities.radio_hardware}
+        streams={hardware.band: hardware.streams for hardware in capabilities.radio_hardware},
+        region=settings.customize_region,
     )
     rogue_ap_scanner = OpenWrtRogueApScanner()
     client_snooper = BridgeClientSnooper(settings.client_snoop_interfaces)
