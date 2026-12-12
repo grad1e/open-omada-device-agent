@@ -195,6 +195,7 @@ Status: ✅
 
 ### Device negotiation
 
+- Unknown: the controller marks devices on legacy firmware with a "!" and says they will not be supported from controller 6.4. Adoption on 6.4.0.41 works (see below), but whether a Jio shows the "!" was not checked.
 Status: ✅
 
 - The agent reports a conservative AP component map.
@@ -482,6 +483,7 @@ Status: 🟡
 #### Wi-Fi key and cipher
 
 - The Wi-Fi key must be 8-63 bytes or 64 characters (Observed: OpenWrt 25.12 `ap.uc`/`hostapd.sh` fail the interface with `INVALID_WPA_PSK` otherwise).
+- Unknown: when a bad key fails one interface, whether the other SSIDs on the same radio go down with it.
 - A 64-character key must be hex, since hostapd reads it as a raw PSK, and a line break or NUL is refused because hostapd's config is line based (Inferred).
 - Such keys are refused without echoing them.
   - Unknown: whether WPA3 clients can join a WPA2-PSK/WPA3-SAE SSID whose key is a 64-hex raw PSK.
@@ -948,6 +950,7 @@ Status: 🟡
 - Each SSID item is logged with its index, name, `operation` and field names, never the values.
 - On an incremental add, the per-radio SSID limit also counts the agent SSIDs the SET does not carry (an OWE SSID takes two slots).
 - Observed (lab, 6.3.0.112): the controller lets you add more SSIDs than the AP's `supportSsidNum`. It counted an OWE SSID, a plain SSID and a third plain SSID as 4 and allowed them, but the AP needs 5 slots.
+- Known limit (Observed: lab, 6.3.0.112): once the controller lowered a Jio's SSID limit to 1, it kept showing 1 after the Jio reported 4 again. The limit hint in the UI can be wrong. How to reset it is Unknown.
 - An add or edit that does not fit is refused: the SET gets a failed response that names the SSID, band, limit and slots used, and nothing on the AP changes (Observed, lab 6.3.0.112: the agent logged `does not fit`, the AP kept its 4 slots, and the controller log showed a failed set request).
 - A full sync that lists more SSIDs than fit applies everything that fits and then fails the SET with the same message.
   - Validated (lab, 6.3.0.112): with an OWE SSID and two plain SSIDs filling 4 slots and a fifth SSID in the controller, a Force Provision ran `wifi reload` (the batch was applied), kept the 4 SSIDs that fit, and answered errcode 1 naming the left-out SSID.
@@ -1533,6 +1536,9 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
+- [Full sync reloads Wi-Fi with no change](#full-sync-reloads-wi-fi-with-no-change)
+- [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)
+- [Disable Hardware Reset](#disable-hardware-reset)
 
 ### Controller in another subnet
 
@@ -1651,6 +1657,7 @@ Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12
 
 - GET: the controller sent one `GET_REQUEST` in four days, to the EAP225: `{"pktCapStatus": {"getStatus": 1}}`, when the Packet Capture tool was opened. The EAP answered `{"errcode": 0, "pktCapStatus": {"status": 0}}`. The agent has no packet capture and answers unsupported, which is right (Rule 3).
 - NOTIFY: the controller sent none to either AP. Both APs send their own `NOTIFY_REQUEST` (subject 2, `rfScan`) for WLAN Optimization. The agent's scan results carry an extra `rid`, which the EAP's do not. The controller took both.
+- Observed (lab, 6.3.0.112): the controller once logged a NullPointerException after a channel scan. It came from the web API layer (a UI request), not from the AP's messages. Whether it repeats is Unknown.
 - So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. [Portal query on join](#portal-query-on-join) is now built (below). The other two need nothing (checked 2026-12-12, lab controller 6.3.0.112 and EAP225):
   - Config request (type 36864, `{"configVersion": <n>}`, answered by type 40960). The EAP225 sends it only after a quick reconnect that skips DEVICE_NEGOTIATION, right after an `INFORM_TMO` (Observed: 4 times in 4 days). The agent always reconnects with a full negotiation that carries its `configVersion`, and after a 4-minute controller pause the controller sent it no SET and no error (Validated: lab Jio). So the agent has no need to ask.
   - Link-state REPORT (type 0x150000). The EAP225 sends its connection-state history (`reportData`: a `state` list of `{timestamp, prevState, curState, eventCauseStr}`) every few hours. The controller does not store it or show it anywhere: no device log entry, no API, no reply. It only passes it on to TP-Link's analytics service, and only when the User Experience Improvement Program is on (Inferred from the controller's handling, and the lab device log showed nothing after both APs lost the controller for 4 minutes: Observed). Sending it would only send the agent's data to TP-Link, so the agent does not. The EAP's firmware upgrade messages are left out on purpose: the agent never upgrades (Rule 1).
@@ -1750,6 +1757,8 @@ What would unblock it:
 - A concrete switch target to test against (est. one day for the refactor).
 
 ### 160 MHz and DFS under country IN
+
+- `supportDfs` is sent as 7 when the AP has DFS channels, copied from the EAP650. What each bit means is Unknown.
 
 Why it is parked:
 
@@ -2062,6 +2071,46 @@ What would unblock it (est. 2 h research per option, then 1 to 3 h to build):
 1. Find what makes the controller send each option, then capture the SET.
 2. Build on OpenWrt: rate limits with nftables (the client rate limiter exists), EoGRE with `gretap`, Wi-Fi Calling with DSCP marking. Enhanced IoT needs a real EAP to see what it changes.
 
+### Full sync reloads Wi-Fi with no change
+
+Why it is parked:
+
+- Every full sync (Force Provision, or a reconnect) writes the whole SSID and radio config with `uci batch`, commits it and runs `wifi reload`, even when nothing changed. The agent then logs `changed=True`.
+- Observed (home Jio, 2026-12-12): a second Force Provision left `uci show network`, `uci show wireless` and both files byte for byte the same, but the files were written again and hostapd logged "Reload all interfaces".
+- No client was dropped. A phone stayed connected through the reload. So the cost is two flash writes per full sync and a misleading log line.
+- Skipping the reload means changing the path every SSID change goes through. If the check misses a real change, the change is not applied. That risk is larger than the gain today.
+
+What would unblock it (est. 2 h with tests):
+
+1. Run the batch without its `commit` lines, compare `uci show` of the changed configs before and after, and run `uci revert` when they match.
+2. Commit and reload only when they differ. Unit tests for both paths, then a Force Provision on a lab AP to confirm no reload and no file write.
+
+### Missing lan info for a wired AP
+
+Why it is parked:
+
+- The controller logs `Missing lan info for wired ap <MAC>` and `wire info of ap is null` for each Jio (Observed: home controller, 6.3.0.112, 2026-12-12). It does not log them for the EAPs.
+- Nothing visible fails. IP Settings, Fixed IP and Management VLAN all worked on a Jio after these warnings.
+- Which INFORM key or component fills this "lan info" is Unknown. The EAPs may report their wired uplink (port, speed) in a key the agent does not send.
+
+What would unblock it (est. 1 to 2 h):
+
+1. Find the class that logs the warning in the controller jars and read which field it reads. Keep notes outside the repository (Rule 1).
+2. Compare with the EAP225's INFORM in the controller log, then add the key if the agent can fill it truthfully.
+
+### Disable Hardware Reset
+
+Why it is parked:
+
+- The EAP225 shows a "Disable Hardware Reset" option in the device's Config → General. The Jio does not (Observed: home controller, 6.3.0.112, 2026-12-12).
+- The controller likely shows it from a component or devCap flag the agent does not report (Inferred). Which one is Unknown.
+- On OpenWrt this would mean turning off the reset button. Rule 5 says the AP should act like an EAP, but a disabled button makes a locked-out AP harder to recover, so it needs an `OMADA_CAP_*` switch and care.
+
+What would unblock it (est. 1 h research, then 2 h to build):
+
+1. Find the flag in the EAP225's adopt data and the SET key the controller sends when the option is saved.
+2. Decide how to disable the button on OpenWrt (for example the `/etc/rc.button/reset` handler) and how to undo it.
+
 ## Waiting for a real EAP or switch
 
 Most of these need a real Omada EAP or switch, a second AP, or an uplink that
@@ -2120,6 +2169,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - Done: which chassis ID and capabilities an Omada switch sees for the AP (see [LLDP](#lldp)).
 - Left: with the AP cabled to an Omada switch, do the switch's chassis ID, port and capabilities show for the AP in the controller UI, and do they clear after LLDP Off? (est. 10 min).
+- Left: the system name. The Jios send `OpenWrt`, an EAP sends its controller name. Find which SET key or setting carries the name to an EAP (none was seen to an EAP650), then set lldpd's `lldp_hostname` from it (est. 1 h).
 
 ### 802.11 Rate Control on the air
 

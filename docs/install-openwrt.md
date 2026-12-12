@@ -146,6 +146,8 @@ radio (see [protocol status](protocol-status.md#site-roaming-settings-wireless-f
 - If the swap fails, `wpad-basic` stays (apk swaps both in one step; with
   opkg both packages are downloaded first and `wpad-basic` is put back).
 - The agent keeps usteer stopped until the controller turns Band Steering on.
+- After the swap, `apk` keeps `!wpad-basic-mbedtls` in its package list, so a later `apk add wpad-basic-mbedtls` is blocked until you remove that line (Observed: OpenWrt 25.12).
+- The `opkg` paths (OpenWrt 24.10 and older) are covered by unit tests only. They have not run on an AP. The plan is to drop `opkg` support once OpenWrt 24.10 reaches end of life.
 - To keep `wpad-basic`, pass `--keep-wpad-basic`. Set `OMADA_CAP_ROAMING=false`
   to leave usteer alone and turn off all site roaming settings.
 
