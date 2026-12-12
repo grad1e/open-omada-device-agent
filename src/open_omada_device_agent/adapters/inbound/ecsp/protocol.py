@@ -51,6 +51,9 @@ class MessageType(IntEnum):
     VERIFY_RESULT_ACK = 0x100009
     INIT_SYNC_RESULT_ACK = 0x10000A
     REPORT = 0x150000
+    # Packet capture Download, on the transfer connection (Observed: lab EAP225).
+    FILE_TRANSFER_REQUEST_V2 = 0x160000
+    FILE_TRANSFER_RESPONSE_V2 = 0x170000
 
 
 class CipherType(IntEnum):

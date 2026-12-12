@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Tools → Packet Capture on an SSID: the agent runs `tcpdump` and sends the
+  file when you click Download. Needs `tcpdump`; `OMADA_CAP_PACKET_CAPTURE=false`
+  turns it off. Wired capture is not supported.
 - INFORM `lanTraffic` carries `rxRP` and `txRP` (0), as an EAP225 sends them.
 - INFORM `radioTraffic_*` `txRP` (retried frames) and the clients' dropped
   frames in `rxDP`, as running totals per radio. Both were always 0.

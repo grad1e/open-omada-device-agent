@@ -40,6 +40,43 @@ class NetworkCheckRequest:
 
 
 @dataclass(frozen=True)
+class PacketCaptureRequest:
+    """Network Tools -> Packet Capture (SET key ``packageCapture``).
+
+    Observed (lab EAP225, Controller 6.3.0.112): ``{"nid", "captureInfo":
+    {"duration", "totalSize", "packageSize", "interface", "captureMode" |
+    "channel"}, "operation": "start"}``. ``interface`` is "LAN Port" for a
+    wired capture or the SSID name for a wireless one.
+    """
+
+    operation: str
+    cmd_id: str = ""
+    duration: int | None = None
+    total_size: int | None = None
+    packet_size: int | None = None
+    interface: str = ""
+    wired: bool = False
+    # Wireless only: the radio, 0 = 2.4 GHz, 1 = 5 GHz (Observed: lab Jio).
+    radio_id: int | None = None
+
+
+@dataclass(frozen=True)
+class TransferChannelRequest:
+    """SET key ``transferChannel``: open the file transfer connection.
+
+    Observed (lab EAP225): ``{"port": 29815, "token"}``, plus ``aesKey`` and
+    ``iv`` for an EAP paired with an encrypted session.
+    """
+
+    port: int
+    token: str
+    encrypted: bool = False
+
+    def __repr__(self) -> str:  # never log the token
+        return f"TransferChannelRequest(port={self.port}, encrypted={self.encrypted})"
+
+
+@dataclass(frozen=True)
 class LldpConfig:
     """SET key ``lldp``: the controller resolves the per-AP/site setting to on or off."""
 

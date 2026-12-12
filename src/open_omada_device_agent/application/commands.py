@@ -4,8 +4,8 @@ from typing import Any, Mapping
 
 from ..contexts.clients.domain import ClientAuthConfig, ClientControlOperation, ClientRateConfig
 from ..contexts.device.domain import (
-    LedConfig, LldpConfig, NetworkCheckRequest, SnmpConfig, SystemCommand, TimeZoneSetting,
-    WifiControlLedConfig,
+    LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
+    TimeZoneSetting, TransferChannelRequest, WifiControlLedConfig,
 )
 from ..contexts.networking.acl import AclChange
 from ..contexts.networking.url_filter import UrlFilterChange
@@ -51,6 +51,8 @@ class ApplyDeviceConfigurationCommand:
     rogue_ap_scan: bool = False
     system: SystemCommand | None = None
     network_checks: tuple[NetworkCheckRequest, ...] = ()
+    packet_capture: PacketCaptureRequest | None = None
+    transfer_channel: TransferChannelRequest | None = None
     channel_deploy: tuple[ChannelDeployRequest, ...] = ()
     rf_scan: RfScanRequest | None = None
     snmp: SnmpConfig | None = None

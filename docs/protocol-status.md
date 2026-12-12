@@ -34,6 +34,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | EAP ACL | 🟡 Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
 | EAP URL filtering | 🧪 Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries | [EAP URL filtering](#eap-url-filtering) |
 | Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
+| Packet Capture (Tools) | 🟡 Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused |
 | IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
 | Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
@@ -110,6 +111,7 @@ identifiers are known.
 | [802.11 Rate Control](#80211-rate-control) | 🟡 |
 | [Radio advanced](#radio-advanced) | 🟡 |
 | [Network Check](#network-check) | 🟡 |
+| [Packet Capture](#packet-capture) | 🟡 |
 | [SNMP](#snmp) | 🟡 |
 | [LLDP](#lldp) | 🟡 |
 | [Site time zone](#site-time-zone) | 🟡 |
@@ -1219,6 +1221,26 @@ Status: 🟡
 - Output goes back as plain `NOTIFY_REQUEST` (type 80; `NOTIFY_REQUEST_V2` from an AP is rejected with "Not supported device type: ap") with `sub=5` (TROUBLESHOOTING), `nre=1`, `ctnt={cmdId, troubleshooting{msg, bof, seq, finish}}`.
 - `msg` must be base64 because the UI decodes it with `atob` (Validated: lab, 6.3.0.111).
 
+### Packet Capture
+
+Status: 🟡
+
+- Network Tools → Packet Capture, wireless only. `OMADA_CAP_PACKET_CAPTURE` (on when `tcpdump` is installed) reports components `packageCapture` and `transferChannel` (`1.0`, as an EAP683 UR template lists).
+- SET `packageCapture` {`nid`, `captureInfo` {`duration`, `totalSize`, `packageSize`, `interface`, `channel`}, `operation` "start" or "stop"}. For a wireless capture `interface` is the SSID name and `channel` is the radio (0 = 2.4 GHz, 1 = 5 GHz) (Observed: lab Jio, Controller 6.3.0.112). A wired capture sends `captureMode` and "LAN Port" instead (Observed: EAP225).
+- The agent runs `tcpdump -i <interface> -s <packageSize> -U -w ...` on each interface with that SSID on that radio, for `duration` seconds or until `totalSize` bytes, then trims the pcap to `totalSize` at a packet boundary.
+- GET `pktCapStatus` {`getStatus`: 1} is answered `{"status": 1}` while capturing and 0 after (Observed: EAP225).
+- When done, the agent sends NOTIFY (type 80) `sub` 6 `ctnt` {`cmdId` (the `nid`), `type` 1, `errCode`, `fileInfos` {`fileName` "<MAC>_<yyyy-mm-dd-hh-mm>.tgz", `filePath`, `fileSize`, `md5`}}. The `.tgz` holds one pcap per interface. It is kept in memory for 10 minutes.
+- Download, seen on the EAP225 first (Observed, 2026-12-12):
+  1. SET `transferChannel` {`port` 29815, `token`}. A paired EAP also gets `aesKey` and `iv`; the agent refuses that form.
+  2. The AP opens a second ECSP TLS connection to that port and sends PRE_CONNECT_INFO {`token`}. The controller answers `{"errCode": 0}`. Only then does the AP answer the SET.
+  3. The controller asks for 512 KiB parts with type 0x160000 {`fileTransfer` {`fileName`, `filePath`, `startIndex`, `endIndex` (the last byte), `partition`}}.
+  4. The AP answers each with type 0x170000 {`errcode` 0, `fileTransfer` {`fileName`, `fileType` "tgz", `compression` "tar", `partition`, `errCode`, `data` (base64)}}.
+- The agent serves only the file it made, by name, and closes the connection after 60 s with no request.
+- Validated (lab Jio, Controller 6.3.0.112, 2026-12-12): a 10 s capture on grad1e-test 5 GHz ran on `phy1-ap0` only. Download saved a 661-byte `.tgz` whose MD5 matched the NOTIFY. A capture with random UDP traffic (1.17 MB file, before the trim was added) came down in three parts (0–524287, 524288–1048575, 1048576–end) with a matching MD5. The controller logged no errors from it.
+- Validated (same day): with the trim, a capture with random traffic stopped at the 1 MiB limit (1003425-byte `.tgz`). Stop after 12 s of a 30 s capture sent `{"operation": "stop"}`; the agent ended `tcpdump` within 1 s and sent the NOTIFY.
+- Not tested: a capture of both bands of one SSID at once (the UI asks for one band).
+- Known limits: wired capture is refused (the controller lists no LAN port for the Jio). Stream mode and capture filters are not supported.
+
 ### SNMP
 
 Status: 🟡
@@ -1466,7 +1488,7 @@ Parity order. These can be closed with the lab controller's `server.log` and the
 3. Done 2026-12-12: WLAN schedule while the controller is down. The EAP225 keeps its schedule, and now the agent does too (see [WLAN schedule](#wlan-schedule)).
 4. Done 2026-12-12: EAP ACL IPv6 rules and port groups, sent by the controller and loaded on the Jio (see [EAP ACL](#eap-acl)).
 
-5. Done 2026-12-12: the six never-captured SET keys an EAP683 UR can get (see [SET keys not seen yet](#set-keys-not-seen-yet)). Nothing to build without Daryl: packet capture, the remote terminal and mesh are parked below.
+5. Done 2026-12-12: the six never-captured SET keys an EAP683 UR can get (see [SET keys not seen yet](#set-keys-not-seen-yet)). Packet capture is now built (see [Packet Capture](#packet-capture)). The remote terminal and mesh are parked below.
 
 Items that need a phone, a VLAN uplink or a switch come next.
 
@@ -1474,7 +1496,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [Portal query on join](#portal-query-on-join)
 - [Config request after a reconnect](#config-request-after-a-reconnect)
 - [Link-state REPORT](#link-state-report)
-- [Packet capture](#packet-capture)
 - [Remote terminal](#remote-terminal)
 - [Mesh](#mesh)
 
@@ -1819,7 +1840,7 @@ Captured on 2026-12-12 with a test build that reported the six components (lab J
 
 - `lanPortSettings`, `bindVlans`: never sent, to the EAP225 or the test build, in four days of controller logs (Observed). An AP with one LAN port and an empty `lanVlanPorts` gets nothing to set. Nothing to build.
 - `ldap`: never sent. An LDAP profile alone sends nothing. A portal with External LDAP Server sends only an SSID change with `portal` true and `authType` 15 (Observed), and the controller checks the user with the LDAP server itself (Inferred). The agent applied that SSID with no error. Nothing to build. See [Captive portal](#captive-portal).
-- `packageCapture`: sent when a capture starts. Parked, see [Packet capture](#packet-capture).
+- `packageCapture`: sent when a capture starts. Built, see [Packet Capture](#packet-capture).
 - `terminalSetting`: sent when a terminal session opens. Parked, see [Remote terminal](#remote-terminal).
 - `mesh`: sent in the full sync. Parked, see [Mesh](#mesh).
 
@@ -1828,38 +1849,6 @@ Keys looked at on 2026-12-10 (Controller 6.3.0.112). The controller sends each o
 - `multicastRateLimit` (component `multicastRateLimit`): packets-per-second limits per frame type. With a test build that reported the component, a full sync sent the site's default (Observed): `{"enable": false, "arp": false, "arpPps": 256, "nd", "ndPps", "igmp", "igmpPps", "dhcp", "dhcpPps", "dhcpv6", "dhcpv6Pps", "mdns", "mdnsPps", "otherbcast", "otherbcastPps": 64, "othermcast", "othermcastPps": 64}`. No page in the lab controller sets it (searched the SSID, LAN, device and feature search pages), so a change cannot be captured or tested. Unblock: find where a controller sets it (another version, or the API), then build it with an nft `limit rate N/second` per frame type on the SSID interfaces (est. 2 h).
 - `loadBalance` (component `loadBalance`): `{"loadBalanceConfig": {"apLBThres": 10, "apLBTolerance": 5}}`. The controller code sets these two numbers itself, with no setting behind them (Inferred). What an EAP does with them is Unknown. Not to be confused with the per-radio `loadBalance_2G`/`loadBalance_5G` (Maximum Associated Clients), which the agent applies. Unblock: learn what they mean on a real EAP. Until then reporting the component would claim a feature the agent does not have (Rule 3).
 - `mdns` (component `mdns`): the site's mDNS reflector rules: `{"rule": [{"operation", "ruleId", "status", "client": {"vlan": [...]}, "service": {"vlan": [...]}, "buildInServices", "customServices", "defaultVlan"}], "customService": [{"operation", "ruleId", "serviceId"}]}` (Inferred: controller classes). Component `mdns` also makes the controller show PMF as supported and offer the SSID multicast options on APs without the model flag for them (Inferred), so it can only be reported once an mDNS reflector works. Unblock: an mDNS reflector that forwards chosen services between VLANs (umdns or avahi), est. one day.
-
-### Packet capture
-
-Network Tools → Packet Capture. The agent does not report the component, so the controller does not offer the Jio for a wireless capture.
-
-What was seen (Observed: lab EAP225, Controller 6.3.0.112, 2026-12-12):
-
-- SET `packageCapture` {`nid` (a UUID), `captureInfo` {`duration`, `totalSize` 1048576, `packageSize`, `interface` ("LAN Port", or the SSID name), `captureMode` 0 for wired or `channel` 0 for wireless}, `operation` "start"}. The EAP answers `{"packageCapture": {"errCode": 0}}`.
-- GET `pktCapStatus` {`getStatus`: 1} every 5 s. The EAP answers 1 while it captures and 0 when it is done.
-- When done, the EAP sends NOTIFY (type 80) with `sub` 6, `ctnt` {`cmdId` (the `nid`), `type` 1, `errCode` 0, `fileInfos` {`fileName` "<MAC>_<date-time>.tgz", `filePath`, `fileSize`, `md5`}}.
-- The file stays on the EAP until the user clicks Download. The UI says it is kept for 10 minutes and can be downloaded three times.
-
-Download (Observed: lab EAP225, 2026-12-12, a 3079-byte wired capture):
-
-1. The controller sends SET `transferChannel` {`port` 29815, `token`}. A paired EAP also gets `aesKey` and `iv`.
-2. The EAP opens a second ECSP v2 TLS connection to port 29815 and sends a pre-connect message with the `token`. The controller answers `{"errCode": 0}`. Only then does the EAP answer the SET with `errCode` 0.
-3. On port 29815 the controller sends type 1441792 (0x160000) `{"fileTransfer": {fileName, filePath, startIndex 0, endIndex 3078, partition 0}}`. `endIndex` is the last byte, not one past it.
-4. The EAP answers type 1507328 (0x170000) `{"fileTransfer": {fileName, fileType "tgz", compression "tar", partition 0, errCode 0, data}}`, with the bytes in `data`. The controller then serves the file to the browser.
-- Larger files come in more than one part (Unknown: part size, not seen with a small file).
-- The file is a `.tgz` holding the pcap.
-
-Why it is parked:
-
-- Building it takes about a day, and the build needs Daryl's go-ahead.
-- The Jio has `tcpdump`, so the capture itself is simple.
-
-What would unblock it:
-
-1. Daryl says go.
-2. Build: report the component, start `tcpdump` on the SSID's interface (or the uplink for wired), answer the GET, send the NOTIFY, open the transfer connection and send the parts (est. 1 day).
-3. Test on the Jio with a capture larger than one part, to see the part size.
-4. Wired capture on the Jio also needs a LAN port the controller can list (Unknown).
 
 ### Remote terminal
 
