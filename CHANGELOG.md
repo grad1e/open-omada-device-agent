@@ -182,6 +182,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Portal Unauthorize and guest Log Out keep the client on Wi-Fi until the
+  controller's reconnect (operation 2), which follows about 1 s later. Before,
+  the client was dropped at once, and a guest's Log Out page showed
+  "Failed to fetch".
 - The site country now reaches the agent. The agent reports component
   `common` 1.1 while `OMADA_CAP_WIFI_COUNTRY` is on. The controller sends the
   site country only at 1.1 or later, so before this the Wi-Fi country never

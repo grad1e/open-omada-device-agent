@@ -57,7 +57,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
 | LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
 | FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
-| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest Log Out is built, not yet tested on a Jio | [Captive portal](#captive-portal) |
+| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest Log Out works (Validated: Jio, voucher portal) | [Captive portal](#captive-portal) |
 | Portal RADIUS authentication | 🟡 Library support; not wired to HTTP portal flow | — |
 | `GET_REQUEST` | 🟡 Defensive unsupported-key responses | [GET](#get) |
 | Notify families | 🟡 Defensive unsupported replies | [NOTIFY](#notify) |
@@ -746,7 +746,7 @@ Status: 🟡
 #### Portal Unauthorize
 
 - Portal Unauthorize (Authorized Clients → Unauthorize) sends `clientOperation` with operation 3 once per SSID and band, then operation 2 (Observed: lab, 6.3.0.112, `[3,3,3,3,2]`).
-- The agent logs the client out of openNDS (`ndsctl deauth`, plus its conntrack entries) before dropping it off Wi-Fi, so it gets the portal page again.
+- The agent logs the client out of openNDS (`ndsctl deauth`) on operation 3, so it gets the portal page again. It drops the client off Wi-Fi, and clears its conntrack entries, on the operation 2 that follows. Waiting for 2 lets a guest's own Log Out page get its answer (see [Guest logout](#guest-logout-portal-logout-domain)).
 - Before, only the Wi-Fi drop was done and the client came straight back still logged in (Observed).
   - Validated: lab Jio, the phone was gone from openNDS within 2 seconds.
 
@@ -1754,16 +1754,17 @@ What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v 
 
 ### Guest logout (portal logout domain)
 
-Status: built, not yet tested on a Jio. Remaining work is listed at the end.
+Status: ✅ for a guest on the Jio's own guest network (Validated: home Jio, 2026-12-12). `l3Access` is still open, see the end.
 
 What the agent does (`portal_logout.py`, `OMADA_CAP_PORTAL_LOGOUT`, on by default with openNDS and a guest network):
 
-- It keeps the `token`, `ssid` and `vid` of each guest from the controller's login message (type 128 `authedUsers`, `rst` 1). It forgets them when the guest is logged out (`rst` 0 or `clientOperation` 3). They are kept in memory only.
+- It keeps the `token` and `ssid` of each guest from the controller's login message (type 128 `authedUsers`, `rst` 1). It forgets them when the guest is logged out (`rst` 0 or `clientOperation` 3). They are kept in memory only.
 - dnsmasq answers the logout domain with the guest gateway address (uci `dhcp.openomada_logout`, a `domain` section). The domain comes from `controllerSetting.logoutDomain` in a SET, and is `portal.tplink.net` until one arrives.
 - A firewall redirect (`firewall.openomada_guest_logout_dnat`) sends guest TCP port 80 for the gateway address to port 2080. A rule (`openomada_guest_logout`) lets guests reach port 2080. openNDS gets `allow tcp port 2080` in `users_to_router`. When that list was empty, the agent also writes openNDS 10.3.1's defaults (UDP 53 and 67, TCP 22 and 443), so nothing else changes. openNDS restarts once, when the rule is first added. That logs guests out (Inferred).
-- A small HTTP listener on the gateway address, port 2080, answers `/portal/logout`. It finds the guest's MAC in the ARP table and redirects to `http://<controller>:<portal port>/portal/logout` with `clientMac`, `apMac`, `ssid`, `vid` and `cliToken`. A guest it has no token for gets a 503 page that says to log in again.
+- A small HTTP listener on the gateway address, port 2080, answers `/portal/logout`. It finds the guest's MAC in the ARP table and redirects to `http://<controller>:<portal port>/portal/logout` with `clientMac`, `apMac`, `ssid` and `cliToken`.
+- It does not send `vid`. The controller compares `vid` with the guest's login record, which has none for an AP guest, so even `vid=0` failed with "Failed to verify logout info and client info" (Observed: home Jio, 6.3.0.112). A guest it has no token for gets a 503 page that says to log in again.
 - The query names are the ones the controller's logout page reads (Inferred: controller 6.3.0.112 web code). The page posts them to `/portal/doLogout`, where `cliToken` is checked.
-- When the guest presses Log Out, the controller sends `clientOperation` 3 and then 2, which the agent already applies.
+- When the guest presses Log Out, the controller sends `clientOperation` 3, and about 1 s later 2, before it answers the guest's page. On 3 the agent only logs the guest out of openNDS and keeps it on Wi-Fi. On 2 it drops the guest and its connections. Dropping it on 3 lost the page's answer, and the phone showed "TypeError: Failed to fetch" (Observed: home Jio).
 
 Known limits:
 
@@ -1789,7 +1790,6 @@ Background:
   3. The AP's next auth query got `rst` 0.
   4. About 1 s later it sent a second SET with `clientOperation` operation 2 (reconnect).
   - An admin Unauthorize in the same test sent `[3,3,3,3,2]` in one SET, as in the lab.
-  - The agent already applies operation 3 (logs the guest out of openNDS) and operation 2 (drops it off Wi-Fi), so it handles both once the guest can reach the logout page (Inferred: same handling as Portal Unauthorize, see [Portal Unauthorize](#portal-unauthorize)).
 - With Android Private DNS on, `portal.tplink.net` did not resolve, so the AP must answer the name itself over plain DNS (Observed).
 - Layer-3 Accessibility goes with it (Observed: lab, 6.3.0.112, 2026-12-10):
   - It sits under the AP's Config → Services → Web Server, as an Enable box. It is off on a new AP.
@@ -1797,10 +1797,17 @@ Background:
   - The controller sends it only to an AP that lists component `l3Access`. Ticking or unticking the box sends `{"l3Access": {"enable": true}}` or `{"enable": false}` on its own. A full sync to the Jio, which listed the component, did not include it. A full sync to the EAP225, which had it on, did.
   - A trial that blocked LuCI from other subnets when it was off was dropped: that is not what the setting does, and with the box off by default it would shut out LuCI on most APs.
 
-What is left (est. 15 min home test, then 1 h for `l3Access`):
+How it was tested (Validated: home Jio .7, 2026-12-12, controller 6.3.0.112, open SSID on that AP only, Hotspot portal with Voucher, Portal Logout on, phone with Private DNS off):
 
-1. Test on a Jio at home: a voucher portal with Portal Logout on, log in, open the logout URL, press Log Out. Check that the guest loses internet and the controller shows it as logged out.
-2. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
+1. The phone logged in with a voucher and opened `http://portal.tplink.net/portal/logout`.
+2. It reached the controller's status page with the Log Out button.
+3. Log Out showed "Logout Successful". The agent got `clientOperation` `[3,3,3,3]`, then `[2]` 2 s later. openNDS then had no logged-in guests. `server.log` had no errors.
+
+Not tested: a RADIUS or local user portal, and a guest who reaches the AP from another subnet.
+
+What is left (est. 1 h):
+
+1. List `l3Access` and, when it is off, keep the logout page to the AP's own subnets.
 
 ### Client steering (`usteer`) for Load Balance
 
