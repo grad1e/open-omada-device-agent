@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- INFORM `wSettings_*` now carry `region`, the same code the agent reports
+  as `customizeRegion` (`OMADA_CUSTOMIZE_REGION`, 841 by default), as an EAP
+  sends it.
 - Tools → Packet Capture on an SSID: the agent runs `tcpdump` and sends the
   file when you click Download. Needs `tcpdump`; `OMADA_CAP_PACKET_CAPTURE=false`
   turns it off. Wired capture is not supported.

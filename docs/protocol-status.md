@@ -1569,16 +1569,16 @@ Why it is parked:
 
 - The EAP225 sends these and the agent does not (Observed, lab controller log, 2026-12-09):
   - `cckphyerror` and `ofdmphyerror` in `radioTraffic_*`: counts per INFORM, real values on 2.4 GHz. The lab Jio's driver (mt76) has no PHY error counter in debugfs or `ethtool -S`.
-  - `txMulP` and `txMulB` in `radioTraffic_*`: multicast sent per radio. The controller names them multicast packets and multicast traffic. The EAP225's values do not fit packets and bytes (fewer than 4 per packet), and its 2.4 GHz values fell to 0 mid-run, so the unit is Unknown.
+  - `txMulP` and `txMulB` in `radioTraffic_*`: multicast sent per radio. The controller names them multicast packets and multicast traffic. The EAP225's values do not fit packets and bytes (fewer than 4 per packet), and its 2.4 GHz values fell to 0 mid-run, so the unit is Unknown. Checked again 2026-12-12 (Observed: EAP225, 30 minutes): on 2.4 GHz both rose by the same 210 to 300 every 150 s, with `txMulB` about 1,600 above `txMulP`. On 5 GHz both stayed 0 while `txP` rose. So `txMulB` is not bytes either; it may count multicast plus broadcast frames (Inferred, unconfirmed).
   - `chanRec`: the EAP sends it empty, and only the controller's anomaly checks read it.
-  - In `wSettings_*`: `chanNf`, `interRxUti`, `region` and `aiRoamingOffset`. Over 420 EAP225 INFORMs (lab logs, 2026-11-25 to 2026-12-09): `chanNf` was -100 or -101 on 5 GHz (the same as that radio's `nf`) and always 0 on 2.4 GHz; `interRxUti` was 0 to 3, mostly on 5 GHz; `aiRoamingOffset` was always 0; `region` was always 841. The controller's INFORM classes have no field for `chanNf` or `interRxUti`, so it drops them (Observed: controller 6.3.0.112 code). It stores `region` and `aiRoamingOffset` with the device. `aiRoamingOffset` belongs to AI roaming, which the agent does not support. What 841 means is Unknown.
+  - In `wSettings_*`: `chanNf`, `interRxUti`, `region` and `aiRoamingOffset`. Over 420 EAP225 INFORMs (lab logs, 2026-11-25 to 2026-12-09): `chanNf` was -100 or -101 on 5 GHz (the same as that radio's `nf`) and always 0 on 2.4 GHz; `interRxUti` was 0 to 3, mostly on 5 GHz; `aiRoamingOffset` was always 0; `region` was always 841. The controller's INFORM classes have no field for `chanNf` or `interRxUti`, so it drops them (Observed: controller 6.3.0.112 code). It stores `region` and `aiRoamingOffset` with the device. `aiRoamingOffset` belongs to AI roaming, which the agent does not support. Done (2026-12-12): the controller keeps `region` in the same device field as `customizeRegion` from adoption (`customize_region`, 841 for both the EAP225 and the Jio), so the agent now sends `OMADA_CUSTOMIZE_REGION` (841 by default) as `region` in each `wSettings_*`. What 841 means is still Unknown.
 
 What would unblock it:
 
 1. PHY errors: a driver that reports them, then compare with an EAP's values.
 2. `txMulP`/`txMulB` (est. 1 to 2 hours after the unit is known): find the unit from a controller view that shows them, or from an EAP with steady traffic. Count with an nftables egress counter on each Wi-Fi interface.
 3. `chanRec`: see a real EAP send a non-empty `chanRec` first.
-4. `wSettings` `region`: find what 841 stands for (the EAP225 is a US model, the lab country is IN), then send the same code. `chanNf` and `interRxUti` need nothing while the controller drops them.
+4. Done: `wSettings` `region` (see above). `chanNf` and `interRxUti` need nothing while the controller drops them.
 
 ### INFORM timing and shape (match the EAP225)
 
