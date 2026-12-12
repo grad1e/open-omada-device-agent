@@ -1264,7 +1264,10 @@ Status: 🟡
 - The controller resolves the per-AP and site settings itself.
 - On: `lldpd.config` gets `enable_lldp=1`, CDP/FDP/SONMP/EDP off, `interface` = the LAN bridge's wired ports, and the package's placeholder LLDP-MED `lldp_location` is removed.
 - lldpd is enabled and restarted.
-- The chassis ID is a LAN port's MAC (subtype MAC), so on devices whose ports have random MACs it is not the device MAC.
+- `cid_interface` is set to the same LAN ports, so the chassis ID is a LAN port's MAC (subtype MAC). Without it lldpd took the Jio's `eth0`, which has a random MAC. On devices whose LAN ports have random MACs it is still not the device MAC.
+- `lldp_syscapabilities` is `bridge,wlan`, as an EAP reports. lldpd's default also set Router, since IP forwarding is on.
+- Validated (home, SG2428P switch, Controller 6.3.0.112, 2026-12-12): before the change the switch saw each Jio with a random chassis ID (for example `A2-EC-…` for a Jio whose LAN MAC is `AC-10-…`) and capabilities `00010100` (Router, Bridge). With the options set by hand on one Jio, the switch saw the Jio's LAN MAC as chassis ID and `00001100` (WLAN, Bridge), the same as the two EAP650s.
+- Not done: the system name. The Jios send `OpenWrt`, while an EAP sends its name from the controller (for example `ap-eap650-first-floor`). No SET key carrying the name was seen in the controller's messages to an EAP650 on 2026-12-12.
 - Off: lldpd is stopped and disabled.
 - While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
 - `capabilities` is 8 characters of `0`/`1` for station, DOCSIS, telephone, router, WLAN, bridge, repeater, other.
@@ -2110,7 +2113,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### LLDP neighbours
 
-- With the AP cabled to an Omada switch: do the switch's chassis ID, port and capabilities show for the AP in the controller, do they clear after LLDP Off, and which chassis ID does the switch see for the AP? (est. 10 min).
+- Done: which chassis ID and capabilities an Omada switch sees for the AP (see [LLDP](#lldp)).
+- Left: with the AP cabled to an Omada switch, do the switch's chassis ID, port and capabilities show for the AP in the controller UI, and do they clear after LLDP Off? (est. 10 min).
 
 ### 802.11 Rate Control on the air
 

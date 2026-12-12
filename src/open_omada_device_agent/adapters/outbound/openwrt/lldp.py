@@ -11,11 +11,15 @@ and site settings are already resolved. The agent writes these options of
   a placeholder LLDP-MED location (used by IP phones for emergency calls);
   the controller sends no location, so the AP should not claim one.
 
-lldpd sends the MAC of a LAN port as the chassis ID (subtype MAC, as an EAP
-does). The bridge cannot be used for it: lldpd does not manage bridges and
-falls back to the hostname, and ``configure system chassisid`` sends the
-subtype "local". On a device whose ports have random MACs the chassis ID is
-therefore not the device MAC.
+- ``cid_interface``: the same LAN ports, so the chassis ID is a LAN port's
+  MAC (subtype MAC, as an EAP sends). Without it lldpd may pick another
+  interface, such as a Jio's ``eth0`` with a random MAC;
+- ``lldp_syscapabilities``: Bridge and WLAN AP, as an EAP reports.
+
+The bridge cannot be used for the chassis ID: lldpd does not manage bridges
+and falls back to the hostname, and ``configure system chassisid`` sends the
+subtype "local". On a device whose LAN ports have random MACs the chassis ID
+is therefore still not the device MAC.
 
 lldpd is stopped and disabled when LLDP is off. While it runs, the inform
 carries the neighbours from ``lldpcli -f json0 show neighbors`` under the
@@ -42,6 +46,7 @@ log = logging.getLogger("open_omada.lldp")
 SECTION = "config"
 _OFF_PROTOCOLS = ("enable_cdp", "enable_fdp", "enable_sonmp", "enable_edp")
 _REMOVED_OPTIONS = ("lldp_location",)
+_LIST_OPTIONS = ("interface", "cid_interface")
 _SHOW_LINE = re.compile(r"^lldpd\.config(?:\.([^=]+))?=(.*)$")
 _QUOTED = re.compile(r"'((?:[^']|'\\'')*)'")
 # Omada capability string: one '0'/'1' per LLDP capability, in this order.
@@ -82,6 +87,12 @@ def desired_options(interfaces: Sequence[str]) -> dict[str, str | tuple[str, ...
     options: dict[str, str | tuple[str, ...]] = {"enable_lldp": "1"}
     options.update({name: "0" for name in _OFF_PROTOCOLS})
     options["interface"] = tuple(interfaces)
+    # Take the chassis ID from the LAN ports, not from whichever interface
+    # lldpd picks first (on a Jio that is eth0, with a random MAC).
+    options["cid_interface"] = tuple(interfaces)
+    # An EAP reports Bridge and WLAN AP (Observed: EAP650, EAP225 on an
+    # SG2428P). lldpd's default adds Router when IP forwarding is on.
+    options["lldp_syscapabilities"] = "bridge,wlan"
     return options
 
 
@@ -98,7 +109,7 @@ def parse_lldpd_show(text: str) -> dict[str, str | tuple[str, ...]] | None:
             continue
         options = {} if options is None else options
         values = tuple(_unquote(item) for item in _QUOTED.findall(value))
-        options[option] = values[0] if len(values) == 1 and option != "interface" else values
+        options[option] = values[0] if len(values) == 1 and option not in _LIST_OPTIONS else values
     return options
 
 
