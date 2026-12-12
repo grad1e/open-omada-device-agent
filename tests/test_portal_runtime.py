@@ -352,3 +352,47 @@ def test_portal_runtime_treats_an_unset_opennds_gateway_as_br_lan():
     assert result.applied is True
     assert result.changed is False
     assert not any(command[0] == "/etc/init.d/opennds" for command, _ in runner.calls)
+
+
+def test_portal_runtime_points_the_redirect_at_the_current_controller():
+    # The AP moves to a new controller. A SET that only adds a portal SSID
+    # carries no policy, so the runtime rebuilds it from the last full sync,
+    # pointing the redirect at the controller that manages the AP now.
+    controller = {"host": "198.51.100.1"}
+    runner = RecordingRunner()
+    runtime = OpenWrtPortalRuntime(
+        runner, interface="", controller_host=lambda: controller["host"]
+    )
+    caps = _caps(has_opennds=True, has_nft=False)
+    full_sync = parse_config_body(
+        {
+            "ssid_2G": {"ssid": [{"ssidName": "home", "portal": False}]},
+            "portalFreePolicyConfig": {
+                "portalFreePolicy": [{"dstIp": "192.0.2.53", "dstMask": 32}],
+            },
+        }
+    )
+    runtime.reconcile(full_sync, caps)
+    controller["host"] = "198.51.100.20"
+    runner.calls.clear()
+
+    add_portal_ssid = parse_config_body(
+        {"ssid_2G": {"ssid": [{"ssidName": "guest-portal", "portal": True}]}}
+    )
+    result = runtime.reconcile(add_portal_ssid, caps)
+
+    assert result.applied is True
+    themespec = next(
+        text
+        for command, text in runner.calls
+        if command == ("tee", "/usr/lib/opennds/theme_openomada_redirect.sh")
+    )
+    assert "http://198.51.100.20:8088/portal/entry" in (themespec or "")
+    assert (
+        (
+            "uci",
+            "add_list",
+            "opennds.@opennds[0].preauthenticated_users=allow all to 192.0.2.53/32",
+        ),
+        None,
+    ) in runner.calls

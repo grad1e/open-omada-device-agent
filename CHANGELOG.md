@@ -150,6 +150,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- After an AP moves to a new controller, a new portal SSID now sends
+  clients to the new controller's portal page. Before, openNDS kept the
+  redirect to the old controller, because the SET that adds a portal SSID
+  carries no portal policy.
 - An EAP ACL port group with a `portType` other than 0 (a range) is
   refused, as port masks already were.
 - WLAN schedules and PPSK key expiry keep working while the controller is

@@ -818,6 +818,7 @@ Status: 🟡
 
 - openNDS enforcement, free-policy walled garden, TP-Link EAP External Portal query redirects, `clientConfig.unauth`, and client-state reporting are available on OpenWrt.
 - Hosted portal UI and Controller `/hotspot/extPortal/auth` submission are external to the agent.
+- The SET that adds a portal SSID carries only the SSID, with no portal policy or portal list (Observed: home, Controller 6.3.0.112, 2026-12-12). A full sync with no portal SSID leaves openNDS alone. So after a move to a new controller, openNDS kept the redirect to the old one. The agent now keeps the portal policy from the last full sync and rebuilds openNDS with the current controller when a portal SSID arrives (unit test; hardware check below).
 - An External LDAP Server portal arrives as the SSID's `portal` true and `authType` 15, with no `ldap` key (Observed: lab Jio, 2026-12-12). The agent applied it. Not tested with a phone.
 
 #### Guest network
