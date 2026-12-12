@@ -597,3 +597,12 @@ def test_dhcp_fallback_is_reported_and_validated():
     assert "fallback gateway" in validate_lan_setting(_dhcp(fallbackGateway="198.51.100.1"))
     assert "fallback" in validate_lan_setting(_dhcp(fallBackIp=""))
     assert validate_lan_setting(_dhcp(useFallBack=False, fallBackIp="")) is None
+
+
+def test_lan_component_is_listed_only_with_ip_settings():
+    # An EAP225 lists lan 1.0 and gets lanSetting from the IP Settings page.
+    from open_omada_device_agent.capabilities import ap_components_v2
+
+    assert "lan" not in ap_components_v2(PlatformCapabilities("openwrt"))
+    on = PlatformCapabilities("openwrt", supports_ip_settings=True)
+    assert ap_components_v2(on)["lan"] == "1.0"
