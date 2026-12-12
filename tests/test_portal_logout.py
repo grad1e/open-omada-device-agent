@@ -133,7 +133,7 @@ def test_redirect_carries_the_fields_the_controller_page_reads():
     )
     assert url == (
         "http://192.0.2.10:18088/portal/logout?clientMac=02-AA-BB-CC-DD-01"
-        "&apMac=02-AA-BB-CC-DD-02&ssid=Guest+Test&vid=0&cliToken=a%2Bb%2Fc"
+        "&apMac=02-AA-BB-CC-DD-02&ssid=Guest+Test&cliToken=a%2Bb%2Fc"
     )
 
 

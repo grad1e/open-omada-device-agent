@@ -4,7 +4,7 @@ A real EAP answers ``http://<logout domain>/portal/logout`` and redirects the
 guest to the controller's ``/portal/logout`` page with the guest's MAC, the
 AP's MAC, the SSID and the token the controller gave the AP at login
 (Observed: EAP225 and EAP650, controller 6.3.0.112). The controller's page
-reads the query names ``clientMac``, ``apMac``, ``ssid``, ``vid`` and
+reads the query names ``clientMac``, ``apMac``, ``ssid`` and
 ``cliToken`` (Inferred: controller 6.3.0.112 web code). When the guest
 presses Log Out, the controller sends ``clientOperation`` 3 and then 2, which
 the client control adapter already applies.
@@ -143,8 +143,9 @@ def logout_redirect_url(
     ]
     if client.ssid:
         query.append(("ssid", client.ssid))
-    if client.vid is not None:
-        query.append(("vid", str(client.vid)))
+    # No ``vid``: the controller compares it with the login record, which has
+    # none for an AP guest, so even ``vid=0`` fails with "Failed to verify
+    # logout info" (Observed: home, 6.3.0.112). An EAP does not send it.
     query.append(("cliToken", client.token))
     return f"{controller_portal_base.rstrip('/')}{LOGOUT_PATH}?{urlencode(query)}"
 
