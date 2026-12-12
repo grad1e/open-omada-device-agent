@@ -335,10 +335,14 @@ def test_capability_follows_lldpd_and_is_advertised():
 
 
 def test_mapper_parses_common_name_and_country():
-    update = parse_config_body({"common": {"name": "ap-test-rear", "country": 356}})
+    # The controller sends the name as base64 (Observed: 6.3.0.112).
+    update = parse_config_body({"common": {"name": "YXAtdGVzdC1yZWFy", "country": 356}})
 
     assert update.unhandled_keys == ()
     assert update.common.name == "ap-test-rear" and update.common.country == 356
+    # A name that is not base64 of printable text is kept as it is.
+    assert parse_config_body({"common": {"name": "ap_test rear"}}).common.name == "ap_test rear"
+    assert parse_config_body({"common": {"name": "test"}}).common.name == "test"
     assert parse_config_body({}).common is None
 
 
@@ -351,7 +355,7 @@ def test_system_name_is_safe_for_lldpd_conf():
 
 def test_enable_with_a_name_sets_the_system_name(tmp_path):
     runner = _Runner(enabled=False)
-    body = {"lldp": {"enable": 1}, "common": {"name": "ap-test-rear"}}
+    body = {"lldp": {"enable": 1}, "common": {"name": "YXAtdGVzdC1yZWFy"}}
     result = _adapter(tmp_path, runner).reconcile(parse_config_body(body), _caps())
 
     assert result.applied and result.changed
@@ -360,7 +364,7 @@ def test_enable_with_a_name_sets_the_system_name(tmp_path):
 
 def test_name_alone_updates_a_running_lldpd(tmp_path):
     runner = _Runner(enabled=True)
-    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "ap-test-rear"}}), _caps())
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "YXAtdGVzdC1yZWFy"}}), _caps())
 
     assert result.applied and result.changed
     assert runner.batch.splitlines() == ["set lldpd.config.lldp_hostname='ap-test-rear'", "commit lldpd"]
@@ -369,7 +373,7 @@ def test_name_alone_updates_a_running_lldpd(tmp_path):
 
 def test_name_alone_does_not_start_a_stopped_lldpd(tmp_path):
     runner = _Runner(enabled=False)
-    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "ap-test-rear"}}), _caps())
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "YXAtdGVzdC1yZWFy"}}), _caps())
 
     assert result.applied and result.changed
     assert ["/etc/init.d/lldpd", "restart"] not in runner.calls
@@ -378,7 +382,7 @@ def test_name_alone_does_not_start_a_stopped_lldpd(tmp_path):
 
 def test_same_name_changes_nothing(tmp_path):
     runner = _Runner(show=DEFAULT_SHOW + "lldpd.config.lldp_hostname='ap-test-rear'\n")
-    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "ap-test-rear"}}), _caps())
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "YXAtdGVzdC1yZWFy"}}), _caps())
 
     assert result.applied and not result.changed
     assert runner.batch is None
@@ -387,7 +391,7 @@ def test_same_name_changes_nothing(tmp_path):
 
 def test_disable_keeps_the_name_for_later(tmp_path):
     runner = _Runner(enabled=True)
-    body = {"lldp": {"enable": 0}, "common": {"name": "ap-test-rear"}}
+    body = {"lldp": {"enable": 0}, "common": {"name": "YXAtdGVzdC1yZWFy"}}
     result = _adapter(tmp_path, runner).reconcile(parse_config_body(body), _caps())
 
     assert result.applied
@@ -399,7 +403,7 @@ def test_disable_keeps_the_name_for_later(tmp_path):
 def test_name_without_lldpd_is_only_acknowledged(tmp_path):
     runner = _Runner()
     result = _adapter(tmp_path, runner).reconcile(
-        parse_config_body({"common": {"name": "ap-test-rear", "country": 356}}), _caps(supports_lldp=False)
+        parse_config_body({"common": {"name": "YXAtdGVzdC1yZWFy", "country": 356}}), _caps(supports_lldp=False)
     )
 
     assert result.applied and not result.changed

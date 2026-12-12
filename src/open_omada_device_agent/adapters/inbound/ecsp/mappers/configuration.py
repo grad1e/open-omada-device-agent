@@ -1,6 +1,8 @@
 """Parse Omada AP SET_REQUEST bodies into platform-independent domain updates."""
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 from collections.abc import Iterable, Mapping
 from typing import Any
@@ -410,7 +412,21 @@ def _parse_common(raw: Any) -> DeviceCommonConfig | None:
     if raw is None:
         return None
     data = _require_mapping(raw, "common")
-    return DeviceCommonConfig(name=_optional_str(data.get("name")), country=_optional_int(data.get("country")))
+    return DeviceCommonConfig(name=_device_name(data.get("name")), country=_optional_int(data.get("country")))
+
+
+def _device_name(value: Any) -> str | None:
+    """``common.name`` is base64 of the UTF-8 name (Observed: home controller,
+    6.3.0.112, 2026-12-12). A value that does not decode to printable text is
+    kept as it is."""
+    name = _optional_str(value)
+    if not name:
+        return name
+    try:
+        decoded = base64.b64decode(name, validate=True).decode("utf-8")
+    except (binascii.Error, ValueError):
+        return name
+    return decoded if decoded and decoded.isprintable() else name
 
 
 def _parse_snmp(raw: Any) -> SnmpConfig | None:
