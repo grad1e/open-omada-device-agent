@@ -1859,15 +1859,17 @@ What was seen (Observed: lab EAP225, Controller 6.3.0.112, 2026-12-12):
 - SET `terminalSetting` {`enable` true, `token`, `port` 29816, `heartbeatFrequency` 10, `SSL` {`enable` true}}. A paired EAP also gets the key and IV for its encrypted session.
 - The EAP answers `errCode` 0, then opens a TLS connection to the controller on port 29816 and logs in with the token. The controller log names the protocol RTTY.
 
+What an EAP gives (Observed: lab EAP225, 5.3.2, 2026-12-12): not a Linux shell. The session opens a vendor CLI ("EAP CLI SYSTEM", prompt `EAP>`). Shell commands such as `whoami` are refused. User mode has only help, history, ping, DNS lookup and packet capture. `enable` (no password) adds `show ...` commands for status, logs, network, Wi-Fi, processes and memory, plus reboot, reset and a TFTP export of files in `/tmp`.
+
 Why it is parked:
 
-- It gives the controller a root shell on the AP. Whether the agent should offer that is Daryl's call.
+- A root shell on the Jio would give the controller more than an EAP gives. Matching the EAP means a small menu of read-only commands instead, which is new work. Whether to build it is Daryl's call.
 - The session protocol is only partly seen.
 
 What would unblock it:
 
-- Daryl decides to offer it, with an `OMADA_CAP_*` switch that is off by default (Rule 5: no EAP-only lockout of OpenWrt itself).
-- Then compare the session with the OpenWrt `rtty` package and build on it if it matches (est. 1 day, Unknown if it matches).
+- Daryl decides to offer it, with an `OMADA_CAP_*` switch.
+- Then compare the session with the OpenWrt `rtty` package, and run a small EAP-like command menu (status, logs, ping, DNS lookup) behind it instead of a shell (est. 1 to 2 days, Unknown if the protocol matches).
 
 ### Mesh
 
