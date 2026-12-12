@@ -57,7 +57,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
 | LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
 | FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
-| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest logout is not | [Captive portal](#captive-portal) |
+| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest Log Out is built, not yet tested on a Jio | [Captive portal](#captive-portal) |
 | Portal RADIUS authentication | 🟡 Library support; not wired to HTTP portal flow | — |
 | `GET_REQUEST` | 🟡 Defensive unsupported-key responses | [GET](#get) |
 | Notify families | 🟡 Defensive unsupported replies | [NOTIFY](#notify) |
@@ -1754,13 +1754,31 @@ What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v 
 
 ### Guest logout (portal logout domain)
 
-Why it is parked:
+Status: built, not yet tested on a Jio. Remaining work is listed at the end.
 
-- The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied).
+What the agent does (`portal_logout.py`, `OMADA_CAP_PORTAL_LOGOUT`, on by default with openNDS and a guest network):
+
+- It keeps the `token`, `ssid` and `vid` of each guest from the controller's login message (type 128 `authedUsers`, `rst` 1). It forgets them when the guest is logged out (`rst` 0 or `clientOperation` 3). They are kept in memory only.
+- dnsmasq answers the logout domain with the guest gateway address (uci `dhcp.openomada_logout`, a `domain` section). The domain comes from `controllerSetting.logoutDomain` in a SET, and is `portal.tplink.net` until one arrives.
+- A firewall redirect (`firewall.openomada_guest_logout_dnat`) sends guest TCP port 80 for the gateway address to port 2080. A rule (`openomada_guest_logout`) lets guests reach port 2080. openNDS gets `allow tcp port 2080` in `users_to_router`. When that list was empty, the agent also writes openNDS 10.3.1's defaults (UDP 53 and 67, TCP 22 and 443), so nothing else changes. openNDS restarts once, when the rule is first added. That logs guests out (Inferred).
+- A small HTTP listener on the gateway address, port 2080, answers `/portal/logout`. It finds the guest's MAC in the ARP table and redirects to `http://<controller>:<portal port>/portal/logout` with `clientMac`, `apMac`, `ssid`, `vid` and `cliToken`. A guest it has no token for gets a 503 page that says to log in again.
+- The query names are the ones the controller's logout page reads (Inferred: controller 6.3.0.112 web code). The page posts them to `/portal/doLogout`, where `cliToken` is checked.
+- When the guest presses Log Out, the controller sends `clientOperation` 3 and then 2, which the agent already applies.
+
+Known limits:
+
+- A guest who logged in before an agent restart cannot use Log Out until it logs in again (no token).
+- HTTPS to the logout domain is not answered.
+- Turning `OMADA_CAP_PORTAL_LOGOUT` off later does not remove the DNS record, the firewall sections or the openNDS rule.
+- With Android Private DNS on, the phone does not ask the AP for the logout domain (Observed with a real EAP too).
+
+Background:
+
+- The controller sends `controllerSetting.logoutDomain`. The agent applies it to the DNS record. The other `controllerSetting` fields stay passive.
 - Portal Logout is a checkbox ("Allow clients to log out of the portal by accessing a URL", on by default). It is on a RADIUS Server or External RADIUS portal, and on each voucher group (Observed: controller 6.3.0.112). A No Authentication portal has no logout box (Observed). The URL is `<logout domain>/portal/logout`, by default `portal.tplink.net/portal/logout`.
 - The controller stores the choice in each guest's auth record. With No Authentication it is false, and the status page has no Log Out button (Observed: home test, 2026-12-12, 6.3.0.112).
 - How a real EAP handles it (Observed: home test, lab controller 6.3.0.112, EAP225-Outdoor v3 fw 5.x, open SSID, RADIUS Server portal, phone with Android Private DNS off):
-  1. The guest opened `http://portal.tplink.net/portal/logout`. The EAP redirected it to the controller's `http://<controller>:8088/portal/logout` with query fields `clientMac`, `apMac`, `ssid` and `token`. `server.log` showed them encrypted, so their format is Unknown.
+  1. The guest opened `http://portal.tplink.net/portal/logout`. The EAP redirected it to the controller's `http://<controller>:8088/portal/logout` with query fields for the client MAC, AP MAC, SSID and a token. `server.log` showed them encrypted. The controller's page reads them as `clientMac`, `apMac`, `ssid`, `vid` and `cliToken` (Inferred: web code).
   2. The controller showed a status page ("Authentication Success", user name, IP address, uptime) with a Log Out button.
   3. Log Out showed "Logout Successful". The guest's internet stopped, and the phone stayed on the Wi-Fi. The controller sent a RADIUS Accounting-Stop.
   - The lab log did not show what the controller then sent the EAP. The home test below did.
@@ -1779,11 +1797,10 @@ Why it is parked:
   - The controller sends it only to an AP that lists component `l3Access`. Ticking or unticking the box sends `{"l3Access": {"enable": true}}` or `{"enable": false}` on its own. A full sync to the Jio, which listed the component, did not include it. A full sync to the EAP225, which had it on, did.
   - A trial that blocked LuCI from other subnets when it was off was dropped: that is not what the setting does, and with the box off by default it would shut out LuCI on most APs.
 
-What would unblock it (est. 2 h 30 min, then a 15 min home test with a voucher portal):
+What is left (est. 15 min home test, then 1 h for `l3Access`):
 
-1. On the guest network, answer the logout domain with the AP's address and redirect `/portal/logout` to the controller's `/portal/logout`, like the `/portal/entry` redirect.
-2. Find out what `token` must hold. Try the redirect without it first.
-3. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
+1. Test on a Jio at home: a voucher portal with Portal Logout on, log in, open the logout URL, press Log Out. Check that the guest loses internet and the controller shows it as logged out.
+2. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
 
 ### Client steering (`usteer`) for Load Balance
 

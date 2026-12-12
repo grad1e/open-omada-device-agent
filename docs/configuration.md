@@ -209,6 +209,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
+| `OMADA_CAP_PORTAL_LOGOUT` | auto with OpenWrt + openNDS + uci | Guest Log Out: guests who open the controller's logout domain (default `portal.tplink.net/portal/logout`) are sent to the controller's Log Out page. Needs a guest network. Adds a DNS record, a firewall rule and redirect, and port 2080 to openNDS `users_to_router`. `false` turns it off |
 | `OMADA_CAP_DHCP_TRACKING` | auto on OpenWrt with `ubus` | Include observed DHCP lease clients |
 | `OMADA_CAP_OPTION82` | auto | Adds DHCP Option 82 to client DHCP requests on SSIDs that ask for it. On when the AP has `uci` and `nft`. Off: such SSIDs are refused |
 | `OMADA_CAP_LED` | path-based | Enable sysfs LED brightness/trigger writes |

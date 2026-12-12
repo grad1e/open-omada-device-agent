@@ -42,6 +42,8 @@ class PlatformCapabilities:
     supports_reboot: bool = False
     supports_management_vlan: bool = False
     supports_portal: bool = False
+    # Guest Log Out at the controller's logout domain (portal_logout.py).
+    supports_portal_logout: bool = False
     supports_dhcp_tracking: bool = False
     supports_option82: bool = False
     supports_led_control: bool = False
