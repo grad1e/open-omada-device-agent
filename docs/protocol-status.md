@@ -507,6 +507,7 @@ Status: 🟡
 
 #### Channel, width and mode
 
+- The Radios panel shows Mode as "802.11" + inform `wSettings_*.rdMode`, and Channel Width from `bw`. During `wifi reload` the radio status briefly has no `htmode`, and the panel showed "802.11undefined" and "-" (Observed: home Jio after Force Provision, 2026-12-12). The agent now sends the last values it saw.
 - `chanWidth` enum codes map to `htmode` (Observed: 2=20, 3=40, 4=20/40, 5=80, 6=20/40/80, 7=160 MHz).
 - Auto channel uses ACS limited to `channelRange` and usable channels.
 - `OMADA_WIFI_COUNTRY` sets the country at startup. The site country from the controller replaces it (see [Site country](#site-country)).

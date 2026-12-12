@@ -162,6 +162,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The Radios panel no longer shows Mode "802.11undefined" and Channel Width
+  "-" right after a Wi-Fi reload. The agent keeps the last mode and width.
+
 - Device IP Settings saved in the controller now reach the AP. The agent
   lists the `lan` component, as an EAP does. Without it, Controller
   6.3.0.112 sent nothing when the page was saved.
