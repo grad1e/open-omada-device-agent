@@ -51,6 +51,11 @@ def _base_steps(system_body: Any) -> int | None:
     return base
 
 
+def send_nothing_due(_key: str) -> bool:
+    """For the small INFORM after a SET: no scheduled key goes in it."""
+    return False
+
+
 # An EAP225 sends these only in the first INFORM of a session (Observed).
 ONCE_PER_SESSION = frozenset({"lanInfo", "lldp"})
 # INFORM times drift by a second or so; a key due within this is sent now.

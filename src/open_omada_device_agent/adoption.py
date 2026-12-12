@@ -24,7 +24,12 @@ from .adapters.inbound.ecsp.protocol import (
 from .contexts.lifecycle.domain import ManagedState
 from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, account_for, remember_user_account
 from .contexts.lifecycle.application import ManagedSessionServices
-from .inform_interval import INFORM_AFTER_SET_SECONDS, InformSchedule, inform_interval_seconds
+from .inform_interval import (
+    INFORM_AFTER_SET_SECONDS,
+    InformSchedule,
+    inform_interval_seconds,
+    send_nothing_due,
+)
 from .set_results import SET_RESULTS
 from .adoption_messages import (
     CONFIG_OK,
@@ -522,6 +527,8 @@ def run_v2_adoption(
         ):
             watchdog.sent()
         next_inform_at = time.monotonic() + inform_interval
+        # A small INFORM (deviceInfo and cfgResults) due after a SET reply.
+        after_set_inform_at: float | None = None
         next_tick_at = time.monotonic()
 
         # The next phase is the managed-device protocol (SET/GET/INFORM/NOTIFY).
@@ -561,6 +568,21 @@ def run_v2_adoption(
                 ):
                     watchdog.sent()
                 next_inform_at = now + inform_interval
+                after_set_inform_at = None  # this INFORM carried the cfgResults
+            elif after_set_inform_at is not None and now >= after_set_inform_at:
+                after_set_inform_at = None
+                seq += 1
+                if _send_inform(
+                    sock,
+                    seq=seq,
+                    controller_id=controller_id,
+                    started_at=started_at,
+                    need_reply=True,
+                    dump_json=dump_json,
+                    services=services,
+                    take=send_nothing_due,
+                ):
+                    watchdog.sent()
             if now >= next_tick_at:
                 next_tick_at = now + SCHEDULE_TICK_SECONDS
                 _tick(services)
@@ -614,9 +636,11 @@ def run_v2_adoption(
                     dump_json=dump_json,
                     services=services,
                 )
-                # An EAP sends an INFORM right after each SET reply, with the
-                # SET's cfgResults. Do not hold them for a whole interval.
-                next_inform_at = min(next_inform_at, time.monotonic() + INFORM_AFTER_SET_SECONDS)
+                # An EAP sends a small INFORM right after each SET reply, with
+                # only deviceInfo and the SET's cfgResults (Observed: EAP225).
+                # The regular INFORMs keep their own times.
+                if after_set_inform_at is None:
+                    after_set_inform_at = time.monotonic() + INFORM_AFTER_SET_SECONDS
                 outcome = outcome_after_set(
                     body=message.get("body"),
                     errcode=set_errcode,
