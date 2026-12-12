@@ -160,6 +160,9 @@ class OpenWrtClientControlAdapter:
         # Built on first use, so creating the adapter reads no files.
         self._blocklist = blocklist
         self._rate_limits = rate_limits
+        # Clients logged out of openNDS by PORTAL_UNAUTH whose connections
+        # are dropped at the RECONNECT that follows: MAC -> IP.
+        self._logged_out_ips: dict[str, str] = {}
         self._hostapd_iface = (
             config.HOSTAPD_UBUS_IFACE if hostapd_iface is None else hostapd_iface
         )
@@ -288,24 +291,42 @@ class OpenWrtClientControlAdapter:
             changed = changed or result.changed
             if not result.applied:
                 return DeviceCommandResult(applied=False, changed=changed, error=result.error)
+        logged_out_now: set[str] = set()
         for operation in update.client_operations:
             code = operation.operation_code
             mac = MacAddress(operation.client_mac).value
             if (
                 code is ClientOperationCode.PORTAL_UNAUTH
                 and capabilities.has_opennds
-                and self._portal_client_authenticated(mac)
+                and (mac in logged_out_now or self._portal_client_authenticated(mac))
             ):
-                # Unauthorize in the controller: log the client out of
-                # openNDS first. Dropping it off Wi-Fi alone is not enough, it
-                # comes straight back still logged in (Observed: lab,
-                # 6.3.0.112). The controller repeats the operation per SSID
-                # and band, so later copies find the client already out.
-                result = self._deauthenticate_portal_client(mac)
-                changed = changed or result.changed
-                if not result.applied:
-                    # Still drop it off Wi-Fi and carry on with the rest.
-                    log.warning("openNDS logout of %s failed: %s", mac, result.error)
+                if mac not in logged_out_now:
+                    logged_out_now.add(mac)
+                    # Log the client out of openNDS. Dropping it off Wi-Fi
+                    # alone is not enough, it comes straight back still
+                    # logged in (Observed: lab, 6.3.0.112). The controller
+                    # repeats the operation per SSID and band, so later
+                    # copies find the client already out.
+                    result = self._deauthenticate_portal_client(mac, flush=False)
+                    changed = changed or result.changed
+                    if not result.applied:
+                        log.warning("openNDS logout of %s failed: %s", mac, result.error)
+                        result = self._disconnect_client(mac)
+                        changed = changed or result.changed
+                        if not result.applied:
+                            return DeviceCommandResult(
+                                applied=False, changed=changed, error=result.error
+                            )
+                # Keep the client on Wi-Fi and keep its connections: when a
+                # guest presses Log Out, the controller sends this before it
+                # answers the guest's page, and the answer must still arrive
+                # (Observed: home, Jio, 6.3.0.112: "Failed to fetch" when the
+                # client was dropped here). The controller then sends
+                # RECONNECT (2), in the same SET or about 1 s later, which
+                # drops it.
+                continue
+            if code is ClientOperationCode.RECONNECT and capabilities.has_opennds:
+                self._flush_logged_out_client(mac)
             if code in {
                 ClientOperationCode.RECONNECT,
                 ClientOperationCode.PORTAL_UNAUTH,
@@ -460,7 +481,9 @@ class OpenWrtClientControlAdapter:
             )
         return DeviceCommandResult(applied=True, changed=True)
 
-    def _deauthenticate_portal_client(self, mac: str) -> DeviceCommandResult:
+    def _deauthenticate_portal_client(
+        self, mac: str, *, flush: bool = True
+    ) -> DeviceCommandResult:
         client_ip = self._portal_client_ip(mac)
         result = self._runner.run(["ndsctl", "deauth", mac])
         if result.returncode != 0:
@@ -469,8 +492,17 @@ class OpenWrtClientControlAdapter:
                 error=(result.stderr or result.stdout or "ndsctl deauth failed").strip(),
             )
         if client_ip is not None:
-            self._flush_portal_client_conntrack(client_ip)
+            if flush:
+                self._flush_portal_client_conntrack(client_ip)
+            else:
+                self._logged_out_ips[mac] = client_ip
         return DeviceCommandResult(applied=True, changed=True)
+
+    def _flush_logged_out_client(self, mac: str) -> None:
+        """Drop the connections of a client logged out by PORTAL_UNAUTH."""
+        client_ip = self._logged_out_ips.pop(mac, None)
+        if client_ip is not None:
+            self._flush_portal_client_conntrack(client_ip)
 
     def _portal_client(self, mac: str) -> dict | None:
         """Return the openNDS record for ``mac``.
