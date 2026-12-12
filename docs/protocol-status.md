@@ -305,7 +305,7 @@ Status: 🟡
       - So `probeReqNum` can be much lower than an EAP's, and `devNum` a little lower. Counting every frame would need a monitor interface running all the time, and the agent does not do that. `probeReqNum` only goes to the usage statistics upload, and `devNum` was close.
     - Not tested: whether the anomaly checks fire from the agent's numbers.
     - Unknown: whether the EAP counts `devNum` the same way.
-  - `roamRec`: how clients answered this AP's roam requests, sent when there is at least one. Shape: `[{mac, succCnt, failCnt, items: [{tBSSID, rid, t}]}]` (Observed: EAP225-Outdoor, lab controller message log, 2026-12-09). The EAP sent `roamRec` about every 2.5 minutes, nearly always as an empty list. It held a record three times, each for a phone that left it for the lab Jio: twice `succCnt` 1 with one item naming the Jio's BSSID, `rid` 0 and the time in epoch ms, and once `failCnt` 1 with no items. The controller keeps these as the client's roaming records (Observed: controller 6.3.0.112 client code; each item may also carry `before_rssi` and `after_rssi`). The agent counts the answers to its own Non-Stick roam requests from hostapd's `bss-transition-response` event: accepted is a success, rejected a failure (Inferred: which roams an EAP counts is Unknown; two forced roams away from the EAP225 at low power gave no record). hostapd's ubus event gives `status-code` as true or false, not the number its system log shows (Observed: OpenWrt 25.12 `wpad`, log `status_code=7` with event `true`). An item is added only when an accepted answer names its target BSSID. `rid` is the radio the client was on. Up to 64 clients and 16 items per client wait for the next INFORM. Validated (lab Jio, 2026-12-09, 6.3.0.112): Non-Stick asked a phone at -73 dBm to roam twice, it rejected both (`status_code=7` in the log), and each next INFORM carried `{succCnt: 0, failCnt: 1, items: []}` for it, the same shape as the EAP's failure record. The controller logged no errors. Not tested: an accepted request on the agent, and where the controller shows the records. Not sent: `bSteerRec` (band steering records, `[{mac, ssid, count}]` in the DTO). The EAP225 always sent it empty, and the agent has no band steering yet.
+  - `roamRec`: how clients answered this AP's roam requests, sent when there is at least one. Shape: `[{mac, succCnt, failCnt, items: [{tBSSID, rid, t}]}]` (Observed: EAP225-Outdoor, lab controller message log, 2026-12-09). The EAP sent `roamRec` about every 2.5 minutes, nearly always as an empty list. It held a record three times, each for a phone that left it for the lab Jio: twice `succCnt` 1 with one item naming the Jio's BSSID, `rid` 0 and the time in epoch ms, and once `failCnt` 1 with no items. The controller keeps these as the client's roaming records (Observed: controller 6.3.0.112 client code; each item may also carry `before_rssi` and `after_rssi`). The agent counts the answers to its own Non-Stick roam requests from hostapd's `bss-transition-response` event: accepted is a success, rejected a failure (Inferred: which roams an EAP counts is Unknown; two forced roams away from the EAP225 at low power gave no record). hostapd's ubus event gives `status-code` as true or false, not the number its system log shows (Observed: OpenWrt 25.12 `wpad`, log `status_code=7` with event `true`). An item is added only when an accepted answer names its target BSSID. `rid` is the radio the client was on. Up to 64 clients and 16 items per client wait for the next INFORM. Validated (lab Jio, 2026-12-09, 6.3.0.112): Non-Stick asked a phone at -73 dBm to roam twice, it rejected both (`status_code=7` in the log), and each next INFORM carried `{succCnt: 0, failCnt: 1, items: []}` for it, the same shape as the EAP's failure record. The controller logged no errors. Validated (home Jio .5, Controller 6.3.0.112, 2026-12-12): a phone at -75 dBm accepted a Non-Stick request at 17:56:59 and moved to an EAP650. The INFORM at 17:57:45 carried `{succCnt: 1, failCnt: 1, items: [{tBSSID, rid: 1, t}]}` for it, with no controller errors. The client's Logs, Roaming tab then listed the roam from the Jio to the EAP650 with both signals. It also lists the phone's band changes on the same Jio, which had no roam request, so the controller builds that list from client moves. Unknown: what `roamRec` adds to it. A record can be sent only on the `roamRec` schedule (about every 150 s). Half of the accepted requests seen at home went to the same Jio's other band, so `tBSSID` can be this AP's own other radio. Not sent: `bSteerRec` (band steering records, `[{mac, ssid, count}]` in the DTO). The EAP225 always sent it empty, and the agent has no band steering yet.
   - `lanTraffic`: counters of the AP's wired uplink, `{rxP, txP, rx, tx, rxDP, txDP, rxEP, txEP, rxRP, txRP, uti}` (packets, bytes, dropped and errored packets, each way, and link use).
     - The EAP225-Outdoor sends running totals since boot, `uti` 0 and no `port` (Observed: lab controller log, 2026-12-09). The controller reads all of these keys and `port` (Observed: controller 6.3.0.112 code).
     - The agent reads `/sys/class/net/<port>/statistics` of the uplink port. It sends `uti` 0, as the EAP225 did.
@@ -1572,7 +1572,7 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
 - [INFORM timing and shape (match the EAP225)](#inform-timing-and-shape-match-the-eap225)
 - [INFORM differences from the EAP225](#inform-differences-from-the-eap225)
-- [Roaming records (`roamRec`, `bSteerRec`)](#roaming-records-roamrec-bsteerrec)
+- [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec)
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
@@ -1654,7 +1654,7 @@ What the EAP225 does that the agent does not, ranked by value:
    - about every 300 s: `bSteerRec`
    - once per session: `lanInfo` (without `port`) and `lldp`
 
-   The agent now does the same, except `chanRec`, `mesh`, `roamRec` and `bSteerRec`, which it does not send.
+   The agent now does the same, except `chanRec`, `mesh` and `bSteerRec`, which it does not send.
 3. Cost on the AP. One INFORM on a two-radio AP runs about 25 commands. Two collectors each run `ubus call network.wireless status`, hostapd `get_clients`, `iw station dump` and `iw survey dump`. One shared snapshot per INFORM would about halve that (Inferred from the code).
 4. Done: `needReply` 1 on every INFORM, with a reconnect after 6 unanswered INFORMs. See [Inform](#inform).
 5. Done (2026-12-12): INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. The agent now does the same, about 1 s after the SET reply.
@@ -2003,20 +2003,14 @@ What would unblock it:
 - Watch a real EAP with a pool: which VLAN does each client get, and does it stay the same after a reconnect? (est. 20 min).
 - Then build the same on OpenWrt, if hostapd or a helper can do it (Unknown effort).
 
-### Roaming records (`roamRec`, `bSteerRec`)
+### Band steering records (`bSteerRec`)
 
 Why it is parked:
 
-- An EAP225 sends `roamRec` about every 2.5 minutes and `bSteerRec` about every 5 minutes, nearly always as `[]`. A non-empty `roamRec` was seen 3 times, when a phone left it for the Jio: `[{mac, succCnt, failCnt, items: [{tBSSID, rid, t}]}]` (Observed: lab, 2026-12-09). The controller turns it into the client's roaming history.
-- PR 125 (open, not merged) sends `roamRec` from the answers to the agent's own Non-Stick requests. It is not merged because an accepted request from the agent has not been seen in the lab yet.
-- `bSteerRec` is not built: the EAP225 always sent it empty.
-- Parked by Daryl until the home test with the EAP650, the EAP225 and the Jios.
+- An EAP225 sends `bSteerRec` about every 5 minutes, always as `[]` so far (Observed: lab, 2026-12-09). The DTO holds `[{mac, ssid, count}]`.
+- The agent has no band steering yet, so it has nothing to report. `roamRec` is built: see [Inform](#inform).
 
-What would unblock it (est. 30 min test, then 1 h):
-
-1. At home on the lab controller: a phone at weak signal on a Jio with Non-Stick Roaming on and another AP strong. Wait for "accepted the roam request" in the agent log.
-2. Check the next INFORM's `roamRec` and the client's roaming history in the controller, then merge PR 125.
-3. For `bSteerRec`: turn Band Steering on and see whether an EAP ever sends a non-empty one.
+What would unblock it (est. 30 min test, then 1 h): turn Band Steering on for an EAP and see whether it ever sends a non-empty `bSteerRec`.
 
 ### Ping-Pong Suppression
 
