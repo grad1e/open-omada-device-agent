@@ -175,7 +175,7 @@ def ap_components_v2(
         # Controller 6.3.0.112 logged "failed to genConfigBodyAndAddVersion
         # with keys:[LAN_SETTING]" and sent nothing to a Jio, while the
         # EAP225 got lanSetting (Observed: home controller, 2026-12-12).
-        # That lan is what the controller checks is Inferred.
+        # With lan listed the Jio got it (Validated, same day).
         components["lan"] = "1.0"
     if capabilities.supports_ipv6_settings:
         # An EAP225 reports lanv6 1.0 and gets the SET key lanv6Setting
