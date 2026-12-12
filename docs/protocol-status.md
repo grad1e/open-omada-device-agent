@@ -820,6 +820,7 @@ Status: 🟡
 - Hosted portal UI and Controller `/hotspot/extPortal/auth` submission are external to the agent.
 - The portal page is on the controller's portal port. SYSTEM_NEGOTIATION carries it in `controllerSetting` as `portalHttpPort` and `portalHttpsPort` (Observed: 18088 and 18843 from a Docker controller, home, 6.3.0.112, 2026-12-12). The agent saves both with its session state and uses them for the openNDS redirect. Before, it always used 8088, and a phone on a Jio got "connection refused" from the controller.
 - The SET that adds a portal SSID carries only the SSID, with no portal policy or portal list (Observed: home, Controller 6.3.0.112, 2026-12-12). A full sync with no portal SSID leaves openNDS alone. So after a move to a new controller, openNDS kept the redirect to the old one. The agent now keeps the portal policy from the last full sync and rebuilds openNDS with the current controller when a portal SSID arrives (unit test; hardware check below).
+- Validated (home Jio, Controller 6.3.0.112 in Docker, 2026-12-12, No Authentication portal, one phone): the phone joined the portal SSID on a Jio, saw the controller's portal page, logged in, and browsed. openNDS marked it Authenticated, and the controller's `EVENT_PORTAL_AUTH` reached the agent. This needed the two fixes above.
 - An External LDAP Server portal arrives as the SSID's `portal` true and `authType` 15, with no `ldap` key (Observed: lab Jio, 2026-12-12). The agent applied it. Not tested with a phone.
 
 #### Guest network
@@ -1653,11 +1654,12 @@ Why it is parked:
 
 - The EAP225 sends message type 64 with `{"queryInfos": [{"mac", "ssid", "rid"}]}` when a client joins a portal SSID. The controller answers with type 128, `{"authedUsers": [{"mac", "rid", "ssid", "rst"}]}`, and the EAP replies with an empty type 352 (Observed: lab, 2026-12-11 21:12 and 21:13, during the portal test, 9 times).
 - Inferred: this is how an EAP learns that a guest who already logged in, for example on another AP, does not need the portal again.
-- The agent handles type 128 when the controller sends it, but never sends the type 64 query. A guest who moves from an EAP to the Jio may see the portal again (Inferred, not tested).
+- The agent handles type 128 when the controller sends it, but never sends the type 64 query. A guest who moves from an EAP to the Jio sees the portal again.
+  - Observed (home, Controller 6.3.0.112, 2026-12-12, No Authentication portal, one phone): the phone logged in on a Jio at 14:49:56. The Jio's openNDS session was then cleared by hand, which the controller does not see. At 14:51:56 the phone roamed to an EAP650 and got through with no portal and no new portal login event, so the EAP650 most likely asked the controller and was told the phone was logged in (Inferred). At 14:53:05 it roamed to the Jio, and the Jio showed the portal again.
 
 What would unblock it:
 
-1. At home with a portal SSID and the software controller: log a phone in on the EAP650, then move it to a Jio, and see whether the portal comes back (est. 30 min).
+1. Done: the portal comes back on the Jio (Observed above).
 2. If it does: send type 64 from the agent when a client joins a portal SSID, and let the type 128 answer authorize it in openNDS (est. 2 h).
 
 ### Reset on Forget
@@ -2146,7 +2148,6 @@ These are built from the lab EAP225 and the controller code, and labelled Inferr
 - SET reply on a failed SET: the error code per section and whether failed and good sections can mix. Send a SET the EAP refuses (for example a channel it does not have) and read the reply.
 - `lanMCastStat`: which frames it counts. Send a known number of mDNS and SSDP packets on the LAN and compare the counts.
 - Done: `wSettings.region`. The EAP650 also sends 841 (Observed: home, 2026-12-12), so it is not tied to the EAP225's US model.
-- Portal query on join: log a phone in to a portal SSID on the EAP650, move it to a Jio, and see whether the portal comes back (est. 30 min, see [Portal query on join](#portal-query-on-join)).
 - Done: `radioTraffic` on Wi-Fi 6, see [INFORM differences from the EAP225](#inform-differences-from-the-eap225) item 2.
 - Done: `wSettings.txR` on Wi-Fi 6 at 80 MHz (5 GHz) matches the agent. Other widths not seen yet.
 - Dropped: `txMulP`/`txMulB`. The EAP650 does not send them, only the EAP225 does.
