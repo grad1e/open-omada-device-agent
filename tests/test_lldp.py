@@ -12,9 +12,11 @@ from open_omada_device_agent.adapters.outbound.openwrt.device_profile import (
 )
 from open_omada_device_agent.adapters.outbound.openwrt.lldp import (
     OpenWrtLldpAdapter,
+    build_hostname_batch,
     build_lldp_batch,
     parse_lldpd_show,
     parse_neighbours,
+    system_name,
     wired_bridge_ports,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
@@ -313,6 +315,7 @@ def test_capability_follows_lldpd_and_is_advertised():
     assert caps.supports_lldp
     components = ap_components_v2(caps)
     assert components["lldp"] == "1.0" and components["lldpInform"] == "1.0"
+    assert components["common"] == "1.0"  # brings SET key common with the device name
 
     profile = GenericOpenWrtAccessPointProfile.__new__(GenericOpenWrtAccessPointProfile)
     profile._capabilities = caps
@@ -322,9 +325,82 @@ def test_capability_follows_lldpd_and_is_advertised():
     without = detect_platform_capabilities(env={}, command_exists=which(base))
     assert not without.supports_lldp
     assert "lldp" not in ap_components_v2(without)
+    assert "common" not in ap_components_v2(without)
     profile._capabilities = without
     assert "supportLldp" not in profile.dev_cap()
     off = detect_platform_capabilities(
         env={"OMADA_CAP_LLDP": "false"}, command_exists=which(base | {"lldpd", "lldpcli"})
     )
     assert not off.supports_lldp
+
+
+def test_mapper_parses_common_name_and_country():
+    update = parse_config_body({"common": {"name": "ap-test-rear", "country": 356}})
+
+    assert update.unhandled_keys == ()
+    assert update.common.name == "ap-test-rear" and update.common.country == 356
+    assert parse_config_body({}).common is None
+
+
+def test_system_name_is_safe_for_lldpd_conf():
+    assert system_name("ap-test-rear") == "ap-test-rear"
+    assert system_name(' ap "x"\\y\n ') == "ap xy"
+    assert system_name("") is None and system_name(None) is None
+    assert len(system_name("a" * 300)) == 255
+
+
+def test_enable_with_a_name_sets_the_system_name(tmp_path):
+    runner = _Runner(enabled=False)
+    body = {"lldp": {"enable": 1}, "common": {"name": "ap-test-rear"}}
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body(body), _caps())
+
+    assert result.applied and result.changed
+    assert "set lldpd.config.lldp_hostname='ap-test-rear'" in runner.batch.splitlines()
+
+
+def test_name_alone_updates_a_running_lldpd(tmp_path):
+    runner = _Runner(enabled=True)
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "ap-test-rear"}}), _caps())
+
+    assert result.applied and result.changed
+    assert runner.batch.splitlines() == ["set lldpd.config.lldp_hostname='ap-test-rear'", "commit lldpd"]
+    assert ["/etc/init.d/lldpd", "restart"] in runner.calls
+
+
+def test_name_alone_does_not_start_a_stopped_lldpd(tmp_path):
+    runner = _Runner(enabled=False)
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "ap-test-rear"}}), _caps())
+
+    assert result.applied and result.changed
+    assert ["/etc/init.d/lldpd", "restart"] not in runner.calls
+    assert ["/etc/init.d/lldpd", "start"] not in runner.calls
+
+
+def test_same_name_changes_nothing(tmp_path):
+    runner = _Runner(show=DEFAULT_SHOW + "lldpd.config.lldp_hostname='ap-test-rear'\n")
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body({"common": {"name": "ap-test-rear"}}), _caps())
+
+    assert result.applied and not result.changed
+    assert runner.batch is None
+    assert build_hostname_batch(parse_lldpd_show(""), "ap-x")[0] == "set lldpd.config=lldpd"
+
+
+def test_disable_keeps_the_name_for_later(tmp_path):
+    runner = _Runner(enabled=True)
+    body = {"lldp": {"enable": 0}, "common": {"name": "ap-test-rear"}}
+    result = _adapter(tmp_path, runner).reconcile(parse_config_body(body), _caps())
+
+    assert result.applied
+    assert "set lldpd.config.lldp_hostname='ap-test-rear'" in runner.batch.splitlines()
+    assert ["/etc/init.d/lldpd", "stop"] in runner.calls
+    assert ["/etc/init.d/lldpd", "restart"] not in runner.calls
+
+
+def test_name_without_lldpd_is_only_acknowledged(tmp_path):
+    runner = _Runner()
+    result = _adapter(tmp_path, runner).reconcile(
+        parse_config_body({"common": {"name": "ap-test-rear", "country": 356}}), _caps(supports_lldp=False)
+    )
+
+    assert result.applied and not result.changed
+    assert runner.calls == []

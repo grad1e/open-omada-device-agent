@@ -1271,7 +1271,11 @@ Status: 🟡
 - `cid_interface` is set to the same LAN ports, so the chassis ID is a LAN port's MAC (subtype MAC). Without it lldpd took the Jio's `eth0`, which has a random MAC. On devices whose LAN ports have random MACs it is still not the device MAC.
 - `lldp_syscapabilities` is `bridge,wlan`, as an EAP reports. lldpd's default also set Router, since IP forwarding is on.
 - Validated (home, SG2428P switch, Controller 6.3.0.112, 2026-12-12): before the change the switch saw each Jio with a random chassis ID (for example `A2-EC-…` for a Jio whose LAN MAC is `AC-10-…`) and capabilities `00010100` (Router, Bridge). With the options set by hand on one Jio, the switch saw the Jio's LAN MAC as chassis ID and `00001100` (WLAN, Bridge), the same as the two EAP650s.
-- Not done: the system name. The Jios send `OpenWrt`, while an EAP sends its name from the controller (for example `ap-eap650-first-floor`). No SET key carrying the name was seen in the controller's messages to an EAP650 on 2026-12-12.
+- System name: an EAP sends the name it has in the controller (Observed: an SG2428P listed the EAP650s and the EAP225 by their controller names on 2026-12-12, and the Jios as `OpenWrt`).
+- The name comes in SET key `common`, `{"name": "<device name>", "country": <code>}` (Inferred: controller 6.3.0.112 message classes). The controller sends it only to a device that reports component `common`. The EAP650 and EAP225 report `common` 1.0.
+- The agent reports `common` 1.0 when LLDP is supported and writes the name to `lldpd.config.lldp_hostname`. Quotes, backslashes and control characters are dropped, and the name is cut to 255 bytes. A running lldpd is restarted when the name changes. The option stays when LLDP is off.
+- `country` is logged but not applied. The Wi-Fi country stays as set by `OMADA_WIFI_COUNTRY`.
+- Not tested yet: what the controller sends in `common` to a Jio, and whether the switch then shows the name.
 - Off: lldpd is stopped and disabled.
 - While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
 - `capabilities` is 8 characters of `0`/`1` for station, DOCSIS, telephone, router, WLAN, bridge, repeater, other.
@@ -2169,7 +2173,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - Done: which chassis ID and capabilities an Omada switch sees for the AP (see [LLDP](#lldp)).
 - Left: with the AP cabled to an Omada switch, do the switch's chassis ID, port and capabilities show for the AP in the controller UI, and do they clear after LLDP Off? (est. 10 min).
-- Left: the system name. The Jios send `OpenWrt`, an EAP sends its controller name. Find which SET key or setting carries the name to an EAP (none was seen to an EAP650), then set lldpd's `lldp_hostname` from it (est. 1 h).
+- Left: check the system name on a home Jio. Deploy, confirm the agent logs `LLDP system name set to`, and that the switch lists the Jio by its controller name. Then rename the Jio in the controller and check again (est. 15 min).
 
 ### 802.11 Rate Control on the air
 

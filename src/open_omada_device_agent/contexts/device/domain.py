@@ -77,6 +77,19 @@ class TransferChannelRequest:
 
 
 @dataclass(frozen=True)
+class DeviceCommonConfig:
+    """SET key ``common``: the name given to the device in the controller.
+
+    An EAP sends this name as its LLDP system name (Observed: EAP650 and
+    EAP225 on an SG2428P). ``country`` is the site's country code; the agent
+    logs it but keeps its own Wi-Fi country.
+    """
+
+    name: str | None = None
+    country: int | None = None
+
+
+@dataclass(frozen=True)
 class LldpConfig:
     """SET key ``lldp``: the controller resolves the per-AP/site setting to on or off."""
 

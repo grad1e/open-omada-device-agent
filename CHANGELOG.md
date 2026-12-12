@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- LLDP sends the AP's name from the controller as its system name, as an
+  EAP does, instead of `OpenWrt`. The agent reports component `common`,
+  so the controller sends the name in SET key `common`.
 - A guest who already logged in to the portal, for example on an EAP, is
   not asked to log in again on the agent's AP. The agent asks the
   controller about each new guest at the portal (message type 64), as an

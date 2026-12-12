@@ -4,7 +4,7 @@ from typing import Any, Mapping
 
 from ..contexts.clients.domain import ClientAuthConfig, ClientControlOperation, ClientRateConfig
 from ..contexts.device.domain import (
-    LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
+    DeviceCommonConfig, LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
     TimeZoneSetting, TransferChannelRequest, WifiControlLedConfig,
 )
 from ..contexts.networking.acl import AclChange
@@ -59,6 +59,7 @@ class ApplyDeviceConfigurationCommand:
     roaming: RoamingSettings | None = None
     band_steering: BandSteeringSettings | None = None
     lldp: LldpConfig | None = None
+    common: DeviceCommonConfig | None = None
     time_zone: TimeZoneSetting | None = None
     lan_ip: LanIpSetting | None = None
     lan_ipv6: LanIpv6Setting | None = None

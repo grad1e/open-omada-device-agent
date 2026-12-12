@@ -11,7 +11,7 @@ from .....contexts.clients.domain import (
 )
 from .....contexts.device.domain import (
     MAX_UTC_OFFSET_MINUTES, MIN_UTC_OFFSET_MINUTES, TIME_ZONE_BASE, DaylightSaving,
-    LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
+    DeviceCommonConfig, LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
     TimeZoneSetting, TransferChannelRequest, WifiControlLedConfig,
 )
 from .....contexts.networking.url_filter import UrlFilterChange, UrlFilterRule, UrlFilterRuleChange
@@ -150,6 +150,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "ppskV3",
     "dst",
     "lldp",
+    "common",
     "snmp",
     "timeSetting",
     "roaming",
@@ -270,6 +271,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         roaming=_parse_roaming(body.get("roaming")),
         band_steering=_parse_band_steering(body.get("bandSteering")),
         lldp=_parse_lldp(body.get("lldp")),
+        common=_parse_common(body.get("common")),
         time_zone=parse_time_zone(body),
         lan_ip=_parse_lan_setting(body.get("lanSetting")),
         lan_ipv6=_parse_lanv6_setting(body.get("lanv6Setting")),
@@ -402,6 +404,13 @@ def _parse_lldp(raw: Any) -> LldpConfig | None:
         return None
     data = _require_mapping(raw, "lldp")
     return LldpConfig(enabled=bool(_optional_bool(data.get("enable"))))
+
+
+def _parse_common(raw: Any) -> DeviceCommonConfig | None:
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "common")
+    return DeviceCommonConfig(name=_optional_str(data.get("name")), country=_optional_int(data.get("country")))
 
 
 def _parse_snmp(raw: Any) -> SnmpConfig | None:
