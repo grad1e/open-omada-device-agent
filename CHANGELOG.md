@@ -8,8 +8,9 @@ All notable changes to this project are documented in this file.
 
 - The agent reconnects to the controller with a session rebuild, as an
   EAP does, instead of a new negotiation. After a Force Provision the open
-  device panel no longer shows Mode "802.11undefined". Turn it off with
-  `OMADA_ECSP_REBUILD=false`.
+  device panel no longer shows Mode "802.11undefined". The agent saves
+  the controller's INFORM schedule, so a rebuild after a restart keeps
+  it. Turn it off with `OMADA_ECSP_REBUILD=false`.
 
 - The site country from the controller sets the Wi-Fi country of every
   radio. The controller sends it when the site country changes, and the

@@ -62,6 +62,7 @@ def load_state(
             components=tuple(str(item) for item in raw.get("components") or ()),
             portal_http_port=_port(raw.get("portal_http_port")),
             portal_https_port=_port(raw.get("portal_https_port")),
+            inform_interval=inform_interval_map(raw.get("inform_interval")),
         )
     except (KeyError, TypeError, ValueError) as exc:
         log.warning("Ignoring invalid managed-state file %s: %s", state_path, exc)
@@ -95,6 +96,18 @@ def _port(raw: Any) -> int | None:
     except (TypeError, ValueError):
         return None
     return port if 1 <= port <= 65535 else None
+
+
+def inform_interval_map(raw: Any) -> dict[str, int] | None:
+    """The usable entries of an ``informInterval`` map, or None."""
+    if not isinstance(raw, dict):
+        return None
+    steps = {
+        key: value
+        for key, value in raw.items()
+        if isinstance(key, str) and isinstance(value, int) and not isinstance(value, bool) and value > 0
+    }
+    return steps or None
 
 
 def clear_state(path: str | os.PathLike[str]) -> bool:

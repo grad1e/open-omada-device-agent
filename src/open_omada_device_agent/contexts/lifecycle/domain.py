@@ -50,3 +50,6 @@ class ManagedState:
     # (controllerSetting.portalHttpPort/portalHttpsPort). None until seen.
     portal_http_port: int | None = None
     portal_https_port: int | None = None
+    # SYSTEM_NEGOTIATION ``informInterval`` (steps of 10 s per INFORM key).
+    # A session rebuild gets no SYSTEM_NEGOTIATION, so it uses this one.
+    inform_interval: dict[str, int] | None = None

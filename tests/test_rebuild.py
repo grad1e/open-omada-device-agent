@@ -40,7 +40,10 @@ class FakeController:
         elif kind == MessageType.REBUILD_REQUEST and self.rebuild_reply is not None:
             self._reply(MessageType.REBUILD_RESPONSE, self.rebuild_reply, self.rebuild_error)
         elif kind == MessageType.DEVICE_NEGOTIATION:
-            self._reply(MessageType.SYSTEM_NEGOTIATION, {"configVersion": 12, "sequenceId": 3})
+            self._reply(
+                MessageType.SYSTEM_NEGOTIATION,
+                {"configVersion": 12, "sequenceId": 3, "informInterval": {"base": 3, "chanRec": 6, "bad": "x"}},
+            )
         elif kind == MessageType.INIT_SYNC_RESULT:
             self._reply(MessageType.INIT_SYNC_RESULT_ACK)
         return b""
@@ -78,22 +81,23 @@ class Configuration:
         return SimpleNamespace(applied=self.applied, changed=False, error="boom", failed_keys=())
 
 
-def _state(version=11):
+def _state(version=11, inform_interval=None):
     return ManagedState(
+        inform_interval=inform_interval,
         version=1, mac="02:aa:bb:cc:dd:01", controller_host="192.0.2.10", controller_id=CONTROLLER_ID,
         manage_port=29814, site_id="", username="user", config_version=version, sequence_id=5,
         updated_at=0, components=("c=1",), portal_http_port=8088, portal_https_port=8843,
     )
 
 
-def _services(*, enabled=True, applied=True):
+def _services(*, enabled=True, applied=True, inform_interval=None):
     settings = SimpleNamespace(
         mac="02:aa:bb:cc:dd:01", ecsp_version="2.3.0", ecsp_ver_cap=2, tcp_timeout=1.0, tls_verify=False,
         tls_ca_file=None, device_cipher_type=5, inform_interval=None, state_file="state.json",
         device_account_file=None, site_id="", ecsp_rebuild=enabled,
     )
     return SimpleNamespace(
-        settings=settings, device_profile=object(), state_repository=Repo(_state()),
+        settings=settings, device_profile=object(), state_repository=Repo(_state(inform_interval=inform_interval)),
         configuration=Configuration(applied), notifications=None, session_reset=None, portal_queries=None,
     )
 
@@ -212,3 +216,35 @@ def test_apply_rebuild_with_only_session_keys_changes_nothing():
     assert rebuild.apply_rebuild(body, services=services, controller_id=CONTROLLER_ID) == 0
     # Only the site time zone is applied, not a config.
     assert [c.time_zone is not None for c in services.configuration.commands] == [True]
+
+
+def test_rebuild_uses_the_saved_inform_schedule(controller, caplog):
+    controller(rebuild_reply=REBUILD_BODY)
+    services = _services(inform_interval={"base": 6, "chanRec": 12})
+    caplog.set_level("INFO", logger="open_omada.adoption")
+
+    _run(services)
+
+    assert "Sending INFORM every 60 s (informInterval.base=6)" in caplog.text
+    assert services.state_repository.saved[0].inform_interval == {"base": 6, "chanRec": 12}
+
+
+def test_negotiation_saves_the_inform_schedule(controller):
+    controller(rebuild_reply=None)
+    services = _services(enabled=False)
+
+    _run(services)
+
+    assert services.state_repository.saved[0].inform_interval == {"base": 3, "chanRec": 6}
+
+
+def test_inform_schedule_survives_the_state_file(tmp_path):
+    from open_omada_device_agent.contexts.lifecycle.infrastructure.session_state import (
+        JsonSessionStateRepository,
+    )
+
+    repo = JsonSessionStateRepository(tmp_path / "state.json", device_mac="02:aa:bb:cc:dd:01")
+    repo.save(_state(inform_interval={"base": 3, "wSettings_2G": 15}))
+    assert repo.load().inform_interval == {"base": 3, "wSettings_2G": 15}
+    repo.save(_state())
+    assert repo.load().inform_interval is None

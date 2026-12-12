@@ -224,8 +224,12 @@ Status: 🟡
 - The agent negotiates instead when it has no saved config version, when its components changed (a full sync is needed), on a first adoption, or with `OMADA_ECSP_REBUILD=false`.
 - If the controller rejects the rebuild or does not answer, the agent negotiates on every reconnect for the next hour.
 - If the config in the reply fails to apply, the next reconnect asks for a full sync.
-- A rebuild gets no SYSTEM_NEGOTIATION, so the agent keeps the INFORM interval from the last one in this run. After an agent restart it uses 30 s for every INFORM key until a negotiation (Inferred: harmless; the EAP650 sends the same INFORM keys).
-- `controllerInfo` (controller address, ports, `rollback`) is not used yet.
+- A rebuild gets no SYSTEM_NEGOTIATION, so the agent saves `informInterval` from the last one in the managed state file and uses it on a rebuild, also after an agent restart. A state file from before this change has none: then the agent sends every INFORM key every 30 s until its next negotiation.
+- What the four dropped keys do:
+  - `errorCode`: the result. The agent checks it before it applies anything.
+  - `reset`: Unknown. The Jio got `reset` 1 with no config (agent restart, version current) and 0 with the full config (Force Provision). The controller's own log line "reset=" is a different flag. It picks whether the controller waits for a config result (Inferred: controller 6.3.0.112 code). No controller error or timeout was seen after either reply.
+  - `controllerInfo`: the controller's IP, ports, ID and `rollback`. Not used: the agent already follows a controller that moves, through discovery and `/api/info`.
+  - `dhcpSrvChanged`: whether the controller's DHCP server changed. Not used: it is for a gateway, not an AP.
 - The agent drops `errorCode`, `reset`, `controllerInfo` and `dhcpSrvChanged` before it applies the config. The SET parser does not know them and would fail the whole config.
 - Validated (home Jio .5, Controller 6.3.0.112, 2026-12-12):
   - After an agent restart at the current version, the reply held only `errorCode` and `reset`. The controller logged "handle v2 rebuild request" and "status to CONNECTED", with no errors.
