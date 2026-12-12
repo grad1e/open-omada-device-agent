@@ -1838,18 +1838,28 @@ What was seen (Observed: lab EAP225, Controller 6.3.0.112, 2026-12-12):
 - SET `packageCapture` {`nid` (a UUID), `captureInfo` {`duration`, `totalSize` 1048576, `packageSize`, `interface` ("LAN Port", or the SSID name), `captureMode` 0 for wired or `channel` 0 for wireless}, `operation` "start"}. The EAP answers `{"packageCapture": {"errCode": 0}}`.
 - GET `pktCapStatus` {`getStatus`: 1} every 5 s. The EAP answers 1 while it captures and 0 when it is done.
 - When done, the EAP sends NOTIFY (type 80) with `sub` 6, `ctnt` {`cmdId` (the `nid`), `type` 1, `errCode` 0, `fileInfos` {`fileName` "<MAC>_<date-time>.tgz", `filePath`, `fileSize`, `md5`}}.
-- The file stays on the EAP until the user clicks Download.
+- The file stays on the EAP until the user clicks Download. The UI says it is kept for 10 minutes and can be downloaded three times.
+
+Download (Observed: lab EAP225, 2026-12-12, a 3079-byte wired capture):
+
+1. The controller sends SET `transferChannel` {`port` 29815, `token`}. A paired EAP also gets `aesKey` and `iv`.
+2. The EAP opens a second ECSP v2 TLS connection to port 29815 and sends a pre-connect message with the `token`. The controller answers `{"errCode": 0}`. Only then does the EAP answer the SET with `errCode` 0.
+3. On port 29815 the controller sends type 1441792 (0x160000) `{"fileTransfer": {fileName, filePath, startIndex 0, endIndex 3078, partition 0}}`. `endIndex` is the last byte, not one past it.
+4. The EAP answers type 1507328 (0x170000) `{"fileTransfer": {fileName, fileType "tgz", compression "tar", partition 0, errCode 0, data}}`, with the bytes in `data`. The controller then serves the file to the browser.
+- Larger files come in more than one part (Unknown: part size, not seen with a small file).
+- The file is a `.tgz` holding the pcap.
 
 Why it is parked:
 
-- How the file gets to the controller after Download is Unknown. It was not clicked, because that saves a file on the lab Mac and needs Daryl's OK.
+- Building it takes about a day, and the build needs Daryl's go-ahead.
 - The Jio has `tcpdump`, so the capture itself is simple.
 
 What would unblock it:
 
-1. Start a short wireless capture on the EAP225, click Download, and read the messages to and from the EAP in `server.log` (est. 10 min).
-2. Build: start `tcpdump` on the SSID's interface, answer the GET, send the NOTIFY, then serve the file the way the EAP does (est. 1 day).
-3. Wired capture on the Jio also needs a LAN port the controller can list (Unknown).
+1. Daryl says go.
+2. Build: report the component, start `tcpdump` on the SSID's interface (or the uplink for wired), answer the GET, send the NOTIFY, open the transfer connection and send the parts (est. 1 day).
+3. Test on the Jio with a capture larger than one part, to see the part size.
+4. Wired capture on the Jio also needs a LAN port the controller can list (Unknown).
 
 ### Remote terminal
 
