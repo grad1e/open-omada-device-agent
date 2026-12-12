@@ -348,6 +348,31 @@ def test_new_region_negotiates_once(controller):
     assert MessageType.DEVICE_NEGOTIATION in fake.types()
 
 
+def test_seq_keeps_counting_across_reconnects(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    services = _services()
+
+    _run(services)
+    first_session = [m["header"]["seq"] for m in fake.sent if m["header"].get("seq") is not None]
+    fake.sent.clear()
+    _run(services)
+    second_session = [m["header"]["seq"] for m in fake.sent if m["header"].get("seq") is not None]
+
+    assert first_session[0] == 1
+    # The last seq of the first session may be an INFORM, which this fake
+    # does not record.
+    assert second_session[0] > max(first_session)
+
+
+def test_seq_starts_again_near_the_limit():
+    counter = adoption._SeqCounter()
+    assert counter.first() == 1
+    counter.end(41)
+    assert counter.first() == 42
+    counter.end(counter.MAX)
+    assert counter.first() == 1
+
+
 def test_rebuild_result_matches_the_eap650_entry():
     from open_omada_device_agent.adoption_messages import rebuild_result_body
 
