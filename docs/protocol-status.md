@@ -1312,6 +1312,8 @@ Status: 🟡
   - A Management VLAN change also puts the wireless copy back after a reboot.
     - Validated (lab Jio, OpenWrt 25.12.6, 6.3.0.112, 2026-12-09): Management VLAN 30 was turned on where the uplink does not carry it, and the AP was rebooted 75 s later. After the boot the agent guarded the change again, and 180 s later `/etc/config/network` and `/etc/config/wireless` were back, byte for byte the same as before (same md5). The SSIDs were on `lan` again. The controller's later "off" changed nothing.
 - DEVICE_NEGOTIATION reports the running `lanSetting`.
+- The agent lists component `lan` 1.0 (as the EAP225 does) when IP settings are on. Without it, Controller 6.3.0.112 built no `lanSetting` when IP Settings were saved for a Jio: the log said `failed to genConfigBodyAndAddVersion with keys:[LAN_SETTING]` and nothing was sent (Observed: home controller, 2026-12-12, for both DHCP and Static). The same save for an EAP225 sent `lanSetting` at once. Earlier lab tests got `lanSetting` without `lan`; how is Unknown (maybe only in a full sync).
+- Use Fixed IP Address (DHCP mode): the controller sends the gateway a DHCP reservation (`clientIpBinding`) for the AP's MAC, and the AP only `lanSetting` with `connType` 1 and the fallback (Observed: EAP225, home controller, 2026-12-12). The EAP225 then got a pool address (`.110`), not the reserved one, so the reservation did not apply to that first lease. Why is Unknown.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
 - The 30 s delay is the agent's choice (Inferred: real EAP timing unknown).
@@ -2101,7 +2103,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Fixed-IP reservation
 
-- Reserve a fixed IP for the AP in the controller and confirm the AP gets it over DHCP (est. 10 min).
+- Reserve a fixed IP for the AP in the controller and confirm the AP gets it over DHCP (est. 15 min). Done so far: the controller sent nothing to a Jio until the agent listed the `lan` component (see [IP settings](#ip-settings)). A real EAP225 got a pool address, not the reserved one, on its first lease. Left: retest on a Jio with `lan` listed, and check whether a lease renewal gives the reserved address.
 
 ### 802.11r roaming
 

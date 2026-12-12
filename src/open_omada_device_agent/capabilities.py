@@ -170,6 +170,13 @@ def ap_components_v2(
         # and treats enable=1 as unsupported without the ``lldp`` component;
         # neighbours travel in the inform key ``lldp`` (``lldpInform``).
         components.update({"lldp": "1.0", "lldpInform": "1.0"})
+    if capabilities.supports_ip_settings:
+        # The EAP225 reports lan 1.0. Without it, saving IP Settings on
+        # Controller 6.3.0.112 logged "failed to genConfigBodyAndAddVersion
+        # with keys:[LAN_SETTING]" and sent nothing to a Jio, while the
+        # EAP225 got lanSetting (Observed: home controller, 2026-12-12).
+        # That lan is what the controller checks is Inferred.
+        components["lan"] = "1.0"
     if capabilities.supports_ipv6_settings:
         # An EAP225 reports lanv6 1.0 and gets the SET key lanv6Setting
         # (Observed: lab controller log, 2026-12-09).

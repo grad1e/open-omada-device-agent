@@ -154,6 +154,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Device IP Settings saved in the controller now reach the AP. The agent
+  lists the `lan` component, as an EAP does. Without it, Controller
+  6.3.0.112 sent nothing when the page was saved.
 - LLDP: the switch now sees the AP's own MAC as its chassis ID, and
   Bridge and WLAN AP as its capabilities, as with an EAP. Before, a Jio sent
   a random MAC and claimed to be a router.
