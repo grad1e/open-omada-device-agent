@@ -154,6 +154,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- LLDP: the switch now sees the AP's own MAC as its chassis ID, and
+  Bridge and WLAN AP as its capabilities, as with an EAP. Before, a Jio sent
+  a random MAC and claimed to be a router.
 - Portal clients are sent to the controller's own portal port. The
   controller sends it when the AP connects (`portalHttpPort`,
   `portalHttpsPort`). Before, the agent always used 8088 and 8843, so a

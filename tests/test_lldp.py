@@ -132,6 +132,10 @@ def test_batch_runs_lldp_only_on_the_wired_ports():
         "delete lldpd.config.interface",
         "add_list lldpd.config.interface='lan1'",
         "add_list lldpd.config.interface='lan2'",
+        # Chassis ID from the LAN ports, and EAP capabilities.
+        "add_list lldpd.config.cid_interface='lan1'",
+        "add_list lldpd.config.cid_interface='lan2'",
+        "set lldpd.config.lldp_syscapabilities='bridge,wlan'",
         "delete lldpd.config.lldp_location",  # placeholder LLDP-MED location
     ]
 
@@ -145,6 +149,8 @@ def test_batch_is_empty_when_already_applied():
         "lldpd.config.enable_sonmp='0'\n"
         "lldpd.config.enable_edp='0'\n"
         "lldpd.config.interface='lan1'\n"
+        "lldpd.config.cid_interface='lan1'\n"
+        "lldpd.config.lldp_syscapabilities='bridge,wlan'\n"
     )
     assert build_lldp_batch(parse_lldpd_show(show), ("lan1",)) == []
 
@@ -262,6 +268,8 @@ def test_enable_starts_a_stopped_lldpd_without_changes(tmp_path):
         "lldpd.config.enable_sonmp='0'\n"
         "lldpd.config.enable_edp='0'\n"
         "lldpd.config.interface='lan1' 'lan2'\n"
+        "lldpd.config.cid_interface='lan1' 'lan2'\n"
+        "lldpd.config.lldp_syscapabilities='bridge,wlan'\n"
     )
     runner = _Runner(show=show, enabled=True)
     result = _adapter(tmp_path, runner).reconcile(parse_config_body({"lldp": {"enable": 1}}), _caps())
