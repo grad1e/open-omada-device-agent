@@ -157,6 +157,12 @@ def test_ssid_interfaces_filters_by_radio():
     assert ssid_interfaces(IW_DEV, "Missing") == []
 
 
+def test_ssid_interfaces_reads_iw_escapes():
+    output = "\tInterface phy1-ap0\n\t\tssid Caf\\xc3\\xa9\\x20\n\t\tchannel 36 (5180 MHz)\n"
+
+    assert ssid_interfaces(output, "Caf\u00e9 ") == ["phy1-ap0"]
+
+
 def test_tcpdump_argv():
     assert tcpdump_argv("phy1-ap0", Path("/tmp/x.pcap"), 1000) == [
         "tcpdump", "-i", "phy1-ap0", "-s", "1000", "-U", "-Z", "root", "-w", "/tmp/x.pcap",
