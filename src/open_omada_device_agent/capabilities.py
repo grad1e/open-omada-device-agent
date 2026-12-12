@@ -170,12 +170,16 @@ def ap_components_v2(
         # and treats enable=1 as unsupported without the ``lldp`` component;
         # neighbours travel in the inform key ``lldp`` (``lldpInform``).
         components.update({"lldp": "1.0", "lldpInform": "1.0"})
-    if capabilities.supports_lldp or capabilities.supports_wifi_country:
+    if capabilities.supports_wifi_country:
+        # With common 1.1 or later the controller adds the site country to
+        # SET key ``common`` (Observed: Controller 6.3.0.112 bytecode,
+        # 2026-12-12). The EAP650 and EAP225 report 1.0 and never get it.
+        components["common"] = "1.1"
+    elif capabilities.supports_lldp:
         # The EAP650 and EAP225 report common 1.0. With it the controller
         # sends SET key ``common`` with the device's name, which the agent
         # uses as the LLDP system name, as an EAP does (Observed: home
-        # controller, 6.3.0.112, 2026-12-12), and the site country when it
-        # changes (Inferred: controller 6.3.0.112).
+        # controller, 6.3.0.112, 2026-12-12).
         components["common"] = "1.0"
     if capabilities.supports_ip_settings:
         # The EAP225 reports lan 1.0. Without it, saving IP Settings on

@@ -82,8 +82,9 @@ class Configuration:
 
 
 class Profile:
-    def __init__(self, channels=(36, 40, 44, 48), region=841, up_time=100):
+    def __init__(self, channels=(36, 40, 44, 48), region=841, up_time=100, common="1.1"):
         self.channels = channels
+        self.common = common
         self.region = region
         self.up_time = up_time
 
@@ -95,6 +96,9 @@ class Profile:
 
     def dev_cap(self):
         return {"supportDfs": 0}
+
+    def components_v2(self):
+        return {"common": self.common}
 
     def device_misc(self):
         return {"customizeRegion": self.region}
@@ -336,6 +340,10 @@ def test_device_report_changes_with_the_channel_list():
 def test_device_report_follows_the_region_not_the_uptime():
     assert adoption.device_report(Profile(up_time=5)) == adoption.device_report(Profile(up_time=9000))
     assert adoption.device_report(Profile(region=841)) != adoption.device_report(Profile(region=276))
+
+
+def test_device_report_follows_component_versions():
+    assert adoption.device_report(Profile(common="1.0")) != adoption.device_report(Profile(common="1.1"))
 
 
 def test_new_region_negotiates_once(controller):

@@ -107,6 +107,9 @@ _REPORTED_DEVICE_FIELDS = ("model", "modelVersion", "firmwareVersion", "hardware
 def device_report(profile: object) -> str:
     """Short hash of the device facts only a negotiation sends.
 
+    ``components_v2`` is part of it: the controller decides what it sends
+    (for example the site country) from the component versions.
+
     The controller builds each radio's channel and width choices from
     ``channelInfo`` and ``radioCap``, and shows the model's region from
     ``deviceMisc.customizeRegion`` (Observed: home controller 6.3.0.112,
@@ -118,6 +121,7 @@ def device_report(profile: object) -> str:
         "channelInfo": list(profile.channel_info()),  # type: ignore[attr-defined]
         "radioCap": list(profile.radio_cap()),  # type: ignore[attr-defined]
         "devCap": dict(profile.dev_cap()),  # type: ignore[attr-defined]
+        "components_v2": dict(profile.components_v2()),  # type: ignore[attr-defined]
         "deviceMisc": dict(profile.device_misc()),  # type: ignore[attr-defined]
         "deviceInfo": {key: info.get(key) for key in _REPORTED_DEVICE_FIELDS},
     }

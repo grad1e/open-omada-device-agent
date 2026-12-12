@@ -106,5 +106,5 @@ def test_saved_country_ignores_a_missing_or_bad_file(tmp_path):
 
 
 def test_common_component_is_reported_for_the_country_alone():
-    assert ap_components_v2(_caps())["common"] == "1.0"
+    assert ap_components_v2(_caps())["common"] == "1.1"
     assert "common" not in ap_components_v2(_caps(supports_wifi_country=False))

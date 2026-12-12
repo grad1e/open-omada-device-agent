@@ -176,6 +176,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The site country now reaches the agent. The agent reports component
+  `common` 1.1 while `OMADA_CAP_WIFI_COUNTRY` is on. The controller sends the
+  site country only at 1.1 or later, so before this the Wi-Fi country never
+  followed the site. A change in reported components now also makes the next
+  reconnect negotiate.
 - The ECSP message counter keeps counting across reconnects, as an EAP
   does, instead of starting again at 1.
 - A SET reply now lists the result of each SSID rate limit entry, as an
