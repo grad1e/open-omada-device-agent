@@ -70,6 +70,9 @@ class ApplyDeviceConfigurationCommand:
     url_filter: UrlFilterChange | None = None
     ppsk_profiles: PpskProfileChange | None = None
     ssid_rate_limits: SsidRateLimitChange | None = None
+    # controllerSetting.logoutDomain: the host name guests open to log out
+    # of the portal (default portal.tplink.net).
+    portal_logout_domain: str | None = None
     passive_keys: tuple[str, ...] = ()
     ack_only_keys: tuple[str, ...] = ()
     unhandled_keys: tuple[str, ...] = ()

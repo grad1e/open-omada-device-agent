@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -91,8 +92,8 @@ KNOWN_COMMON_KEYS = {"sequenceId", "configVersion", "configVersionInc"}
 # do not currently require a direct OpenWrt side effect for the supported AP
 # runtime to stay correct.
 CONTROL_PLANE_PASSIVE_CONFIG_KEYS = {
-    # Site Settings save sends {"logoutDomain": "portal.tplink.net"} (portal
-    # logout domain); not applied to openNDS yet.
+    # Site Settings save sends {"logoutDomain": "portal.tplink.net"}. The
+    # logout domain is read into portal_logout_domain; the rest is passive.
     "controllerSetting",
     "logSetting",
     "ssh",
@@ -274,6 +275,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         band_steering=_parse_band_steering(body.get("bandSteering")),
         lldp=_parse_lldp(body.get("lldp")),
         common=_parse_common(body.get("common")),
+        portal_logout_domain=_parse_logout_domain(body.get("controllerSetting")),
         time_zone=parse_time_zone(body),
         lan_ip=_parse_lan_setting(body.get("lanSetting")),
         lan_ipv6=_parse_lanv6_setting(body.get("lanv6Setting")),
@@ -1631,3 +1633,18 @@ def _parse_address_group(item: Mapping[str, Any], kind: int, label: str) -> Grou
         port_masks=bool(item.get("portMasks")) or _optional_int(item.get("portType")) not in (None, 0),
     )
     return GroupChange(operation=operation, kind=kind, group_id=group_id, group=group)
+
+
+# A host name: labels of letters, digits and hyphens. The domain becomes a
+# dnsmasq record, so anything else is ignored.
+_HOSTNAME = re.compile(r"(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+
+def _parse_logout_domain(raw: Any) -> str | None:
+    if not isinstance(raw, Mapping):
+        return None
+    value = raw.get("logoutDomain")
+    if not isinstance(value, str):
+        return None
+    domain = value.strip().rstrip(".").lower()
+    return domain if _HOSTNAME.fullmatch(domain) else None

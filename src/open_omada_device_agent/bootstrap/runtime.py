@@ -18,6 +18,8 @@ from ..adapters.outbound.openwrt.bootstrap import (
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
+from ..adapters.outbound.openwrt.portal_logout import OpenWrtPortalLogout, firewall_zone_for_network
+from ..adapters.outbound.openwrt.command_runner import SubprocessRunner
 from ..adapters.outbound.openwrt.ppsk_profiles import PpskProfileStore, PpskRateLimits
 from ..adapters.outbound.openwrt.ssid_rates import OpenWrtSsidRateLimits
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
@@ -295,6 +297,23 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         # Adds Option 82 to client DHCP requests; stops dropping them within
         # 30 s if the agent stops.
         DhcpOption82Relay(profile.identity().mac.omada).start()
+    portal_logout = OpenWrtPortalLogout(
+        ap_mac=settings.mac,
+        controller_host=controller_host,
+        portal_ports=controller_portal_ports,
+    )
+    portal_network = settings.portal_network or startup_bootstrap.portal_network()
+    if capabilities.supports_portal_logout and portal_network:
+        zone = firewall_zone_for_network(SubprocessRunner(), portal_network)
+        started = (
+            portal_logout.start(startup_bootstrap.opennds_interface(), zone)
+            if zone
+            else None
+        )
+        if started is None:
+            log.warning("Guest Log Out off: no firewall zone holds network %s", portal_network)
+        elif not started.applied:
+            log.warning("%s", started.error)
     return AgentRuntime(
         configuration=ApplyDeviceConfiguration(
             capability_detector=lambda: capabilities,
@@ -328,6 +347,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtRfScan(notifications.put),
                 ssid_rates,
                 OpenWrtSnmpAdapter(),
+                portal_logout,
                 OpenWrtUsteerAdapter(capabilities=capabilities),
                 soft_roaming,
                 lldp,

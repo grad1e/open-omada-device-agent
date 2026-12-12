@@ -192,6 +192,11 @@ def detect_platform_capabilities(
         # Settings rollback (management_vlan.py, ip_settings.py).
         supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", openwrt and has_uci),
         supports_portal=_feature(values, "OMADA_CAP_PORTAL", openwrt and has_opennds),
+        # Guest Log Out: a DNS record, a firewall redirect and a small HTTP
+        # listener on the guest network (portal_logout.py).
+        supports_portal_logout=_feature(
+            values, "OMADA_CAP_PORTAL_LOGOUT", openwrt and has_opennds and has_uci
+        ),
         supports_dhcp_tracking=_feature(values, "OMADA_CAP_DHCP_TRACKING", openwrt and has_ubus),
         # DHCP Option 82: an nftables netdev drop plus a packet socket that
         # sends the request on with the option (dhcp_option82.py).
@@ -347,6 +352,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_dynamic_vlan",
         "supports_management_vlan",
         "supports_portal",
+        "supports_portal_logout",
         "supports_dhcp_tracking",
         "supports_option82",
         "supports_led_control",

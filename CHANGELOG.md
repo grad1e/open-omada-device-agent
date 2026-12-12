@@ -6,6 +6,12 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Guest Log Out. A guest on the portal network who opens the controller's
+  logout domain (default `http://portal.tplink.net/portal/logout`) is sent
+  to the controller's Log Out page, as on an EAP. The agent answers the
+  domain in DNS, redirects port 80 for it to a small listener, and lets
+  guests reach that port in the firewall and openNDS.
+  `OMADA_CAP_PORTAL_LOGOUT=false` turns it off.
 - The agent reconnects to the controller with a session rebuild, as an
   EAP does, instead of a new negotiation. After a Force Provision the open
   device panel no longer shows Mode "802.11undefined". The agent saves
