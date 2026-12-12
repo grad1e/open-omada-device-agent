@@ -276,3 +276,22 @@ def test_a_failed_client_read_leaves_the_lists_out():
 def test_no_client_at_all_sends_empty_lists():
     body = _assembler().build(need_reply=False, uptime=0)
     assert body["clients"] == [] and body["portalAuthClients"] == []
+
+
+def test_small_inform_after_a_set_has_only_device_info():
+    from open_omada_device_agent.inform_interval import send_nothing_due
+
+    calls = []
+    assembler = InformAssembler(
+        device_info=lambda: {"name": "ap"},
+        lan=LanObservation(rate=100.0, duplex=1, port="LAN"),
+        clients=lambda: calls.append("clients") or (),
+        client_projection=lambda found: [],
+        wireless_projection=lambda: calls.append("wireless") or {"wSettings_2G": {}},
+        lan_traffic=lambda: calls.append("lanTraffic") or {"rx": 1},
+    )
+
+    body = assembler.build(need_reply=True, uptime=1, take=send_nothing_due)
+
+    assert sorted(body) == ["deviceInfo", "needReply"]
+    assert calls == []

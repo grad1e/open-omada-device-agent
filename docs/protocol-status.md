@@ -223,7 +223,7 @@ Status: 🟡
   - Validated (lab Jio, 6.3.0.112, 2026-12-10): a full `wifi` restart dropped both phones 1 s before an INFORM, and the controller kept listing them. After both phones were kicked and banned, the Jio sent empty lists and the controller dropped its last client about 5 minutes later, as it does for a real EAP.
 - Every INFORM sets `needReply` 1, as the EAP225 does. After 6 unanswered INFORMs in a row (about 3 minutes) the agent drops the session and reconnects, so a controller that went away without closing the connection is noticed.
   - Validated (lab Jio, 6.3.0.112, 2026-12-10): every INFORM got an INFORM_RESPONSE, with no new controller errors. With the controller's replies dropped on the Jio for 5 minutes, the agent gave up after 6 unanswered INFORMs (about 3 minutes), kept trying, and was back in session within a minute of the replies coming through again.
-- Interval: the agent sends an INFORM every `informInterval.base` × 10 s, from SYSTEM_NEGOTIATION, and one about 1 s after each SET reply so the SET's `cfgResults` are not held back.
+- Interval: the agent sends an INFORM every `informInterval.base` × 10 s, from SYSTEM_NEGOTIATION, and a small one about 1 s after each SET reply so the SET's `cfgResults` are not held back. The small one holds only `deviceInfo` and `cfgResults`, as on the EAP225, and the regular INFORMs keep their times (Validated: lab Jio, 2026-12-12, a Network Check ping SET, then an INFORM with only `deviceInfo` 1 s later and the next regular one on time).
   - Wire format (Observed: lab, 6.3.0.112): `informInterval` is a map of steps per INFORM key, for example `{"base": 3, "wSettings_2G": 15, "chanRec": 6, "bSteerRec": 30, ...}`.
   - One step is 10 s (Inferred: the EAP225, given that map, sends about every 30 s, `chanRec` about every 60 s, `wSettings_*` about every 150 s and `bSteerRec` about every 300 s).
   - Without a usable `base` the agent uses 30 s. `OMADA_INFORM_INTERVAL` overrides it.
@@ -1602,7 +1602,7 @@ What the EAP225 does that the agent does not, ranked by value:
    The agent now does the same, except `chanRec`, `mesh`, `roamRec` and `bSteerRec`, which it does not send.
 3. Cost on the AP. One INFORM on a two-radio AP runs about 25 commands. Two collectors each run `ubus call network.wireless status`, hostapd `get_clients`, `iw station dump` and `iw survey dump`. One shared snapshot per INFORM would about halve that (Inferred from the code).
 4. Done: `needReply` 1 on every INFORM, with a reconnect after 6 unanswered INFORMs. See [Inform](#inform).
-5. INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. Partly done: the agent now sends its next INFORM about 1 s after a SET reply, but a full one, not a small one.
+5. Done (2026-12-12): INFORM after a SET. Right after each SET_RESPONSE the EAP225 sends a small INFORM with `cfgResults` and `deviceInfo`. The agent now does the same, about 1 s after the SET reply.
 6. Done: `clients: []` and `portalAuthClients: []` when there is no client. See [Inform](#inform).
 7. Small differences. Only the agent sends `deviceInfo.p2p`, `supportBridge`, `mainMac`, and `wSettings` `staNum` and `busyUti`. Done: `cpuUti` and `memUti` are now whole numbers, as the EAP225 sends them. The EAP225's INFORM header `seq` keeps counting across reconnects, but the agent's starts again.
 8. Other things seen once (Unknown how much they matter):

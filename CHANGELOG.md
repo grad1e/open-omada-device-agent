@@ -342,6 +342,9 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- The INFORM sent right after a SET reply is now small, as on an EAP: only
+  `deviceInfo` and the SET's `cfgResults`. The regular INFORMs keep their
+  times, so the AP reads its clients and radios less often during a config push.
 - Non-Stick Roaming logs each refused roam request with the
   client's own candidate APs, and names the candidates it sent.
 - CONTRIBUTING.md says how `OMADA_CAP_*` switches work: with none set the
