@@ -132,7 +132,7 @@ class OpenWrtWirelessTelemetry:
             self._sys_net,
         )
         self._merge_live_radio_state(payload, status)
-        self._keep_radio_mode(payload)
+        self._keep_radio_mode(payload, status)
         payload.update(self._wifi_rates(payload))
         if self._region is not None:
             for key, value in payload.items():
@@ -140,19 +140,30 @@ class OpenWrtWirelessTelemetry:
                     value["region"] = self._region
         return payload
 
-    def _keep_radio_mode(self, payload: Mapping[str, object]) -> None:
-        """Fill ``bw`` and ``rdMode`` with the last values seen when ``bw`` is missing.
+    def _keep_radio_mode(self, payload: Mapping[str, object], status: Mapping[str, Any]) -> None:
+        """Fill ``bw`` and ``rdMode`` with the last values seen while ``htmode`` is missing.
 
         During ``wifi reload`` the radio status briefly has no ``htmode``.
         Without these keys the controller showed Mode "802.11undefined" and
         Channel Width "-" until a later inform (Observed: home Jio, Force
-        Provision, Controller 6.3.0.112, 2026-12-12). With ``bw`` present
-        nothing is filled: a legacy radio (``NOHT``) has no ``rdMode``.
+        Provision, Controller 6.3.0.112, 2026-12-12). ``bw`` may come back
+        from ``iw`` before ``htmode`` does, so the gap is told by ``htmode``.
+        A legacy radio (``NOHT``) has ``htmode`` and no ``rdMode``, so it
+        gets no old mode.
         """
-        for key, value in payload.items():
-            if not key.startswith("wSettings_") or not isinstance(value, dict):
+        bands = _radio_bands(status)
+        for radio_name, raw_radio in status.items():
+            band = bands.get(str(radio_name))
+            if band is None or not isinstance(raw_radio, Mapping):
                 continue
-            if value.get("bw") not in (None, ""):
+            key = f"wSettings_{INFORM_SUFFIX_BY_BAND[band]}"
+            value = payload.get(key)
+            if not isinstance(value, dict):
+                continue
+            config = _mapping(raw_radio.get("config"))
+            # The same sources _wireless_info reads the mode from.
+            htmode = config.get("htmode") or config.get("bandwidth") or raw_radio.get("htmode")
+            if htmode not in (None, ""):
                 self._last_radio_mode[key] = {
                     field: value[field] for field in ("bw", "rdMode") if field in value
                 }
