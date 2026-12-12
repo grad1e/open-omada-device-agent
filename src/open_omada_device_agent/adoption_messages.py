@@ -209,6 +209,19 @@ def _section_results(
     failed = set(failed_keys)
     results: dict[str, Any] = {}
     for key, value in body.items():
+        if key.startswith("limits_") and isinstance(value, list):
+            # SSID rate limits come as a list. An EAP650 answers with each
+            # entry's id and limitType (Observed: home, rebuild result).
+            limit_err = errcode if not failed or key in failed else CONFIG_OK
+            results[key] = {
+                "settings": [
+                    {"id": item["id"], "limitType": item.get("limitType", 0), "errCode": limit_err}
+                    for item in value
+                    if isinstance(item, dict) and "id" in item
+                ],
+                "errCode": limit_err,
+            }
+            continue
         if key in _SET_META_KEYS or not isinstance(value, dict):
             continue
         section_err = errcode if not failed or key in failed else CONFIG_OK
