@@ -26,6 +26,30 @@ def test_set_reply_lists_each_section_and_ssid_id():
     }
 
 
+def test_set_reply_lists_each_rate_limit_entry():
+    request = {
+        "header": {"seq": 9, "type": 4096},
+        "body": {
+            "sequenceId": 7,
+            "configVersion": 12,
+            "limits_5G": [
+                {"id": 3, "limitType": 0, "enable": 0, "upLimit": 0, "downLimit": 0},
+                {"id": 3, "limitType": 1, "enable": 0, "upLimit": 0, "downLimit": 0},
+            ],
+        },
+    }
+
+    body = _set_response_body(request, current_config_version=10, errcode=1, failed_keys=("limits_5G",))
+
+    assert body["limits_5G"] == {
+        "settings": [
+            {"id": 3, "limitType": 0, "errCode": 1},
+            {"id": 3, "limitType": 1, "errCode": 1},
+        ],
+        "errCode": 1,
+    }
+
+
 def test_failed_set_marks_every_section_failed():
     request = {"body": {"sequenceId": 8, "configVersionInc": 1, "lanSetting": {"mode": "dhcp"}}}
 

@@ -170,6 +170,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A SET reply now lists the result of each SSID rate limit entry, as an
+  EAP does. It left them out, so the controller could mark Rate Limit as
+  not applied.
+
 - The Radios panel no longer shows Mode "802.11undefined" and Channel Width
   "-" right after a Wi-Fi reload. The agent keeps the last mode and width.
 
