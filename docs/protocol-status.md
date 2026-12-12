@@ -1306,14 +1306,14 @@ Status: 🟡
 
 ### Site country
 
-- When the site country changes, the controller may send SET key `common` with `country` to an AP, then wireless settings (Inferred: controller 6.3.0.112 message classes). A full sync does not send `country`.
+- The controller adds `country` to SET key `common` only for an AP that reports component `common` at version 1.1 or later. At 1.0 it sends only `name` (Observed: Controller 6.3.0.112 bytecode, 2026-12-12). The value is the site country. The EAP683 UR (US and EU) and EAP225 templates report `common` 1.0, and so does the agent, so none of them gets a country. This explains the tests below.
 - Observed (home controller 6.3.0.112, 2026-12-12): changing the site country from India to Panama and back sent no `country` to any AP. Each AP got only `controllerSetting` and `wirelessAdv_2G`/`wirelessAdv_5G`. All APs on that site are US models: EAP650(US), EAP225-Outdoor(US), and the Jios, which report EAP683 UR(US). So the Jios kept country IN.
-- Observed (same controller, 2026-12-12 19:07-19:10): with home Jio .8 reporting `customizeRegion` 276, the controller listed it as EAP683 UR(EU). The controller's model templates give 276 for the EU model and 841 for the US one. Changing the site country from India to Germany still sent .8 only `controllerSetting` and `wirelessAdv_*`, no `country`. So the region the AP reports is not what decides it. When, if ever, Controller 6.3.0.112 sends `common.country` is Unknown.
+- Observed (same controller, 2026-12-12 19:07-19:10): with home Jio .8 reporting `customizeRegion` 276, the controller listed it as EAP683 UR(EU). The controller's model templates give 276 for the EU model and 841 for the US one. Changing the site country from India to Germany still sent .8 only `controllerSetting` and `wirelessAdv_*`, no `country`. So the region the AP reports is not what decides it. The `common` component version does (see the first bullet).
 - The controller builds an AP's channel and width choices from the channel list the AP reports. With the site set to Panama, the EAP650 (US channel list, DFS channels included) offered 160 MHz on 5 GHz. The Jio, which reports its IN list with no DFS channels, offered only 20, 40 and 80 MHz (Observed). So 160 MHz on a Jio needs a country whose regulatory rules give it DFS channels, set on the Jio itself with `OMADA_WIFI_COUNTRY`.
 - `country` is the ISO 3166-1 numeric code, except the United States (841) and one South Korea entry (412) (Inferred: the controller's country list).
 - The agent maps it to a two-letter code and runs the same steps as `OMADA_WIFI_COUNTRY`: `wireless.<radio>.country` on every radio, `wifi reload`, and `iw reg set` if the kernel has not switched. An unknown code is logged and changes nothing.
 - The code is saved in `.omada-wifi-country-<mac>.json`. At startup it wins over `OMADA_WIFI_COUNTRY`.
-- `OMADA_CAP_WIFI_COUNTRY` (default on with Wi-Fi radios) turns it off. The agent reports component `common` 1.0 when this or LLDP is on.
+- `OMADA_CAP_WIFI_COUNTRY` (default on with Wi-Fi radios) turns it off. The agent reports component `common` 1.0 when this or LLDP is on. At 1.0 the controller never sends `country`, so this handler is not reached today.
 - Known limits: the channel lists the agent reports are read at startup, so they follow the new country only after the agent restarts. A newly adopted AP does not get the site country until it changes again, so set `OMADA_WIFI_COUNTRY` to the site country too.
 - Unknown: whether a real EAP reports a different `customizeRegion` after the change. The agent keeps reporting `OMADA_CUSTOMIZE_REGION`.
 - The channel list goes only in DEVICE_NEGOTIATION. When it changed, the next reconnect negotiates instead of a rebuild (see [Session rebuild](#session-rebuild)).
@@ -2215,7 +2215,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 ### Site country change
 
 - Done (home, 2026-12-12): the controller sent no country to the US-model APs, and none to a Jio reporting the EU model either. See [Site country](#site-country).
-- Left: find in the controller code when it sends `common.country`, if ever (est. 1 h of reading). The agent keeps its handler for it.
+- Found: the controller sends `country` only when the AP reports component `common` 1.1 or later. The agent reports 1.0.
+- Left: report `common` 1.1 while `OMADA_CAP_WIFI_COUNTRY` is on, then test a site country change on a Jio (est. 45 min). Not done yet: it lets the controller change the Jio's Wi-Fi country, and with it the channel list.
 
 ### 802.11 Rate Control on the air
 
