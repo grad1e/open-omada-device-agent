@@ -222,6 +222,7 @@ Status: 🟡
   - Wire format (Observed: home EAP650 after Force Provision, Controller 6.3.0.112, 2026-12-12): the controller logs "handle v2 rebuild request", marks the AP CONNECTED and sends "v2 rebuild reply[reset=true]". The reply holds the SET keys plus `configVersion`, `errorCode`, `reset`, `timeSetting`, `dst`, `userAccount`, `controllerInfo` and `dhcpSrvChanged`. The EAP650's next INFORM came 16 s later with `cfgResults`.
   - Why: a negotiation takes the controller's adoption path. That path sends an open device panel a radio update with only channel, max rate and Tx power, so the panel showed Mode "802.11undefined" and Channel Width "-" until it was reopened (Observed: home Jio after Force Provision, 2026-12-12). The EAP650 panel kept its mode.
 - The agent negotiates instead when it has no saved config version, when its components changed (a full sync is needed), on a first adoption, or with `OMADA_ECSP_REBUILD=false`.
+- Known limit: other device facts also go only in DEVICE_NEGOTIATION, for example `customizeRegion`. After `OMADA_CUSTOMIZE_REGION` changed, a restart rebuilt the session and the controller kept showing the old region (Observed: home Jio .8, 2026-12-12). Delete the state file, or set `OMADA_ECSP_REBUILD=false` for one restart, to send them.
 - It also negotiates once when its channel list or radio caps (`channelInfo`, `radioCap`) changed since the last negotiation, for example after a new `OMADA_WIFI_COUNTRY`. Only DEVICE_NEGOTIATION sends them, and the controller builds each radio's channel and width choices from them. The agent saves a hash of them in the state file. This keeps the config version, so it is not a full sync. A state file from before this change has no hash, so the first reconnect after an update negotiates once.
 - If the controller rejects the rebuild or does not answer, the agent negotiates on every reconnect for the next hour.
 - If the config in the reply fails to apply, the next reconnect asks for a full sync.
@@ -1307,7 +1308,8 @@ Status: 🟡
 ### Site country
 
 - When the site country changes, the controller may send SET key `common` with `country` to an AP, then wireless settings (Inferred: controller 6.3.0.112 message classes). A full sync does not send `country`.
-- Observed (home controller 6.3.0.112, 2026-12-12): changing the site country from India to Panama and back sent no `country` to any AP. Each AP got only `controllerSetting` and `wirelessAdv_2G`/`wirelessAdv_5G`. All APs on that site are US models: EAP650(US), EAP225-Outdoor(US), and the Jios, which report EAP683 UR(US). So the Jios kept country IN. Inferred: the controller does not send a country to a US model. Unknown: whether it sends one to an EU or other region model.
+- Observed (home controller 6.3.0.112, 2026-12-12): changing the site country from India to Panama and back sent no `country` to any AP. Each AP got only `controllerSetting` and `wirelessAdv_2G`/`wirelessAdv_5G`. All APs on that site are US models: EAP650(US), EAP225-Outdoor(US), and the Jios, which report EAP683 UR(US). So the Jios kept country IN.
+- Observed (same controller, 2026-12-12 19:07-19:10): with home Jio .8 reporting `customizeRegion` 276, the controller listed it as EAP683 UR(EU). The controller's model templates give 276 for the EU model and 841 for the US one. Changing the site country from India to Germany still sent .8 only `controllerSetting` and `wirelessAdv_*`, no `country`. So the region the AP reports is not what decides it. When, if ever, Controller 6.3.0.112 sends `common.country` is Unknown.
 - The controller builds an AP's channel and width choices from the channel list the AP reports. With the site set to Panama, the EAP650 (US channel list, DFS channels included) offered 160 MHz on 5 GHz. The Jio, which reports its IN list with no DFS channels, offered only 20, 40 and 80 MHz (Observed). So 160 MHz on a Jio needs a country whose regulatory rules give it DFS channels, set on the Jio itself with `OMADA_WIFI_COUNTRY`.
 - `country` is the ISO 3166-1 numeric code, except the United States (841) and one South Korea entry (412) (Inferred: the controller's country list).
 - The agent maps it to a two-letter code and runs the same steps as `OMADA_WIFI_COUNTRY`: `wireless.<radio>.country` on every radio, `wifi reload`, and `iw reg set` if the kernel has not switched. An unknown code is logged and changes nothing.
@@ -2213,8 +2215,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Site country change
 
-- Done (home, 2026-12-12): the controller sent no country to US-model APs. See [Site country](#site-country).
-- Left: check whether the controller sends `common.country` to an AP that reports a non-US model or region (est. 30 min on the lab controller with a Jio set to an EU model).
+- Done (home, 2026-12-12): the controller sent no country to the US-model APs, and none to a Jio reporting the EU model either. See [Site country](#site-country).
+- Left: find in the controller code when it sends `common.country`, if ever (est. 1 h of reading). The agent keeps its handler for it.
 
 ### 802.11 Rate Control on the air
 
