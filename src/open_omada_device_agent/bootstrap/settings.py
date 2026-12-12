@@ -69,6 +69,7 @@ class AgentSettings(RuntimeAgentSettings):
             openwrt_bootstrap_guest=config.OPENWRT_BOOTSTRAP_GUEST,
             openwrt_guest_ipaddr=config.OPENWRT_GUEST_IPADDR,
             lab_ack_control_plane_config=config.LAB_ACK_CONTROL_PLANE_CONFIG,
+            ecsp_rebuild=config.ECSP_REBUILD,
             ecsp_version=config.ECSP_VERSION,
             ecsp_ver_cap=config.ECSP_VER_CAP,
             controller_id=config.CONTROLLER_ID,

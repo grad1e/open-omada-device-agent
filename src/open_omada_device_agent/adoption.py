@@ -30,6 +30,7 @@ from .inform_interval import (
     inform_interval_seconds,
     send_nothing_due,
 )
+from .rebuild import apply_rebuild, rebuild_allowed, request_rebuild
 from .set_results import SET_RESULTS
 from .adoption_messages import (
     CONFIG_OK,
@@ -206,6 +207,16 @@ def outcome_after_set(
 
 
 _last_full_sync_retry_at: float | None = None
+# The last SYSTEM_NEGOTIATION body. A rebuild gets no new one, so it keeps
+# the INFORM interval from this (or the defaults after an agent restart).
+_last_system_body: Any = None
+
+
+def _int_or(value: Any, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def session_version_after_set(
@@ -299,7 +310,7 @@ def run_v2_adoption(
     known_components: tuple[str, ...] = (),
     services: ManagedSessionServices,
 ) -> AdoptionResult:
-    global _last_full_sync_retry_at
+    global _last_full_sync_retry_at, _last_system_body
     if not controller_id:
         raise RuntimeError(
             "No controller ID: PRE_ADOPT_REQUEST had no header.dest, OMADA_CONTROLLER_ID is empty "
@@ -420,7 +431,7 @@ def run_v2_adoption(
             raise RuntimeError(
                 f"controller rejected SYSTEM_VERIFY_RESULT: error={verify_ack_error}"
             )
-        log.info("VERIFY_RESULT_ACK accepted; starting AP capability negotiation")
+        log.info("VERIFY_RESULT_ACK accepted")
 
         seq += 1
         components = session_fingerprint(services.device_profile)
@@ -436,79 +447,112 @@ def run_v2_adoption(
             known_components=tuple(known_components),
             components=components,
         )
-        negotiation_body = _device_negotiation_body(
-            controller_id, profile=services.device_profile, config_version=negotiation_config_version
-        )
-        log.info(
-            "Advertising %d ECSP V2 AP components at configVersion=%d: %s",
-            len(negotiation_body["components_v2"]),
-            negotiation_config_version,
-            ",".join(sorted(negotiation_body["components_v2"])),
-        )
-        negotiation = build_message(
-            mac=services.settings.mac,
-            msg_type=MessageType.DEVICE_NEGOTIATION,
-            body=negotiation_body,
-            version=services.settings.ecsp_version,
-            ver_cap=services.settings.ecsp_ver_cap,
-            seq=seq,
-            dest=controller_id,
-            timestamp=int(time.time() * 1000),
-        )
-        send_tcp_message(sock, negotiation)
-        _log_message("TX/TCP", negotiation, dump_json=dump_json)
+        if rebuild_allowed(
+            enabled=getattr(services.settings, "ecsp_rebuild", True),
+            managed_reconnect=managed_reconnect,
+            negotiation_config_version=negotiation_config_version,
+        ):
+            # A managed EAP reconnects with a session rebuild, not a new
+            # negotiation (Observed: EAP650, see rebuild.py).
+            rebuild_body = request_rebuild(
+                sock,
+                seq=seq,
+                config_version=negotiation_config_version,
+                controller_id=controller_id,
+                dump_json=dump_json,
+                services=services,
+            )
+            system_body = _last_system_body
+            previous = services.state_repository.load()
+            portal_http_port = previous.portal_http_port if previous else None
+            portal_https_port = previous.portal_https_port if previous else None
+            inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
+            inform_schedule = InformSchedule(system_body)
+            managed_ready = True
+            rebuild_errcode = apply_rebuild(rebuild_body, services=services, controller_id=controller_id)
+            config_version = _int_or(rebuild_body.get("configVersion"), negotiation_config_version)
+            sequence_id = previous.sequence_id if previous else None
+            if rebuild_errcode != CONFIG_OK:
+                # Ask for a full sync on the next reconnect.
+                log.error("The config in REBUILD_RESPONSE failed locally; the next reconnect asks for a full sync")
+                saved_components = ()
+            log.warning("Session rebuilt; starting managed AP informs.")
+        else:
+            log.info("Starting AP capability negotiation")
+            negotiation_body = _device_negotiation_body(
+                controller_id, profile=services.device_profile, config_version=negotiation_config_version
+            )
+            log.info(
+                "Advertising %d ECSP V2 AP components at configVersion=%d: %s",
+                len(negotiation_body["components_v2"]),
+                negotiation_config_version,
+                ",".join(sorted(negotiation_body["components_v2"])),
+            )
+            negotiation = build_message(
+                mac=services.settings.mac,
+                msg_type=MessageType.DEVICE_NEGOTIATION,
+                body=negotiation_body,
+                version=services.settings.ecsp_version,
+                ver_cap=services.settings.ecsp_ver_cap,
+                seq=seq,
+                dest=controller_id,
+                timestamp=int(time.time() * 1000),
+            )
+            send_tcp_message(sock, negotiation)
+            _log_message("TX/TCP", negotiation, dump_json=dump_json)
 
-        system_negotiation = _recv_until(
-            sock, MessageType.SYSTEM_NEGOTIATION, dump_json=dump_json
-        )
-        system_header = system_negotiation.get("header") or {}
-        system_error = int(system_header.get("error", 0))
-        if system_error != 0:
-            raise RuntimeError(
-                f"controller rejected DEVICE_NEGOTIATION: error={system_error}"
+            system_negotiation = _recv_until(
+                sock, MessageType.SYSTEM_NEGOTIATION, dump_json=dump_json
+            )
+            system_header = system_negotiation.get("header") or {}
+            system_error = int(system_header.get("error", 0))
+            if system_error != 0:
+                raise RuntimeError(
+                    f"controller rejected DEVICE_NEGOTIATION: error={system_error}"
+                )
+
+            system_body = system_negotiation.get("body")
+            _last_system_body = system_body
+            _handle_system_negotiation(system_body, services=services, controller_id=controller_id)
+            portal_http_port, portal_https_port = controller_portal_ports(system_body)
+            inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
+            inform_schedule = InformSchedule(system_body)
+
+            seq += 1
+            init_sync_result = build_message(
+                mac=services.settings.mac,
+                msg_type=MessageType.INIT_SYNC_RESULT,
+                version=services.settings.ecsp_version,
+                ver_cap=services.settings.ecsp_ver_cap,
+                seq=seq,
+                dest=controller_id,
+                timestamp=int(time.time() * 1000),
+                error=0,
+                include_body=False,
+            )
+            send_tcp_message(sock, init_sync_result)
+            _log_message("TX/TCP", init_sync_result, dump_json=dump_json)
+
+            init_ack = _recv_until(sock, MessageType.INIT_SYNC_RESULT_ACK, dump_json=dump_json)
+            init_ack_error = int((init_ack.get("header") or {}).get("error", 0))
+            if init_ack_error != 0:
+                raise RuntimeError(
+                    f"controller rejected INIT_SYNC_RESULT: error={init_ack_error}"
+                )
+
+            managed_ready = True
+            log.warning(
+                "INIT_SYNC_RESULT_ACK received. ECSP V2 adoption/initial-sync handshake is complete; "
+                "starting managed AP informs and logging post-adoption traffic."
             )
 
-        system_body = system_negotiation.get("body")
-        _handle_system_negotiation(system_body, services=services, controller_id=controller_id)
-        portal_http_port, portal_https_port = controller_portal_ports(system_body)
-        inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
-        inform_schedule = InformSchedule(system_body)
-
-        seq += 1
-        init_sync_result = build_message(
-            mac=services.settings.mac,
-            msg_type=MessageType.INIT_SYNC_RESULT,
-            version=services.settings.ecsp_version,
-            ver_cap=services.settings.ecsp_ver_cap,
-            seq=seq,
-            dest=controller_id,
-            timestamp=int(time.time() * 1000),
-            error=0,
-            include_body=False,
-        )
-        send_tcp_message(sock, init_sync_result)
-        _log_message("TX/TCP", init_sync_result, dump_json=dump_json)
-
-        init_ack = _recv_until(sock, MessageType.INIT_SYNC_RESULT_ACK, dump_json=dump_json)
-        init_ack_error = int((init_ack.get("header") or {}).get("error", 0))
-        if init_ack_error != 0:
-            raise RuntimeError(
-                f"controller rejected INIT_SYNC_RESULT: error={init_ack_error}"
-            )
-
-        managed_ready = True
-        log.warning(
-            "INIT_SYNC_RESULT_ACK received. ECSP V2 adoption/initial-sync handshake is complete; "
-            "starting managed AP informs and logging post-adoption traffic."
-        )
-
-        config_version = known_config_version if managed_reconnect else None
-        sequence_id = None
-        if isinstance(system_body, dict):
-            if system_body.get("configVersion") is not None:
-                config_version = int(system_body["configVersion"])
-            if system_body.get("sequenceId") is not None:
-                sequence_id = int(system_body["sequenceId"])
+            config_version = known_config_version if managed_reconnect else None
+            sequence_id = None
+            if isinstance(system_body, dict):
+                if system_body.get("configVersion") is not None:
+                    config_version = int(system_body["configVersion"])
+                if system_body.get("sequenceId") is not None:
+                    sequence_id = int(system_body["sequenceId"])
         saved = services.state_repository.save(ManagedState(
             version=1,
             mac=services.settings.mac,

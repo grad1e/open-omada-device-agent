@@ -24,6 +24,7 @@ cp .env.example .env
 | `OMADA_INFORM_INTERVAL` | unset | Seconds between INFORMs once adopted. Unset: the controller's `informInterval` (30 s on 6.3), as an EAP does |
 | `OMADA_RECONNECT_DELAY` | `3` | Delay between direct reconnect attempts |
 | `OMADA_MANAGED_RECONNECT_ATTEMPTS` | `3` | Failures before managed rediscovery |
+| `OMADA_ECSP_REBUILD` | `true` | Reconnect to the controller with a session rebuild, as an EAP does, instead of a new negotiation. If the rebuild fails, the agent negotiates for the next hour. Set `false` to always negotiate |
 | `OMADA_ECSP_VERSION` | `2.3.0` | ECSP version sent in discovery. Change it only to test another controller |
 | `OMADA_ECSP_VER_CAP` | `2` | ECSP capability number sent in discovery. Change it only to test another controller |
 | `OMADA_LAB_ACK_CONTROL_PLANE_CONFIG` | `false` | Lab only. Answers SET keys on the ack-only list as applied. The list is empty, so this does nothing today |

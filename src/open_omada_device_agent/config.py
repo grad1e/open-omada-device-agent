@@ -252,6 +252,8 @@ WIFI_COUNTRY = os.getenv("OMADA_WIFI_COUNTRY", "").strip().upper()
 # acknowledged instead of failing the entire SET_REQUEST batch. Keep disabled
 # outside controlled protocol labs.
 LAB_ACK_CONTROL_PLANE_CONFIG = _bool("OMADA_LAB_ACK_CONTROL_PLANE_CONFIG", False)
+# Reconnect to the controller with a session rebuild, as an EAP does.
+ECSP_REBUILD = _bool("OMADA_ECSP_REBUILD", True)
 
 # ECSP V2 framing/protocol identity.
 ECSP_VERSION = os.getenv("OMADA_ECSP_VERSION", "2.3.0")

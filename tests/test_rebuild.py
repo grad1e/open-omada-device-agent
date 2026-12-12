@@ -1,0 +1,211 @@
+"""Managed reconnect with a session rebuild, as an EAP650 does."""
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from open_omada_device_agent import adoption, adoption_handlers, rebuild
+from open_omada_device_agent.adapters.inbound.ecsp.crypto import calculate_md5_hash_auth
+from open_omada_device_agent.adapters.inbound.ecsp.protocol import MessageType
+from open_omada_device_agent.contexts.lifecycle.domain import ManagedState
+
+PASSWORD_MD5 = "0" * 32
+CONTROLLER_ID = "c0ffee"
+
+
+class FakeController:
+    """Answers the agent's handshake; ``rebuild_reply`` is the 0xA000 reply (None: no answer)."""
+
+    def __init__(self, rebuild_reply=None, rebuild_error=0):
+        self.sent: list[dict] = []
+        self._queue: list[dict] = []
+        self.rebuild_reply = rebuild_reply
+        self.rebuild_error = rebuild_error
+
+    def _reply(self, msg_type, body=None, error=0):
+        self._queue.append({"header": {"type": int(msg_type), "error": error}, "body": body or {}})
+
+    def send(self, _sock, message):
+        self.sent.append(message)
+        kind = message["header"]["type"]
+        body = message.get("body") or {}
+        if kind == MessageType.PRE_CONNECT_INFO:
+            self._reply(MessageType.PRE_CONNECT_INFO_RESPONSE, {"randomKeyForDeviceVerify": "k" * 36})
+        elif kind == MessageType.DEVICE_VERIFY_INFO:
+            auth = calculate_md5_hash_auth("user", PASSWORD_MD5, body["randomKeyForSystemVerify"])
+            self._reply(MessageType.DEVICE_VERIFY_RESPONSE, {"auth": auth})
+        elif kind == MessageType.SYSTEM_VERIFY_RESULT:
+            self._reply(MessageType.VERIFY_RESULT_ACK)
+        elif kind == MessageType.REBUILD_REQUEST and self.rebuild_reply is not None:
+            self._reply(MessageType.REBUILD_RESPONSE, self.rebuild_reply, self.rebuild_error)
+        elif kind == MessageType.DEVICE_NEGOTIATION:
+            self._reply(MessageType.SYSTEM_NEGOTIATION, {"configVersion": 12, "sequenceId": 3})
+        elif kind == MessageType.INIT_SYNC_RESULT:
+            self._reply(MessageType.INIT_SYNC_RESULT_ACK)
+        return b""
+
+    def recv(self, _sock):
+        if not self._queue:
+            raise EOFError("controller closed")
+        return self._queue.pop(0), b""
+
+    def types(self):
+        return [m["header"]["type"] for m in self.sent]
+
+
+class Repo:
+    def __init__(self, state):
+        self.state = state
+        self.saved: list[ManagedState] = []
+
+    def load(self):
+        return self.state
+
+    def save(self, state):
+        self.saved.append(state)
+        self.state = state
+        return state
+
+
+class Configuration:
+    def __init__(self, applied=True):
+        self.commands = []
+        self.applied = applied
+
+    def execute(self, command):
+        self.commands.append(command)
+        return SimpleNamespace(applied=self.applied, changed=False, error="boom", failed_keys=())
+
+
+def _state(version=11):
+    return ManagedState(
+        version=1, mac="02:aa:bb:cc:dd:01", controller_host="192.0.2.10", controller_id=CONTROLLER_ID,
+        manage_port=29814, site_id="", username="user", config_version=version, sequence_id=5,
+        updated_at=0, components=("c=1",), portal_http_port=8088, portal_https_port=8843,
+    )
+
+
+def _services(*, enabled=True, applied=True):
+    settings = SimpleNamespace(
+        mac="02:aa:bb:cc:dd:01", ecsp_version="2.3.0", ecsp_ver_cap=2, tcp_timeout=1.0, tls_verify=False,
+        tls_ca_file=None, device_cipher_type=5, inform_interval=None, state_file="state.json",
+        device_account_file=None, site_id="", ecsp_rebuild=enabled,
+    )
+    return SimpleNamespace(
+        settings=settings, device_profile=object(), state_repository=Repo(_state()),
+        configuration=Configuration(applied), notifications=None, session_reset=None, portal_queries=None,
+    )
+
+
+@pytest.fixture
+def controller(monkeypatch):
+    def make(**kwargs):
+        fake = FakeController(**kwargs)
+        for module in (adoption, rebuild):
+            monkeypatch.setattr(module, "send_tcp_message", fake.send)
+        for module in (adoption, adoption_handlers):
+            monkeypatch.setattr(module, "recv_tcp_message", fake.recv)
+        monkeypatch.setattr(adoption, "open_ecsp_tls", lambda *a, **k: SimpleNamespace(
+            settimeout=lambda _t: None, close=lambda: None))
+        monkeypatch.setattr(adoption, "_device_credentials", lambda *_a: ("user", PASSWORD_MD5))
+        monkeypatch.setattr(adoption, "session_fingerprint", lambda _p: ("c=1",))
+        monkeypatch.setattr(adoption, "_preconnect_body", lambda *_a, **_k: {})
+        monkeypatch.setattr(adoption, "_device_negotiation_body", lambda *_a, **_k: {"components_v2": {}})
+        monkeypatch.setattr(adoption, "_send_inform", lambda *_a, **_k: fake.sent.append(
+            {"header": {"type": int(MessageType.INFORM_REQUEST)}}) or True)
+        rebuild.reset_rebuild_block()
+        return fake
+    yield make
+    rebuild.reset_rebuild_block()
+
+
+def _run(services, *, managed_reconnect=True, version=11):
+    return adoption.run_v2_adoption(
+        controller_host="192.0.2.10", adopt_port=29814, controller_id=CONTROLLER_ID,
+        managed_reconnect=managed_reconnect, known_config_version=version, known_components=("c=1",),
+        services=services,
+    )
+
+
+REBUILD_BODY = {
+    "configVersion": 18, "errorCode": 0, "reset": True, "controllerInfo": {"rollback": 0},
+    "dhcpSrvChanged": {"enable": False}, "dst": {"enable": 0},
+    "common": {"name": "YXAtdGVzdA=="},
+}
+
+
+def test_managed_reconnect_rebuilds_instead_of_negotiating(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    services = _services()
+
+    result = _run(services)
+
+    assert result.reached_system_verify
+    types = fake.types()
+    assert MessageType.REBUILD_REQUEST in types
+    assert MessageType.DEVICE_NEGOTIATION not in types
+    request = next(m for m in fake.sent if m["header"]["type"] == MessageType.REBUILD_REQUEST)
+    assert request["body"] == {"configVersion": 11}
+    # The config in the reply is applied; nothing is sent back for it.
+    assert services.configuration.commands
+    assert types[types.index(MessageType.REBUILD_REQUEST) + 1] == MessageType.INFORM_REQUEST
+    saved = services.state_repository.saved[0]
+    assert saved.config_version == 18
+    assert saved.sequence_id == 5
+    assert saved.portal_http_port == 8088
+    assert saved.components == ("c=1",)
+
+
+def test_rebuild_failure_negotiates_on_the_next_reconnect(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY, rebuild_error=-1)
+    with pytest.raises(rebuild.RebuildFailed):
+        _run(_services())
+
+    fake = controller(rebuild_reply=None)
+    rebuild.block_rebuild()
+    _run(_services())
+    assert MessageType.REBUILD_REQUEST not in fake.types()
+    assert MessageType.DEVICE_NEGOTIATION in fake.types()
+
+
+def test_no_rebuild_reply_blocks_rebuilds(controller):
+    controller(rebuild_reply=None)
+    assert not _run(_services()).reached_system_verify
+    assert not rebuild.rebuild_allowed(enabled=True, managed_reconnect=True, negotiation_config_version=11)
+    assert not rebuild.rebuild_allowed(enabled=True, managed_reconnect=True, negotiation_config_version=11)
+
+
+def test_failed_config_in_rebuild_asks_for_a_full_sync_next_time(controller):
+    controller(rebuild_reply=REBUILD_BODY)
+    services = _services(applied=False)
+    _run(services)
+    assert services.state_repository.saved[0].components == ()
+
+
+@pytest.mark.parametrize(
+    ("enabled", "managed", "version"),
+    [(False, True, 11), (True, False, 11), (True, True, 0)],
+)
+def test_negotiates_when_rebuild_does_not_apply(controller, enabled, managed, version):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    _run(_services(enabled=enabled), managed_reconnect=managed, version=version)
+    assert MessageType.REBUILD_REQUEST not in fake.types()
+    assert MessageType.DEVICE_NEGOTIATION in fake.types()
+
+
+def test_apply_rebuild_applies_a_full_sync():
+    services = _services()
+    errcode = rebuild.apply_rebuild(REBUILD_BODY, services=services, controller_id=CONTROLLER_ID)
+    assert errcode == 0
+    command = services.configuration.commands[-1]
+    assert command.config_version == 18
+    assert command.wlan_lists_complete
+    assert command.common is not None
+
+
+def test_apply_rebuild_with_only_session_keys_changes_nothing():
+    services = _services()
+    body = {key: value for key, value in REBUILD_BODY.items() if key != "common"}
+    assert rebuild.apply_rebuild(body, services=services, controller_id=CONTROLLER_ID) == 0
+    assert services.configuration.commands == []
