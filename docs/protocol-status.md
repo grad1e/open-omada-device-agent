@@ -1309,6 +1309,7 @@ Status: 🟡
 - The controller adds `country` to SET key `common` only for an AP that reports component `common` at version 1.1 or later. At 1.0 it sends only `name` (Observed: Controller 6.3.0.112 bytecode, 2026-12-12). The value is the site country. The EAP683 UR (US and EU) and EAP225 templates report `common` 1.0, so none of them gets a country. This explains the tests below, which ran while the agent also reported 1.0. The agent now reports 1.1 while `OMADA_CAP_WIFI_COUNTRY` is on. The full AP config uses the same builder, so a Force Provision or new adoption may also send the site country (Inferred).
 - Observed (home controller 6.3.0.112, 2026-12-12): changing the site country from India to Panama and back sent no `country` to any AP. Each AP got only `controllerSetting` and `wirelessAdv_2G`/`wirelessAdv_5G`. All APs on that site are US models: EAP650(US), EAP225-Outdoor(US), and the Jios, which report EAP683 UR(US). So the Jios kept country IN.
 - Observed (same controller, 2026-12-12 19:07-19:10): with home Jio .8 reporting `customizeRegion` 276, the controller listed it as EAP683 UR(EU). The controller's model templates give 276 for the EU model and 841 for the US one. Changing the site country from India to Germany still sent .8 only `controllerSetting` and `wirelessAdv_*`, no `country`. So the region the AP reports is not what decides it. The `common` component version does (see the first bullet).
+- Validated (home Jio .8 reporting `common` 1.1, Controller 6.3.0.112, 2026-12-12 19:36-19:41): changing the site country from India to Panama sent .8 `common` with `country` 591. Only .8 got it, as the other APs report 1.0. The agent set PA on both radios, and the kernel switched to PA (DFS-FCC). After an agent restart it negotiated, and the controller showed the DFS channel bands and offered 160 MHz for .8. Changing back to India sent 356, and .8 went back to IN. No controller errors.
 - The controller builds an AP's channel and width choices from the channel list the AP reports. With the site set to Panama, the EAP650 (US channel list, DFS channels included) offered 160 MHz on 5 GHz. The Jio, which reports its IN list with no DFS channels, offered only 20, 40 and 80 MHz (Observed). So 160 MHz on a Jio needs a country whose regulatory rules give it DFS channels, set on the Jio itself with `OMADA_WIFI_COUNTRY`.
 - `country` is the ISO 3166-1 numeric code, except the United States (841) and one South Korea entry (412) (Inferred: the controller's country list).
 - The agent maps it to a two-letter code and runs the same steps as `OMADA_WIFI_COUNTRY`: `wireless.<radio>.country` on every radio, `wifi reload`, and `iw reg set` if the kernel has not switched. An unknown code is logged and changes nothing.
@@ -2216,7 +2217,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - Done (home, 2026-12-12): the controller sent no country to the US-model APs, and none to a Jio reporting the EU model either. See [Site country](#site-country).
 - Found: the controller sends `country` only when the AP reports component `common` 1.1 or later. The agent now reports 1.1 while `OMADA_CAP_WIFI_COUNTRY` is on.
-- Left: test a site country change on a Jio with this build (est. 30 min).
+- Done (home, 2026-12-12): validated on Jio .8. See [Site country](#site-country).
 
 ### 802.11 Rate Control on the air
 
