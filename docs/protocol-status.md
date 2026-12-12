@@ -1272,9 +1272,9 @@ Status: 🟡
 - `lldp_syscapabilities` is `bridge,wlan`, as an EAP reports. lldpd's default also set Router, since IP forwarding is on.
 - Validated (home, SG2428P switch, Controller 6.3.0.112, 2026-12-12): before the change the switch saw each Jio with a random chassis ID (for example `A2-EC-…` for a Jio whose LAN MAC is `AC-10-…`) and capabilities `00010100` (Router, Bridge). With the options set by hand on one Jio, the switch saw the Jio's LAN MAC as chassis ID and `00001100` (WLAN, Bridge), the same as the two EAP650s.
 - System name: an EAP sends the name it has in the controller (Observed: an SG2428P listed the EAP650s and the EAP225 by their controller names on 2026-12-12, and the Jios as `OpenWrt`).
-- The name comes in SET key `common`, `{"name": "<device name>", "country": <code>}` (Inferred: controller 6.3.0.112 message classes). The controller sends it only to a device that reports component `common`. The EAP650 and EAP225 report `common` 1.0.
+- The name comes in SET key `common`, `{"name": "<device name>", "country": <code>}` (Inferred: controller 6.3.0.112 message classes). The name is base64 of the UTF-8 name (Observed: home controller, 6.3.0.112, 2026-12-12). The agent decodes it, and keeps a value that does not decode to printable text as it is. The controller sends it only to a device that reports component `common`. The EAP650 and EAP225 report `common` 1.0.
 - The agent reports `common` 1.0 when LLDP is supported and writes the name to `lldpd.config.lldp_hostname`. Quotes, backslashes and control characters are dropped, and the name is cut to 255 bytes. A running lldpd is restarted when the name changes. The option stays when LLDP is off.
-- `country` is logged but not applied. The Wi-Fi country stays as set by `OMADA_WIFI_COUNTRY`.
+- `country` is logged but not applied. The Wi-Fi country stays as set by `OMADA_WIFI_COUNTRY`. The controller sent no `country` in `common` to a Jio (Observed: home, 2026-12-12).
 - Not tested yet: what the controller sends in `common` to a Jio, and whether the switch then shows the name.
 - Off: lldpd is stopped and disabled.
 - While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
