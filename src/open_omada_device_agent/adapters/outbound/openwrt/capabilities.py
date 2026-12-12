@@ -252,6 +252,11 @@ def detect_platform_capabilities(
             "OMADA_CAP_LLDP",
             openwrt and has_uci and which("lldpd") is not None and which("lldpcli") is not None,
         ),
+        # The site country from the controller (SET key ``common``) sets the
+        # Wi-Fi country of every radio.
+        supports_wifi_country=_feature(
+            values, "OMADA_CAP_WIFI_COUNTRY", openwrt and has_uci and bool(radio_hardware)
+        ),
         # The site time zone from the controller sets OpenWrt's system time zone.
         supports_time_zone=_feature(values, "OMADA_CAP_TIMEZONE", openwrt and has_uci),
         # Device Config -> IP Settings rewrites the LAN address, as on an
@@ -354,6 +359,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_rf_scan",
         "supports_snmp",
         "supports_lldp",
+        "supports_wifi_country",
         "supports_time_zone",
         "supports_ip_settings",
         "supports_ipv6_settings",

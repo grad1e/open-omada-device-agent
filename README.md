@@ -58,7 +58,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | SSID rate limits | 🧪 | Client Rate Limit and SSID Rate Limit of an SSID; on by default with Linux 5.16 or newer. Not yet tested with a phone |
 | Fixed-IP reservation | 🧪 | Uses the LAN MAC, so the controller's reservation should match |
 | SNMP | ✅ | Optional |
-| LLDP | 🧪 | Turns on from the controller; neighbours with an Omada switch not tested yet |
+| LLDP | 🧪 | Turns on from the controller and sends the AP's controller name; neighbours with an Omada switch not tested yet |
 | VLANs | 🧪 | SSID VLANs and the management VLAN on by default, tagged on the LAN ports; the management VLAN rolls back if the controller is unreachable. A phone on an SSID VLAN was tested; an uplink that serves the VLAN was not. An SSID with a VLAN pool of more than one VLAN is refused |
 | DHCP Option 82 | 🟡 | Adds Option 82 to client DHCP requests on the SSID (ASCII fields). Tested with a phone. `OMADA_CAP_OPTION82=false` turns it off |
 | Captive portal | ✅ | openNDS on a guest network that the agent builds itself (the setup wizard turns this on). Tested with a phone: login page, browsing, and Unauthorize in the controller logs it out |

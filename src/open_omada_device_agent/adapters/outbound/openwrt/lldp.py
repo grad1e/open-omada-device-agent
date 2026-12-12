@@ -239,8 +239,6 @@ class OpenWrtLldpAdapter:
         config = update.lldp
         common = update.common
         hostname = system_name(common.name) if common is not None else None
-        if common is not None and common.country is not None:
-            log.info("Site country code %s from the controller; the Wi-Fi country is not changed", common.country)
         if config is None and hostname is None:
             return ReconciliationResult(applied=True, changed=False)
         if not capabilities.supports_lldp:

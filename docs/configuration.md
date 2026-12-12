@@ -222,6 +222,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_NETWORK_CHECK` | `true` on OpenWrt | Run Tools → Network Check (ping, traceroute, DNS lookup, ARP table) with BusyBox. `false` hides it in the controller |
 | `OMADA_CAP_PACKET_CAPTURE` | `true` on OpenWrt with radios and `tcpdump` | Run Tools → Packet Capture on an SSID with `tcpdump`, and send the file when you click Download. `false` hides the AP from wireless capture |
 | `OMADA_CAP_LLDP` | `true` on OpenWrt when `lldpd` and `lldpcli` are installed | Run LLDP with `lldpd` on the LAN bridge's wired ports when the controller turns it on, and report neighbours |
+| `OMADA_CAP_WIFI_COUNTRY` | `true` on OpenWrt with Wi-Fi radios | Set the Wi-Fi country of every radio to the site country the controller sends |
 | `OMADA_CAP_WLAN_OPTIMIZATION` | `true` on OpenWrt when `iw` lists the radios | Take part in WLAN Optimization: answer its channel scans with `iw` (off channel, clients stay connected). `false` makes the controller exclude the AP |
 | `OMADA_CAP_RF_SCAN` | `true` on OpenWrt when `iw` lists the radios | Statistics → Channel Scanning: scan every channel with `iw` and report channel use and nearby networks |
 | `OMADA_CAP_ROGUE_AP_SCAN` | `true` on OpenWrt when `iw` lists the radios | Answer the controller's Interference Detection scan with `iw dev <ap> scan ap-force` |
@@ -249,7 +250,7 @@ would otherwise need by hand belongs here.
 | `OMADA_SITE_NAME` | empty | Human-readable fallback for External Portal redirects when no site ID is available |
 | `OMADA_OPENWRT_ENABLE_WAN_MANAGEMENT` | `false` | Lab-only opt-in to open SSH, LuCI HTTP, and LuCI HTTPS from the WAN zone |
 | `OMADA_OPENWRT_WAN_ZONE` | `wan` | Firewall zone used by the WAN management opt-in rules |
-| `OMADA_WIFI_COUNTRY` | empty | ISO 3166 two-letter code set as `wireless.radioX.country` on every radio. The controller never sends the site country to the AP; without a country OpenWrt uses the restrictive world domain and controller-selected channels can be refused. Empty keeps the current UCI value and logs a warning if a radio has none |
+| `OMADA_WIFI_COUNTRY` | empty | ISO 3166 two-letter code set as `wireless.radioX.country` on every radio at startup. The controller sends the site country only when you change it; after that the agent uses the saved site country instead of this one. Without a country OpenWrt uses the restrictive world domain and controller-selected channels can be refused. Empty keeps the current UCI value and logs a warning if a radio has none |
 
 The LAN bootstrap sets `bridge_empty=1` on the bridge device. Wi-Fi-only
 OpenWrt devices need it. Without it, `br-lan` does not exist until a radio
@@ -534,3 +535,7 @@ On OpenWrt the agent keeps a few more files, each with its own override:
 - `.omada-roaming-<mac>.json` (`OMADA_ROAMING_STATE_FILE`): whether site
   Non-Stick Roaming is on. A reconnect does not send it again, so the agent
   needs it after a restart.
+- `.omada-wifi-country-<mac>.json` (`OMADA_WIFI_COUNTRY_STATE_FILE`): the
+  site country the controller sent. The controller sends it only when it
+  changes, so the agent needs it after a restart. Delete the file to go back
+  to `OMADA_WIFI_COUNTRY`.

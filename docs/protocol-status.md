@@ -42,7 +42,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | WLAN Optimization | 🟡 Optimize Now sends one background scan; the agent scans every channel off channel with `iw` and reports load, noise and nearby APs. The new channel, width and power plan arrives as normal radio settings. Adaptive mode is not built | [WLAN Optimization](#wlan-optimization) |
 | Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
 | Channel Scanning (RF scan) | 🟡 Statistics → Channel Scanning scans every channel with `iw` and reports channel use and nearby networks per channel | [Channel Scanning (RF scan)](#channel-scanning-rf-scan) |
-| Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`) | [WLAN/radio config](#wlanradio-config) |
+| Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`, or the site country) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | Conditional SSID Broadcast | 🧪 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
@@ -509,7 +509,7 @@ Status: 🟡
 
 - `chanWidth` enum codes map to `htmode` (Observed: 2=20, 3=40, 4=20/40, 5=80, 6=20/40/80, 7=160 MHz).
 - Auto channel uses ACS limited to `channelRange` and usable channels.
-- `OMADA_WIFI_COUNTRY` sets the country (the controller sends none).
+- `OMADA_WIFI_COUNTRY` sets the country at startup. The site country from the controller replaces it (see [Site country](#site-country)).
   - At start, the agent checks that the kernel uses that country before it reads the channel list for the controller. OpenWrt applies the country only when it brings a radio up. A fresh image has its radios disabled, so the kernel stayed on the world domain ("00") and channels 149-165 were left out until the agent restarted (Observed: JioRouter AX6000, OpenWrt 25.12.6). The agent now runs `iw reg set <country>` when the kernel has not switched.
   - Validated (JioRouter AX6000, radios disabled, kernel on "00"): after an agent restart the kernel was on IN and channel 149 was usable before the channel list was read.
 - `wirelessMode` codes (3 b/g, 4 b/g/n, 13 b/g/n/ax, 7 a/n, 10 a/n/ac, 16 a/n/ac/ax; Auto = key absent) select the htmode family, capped at the hardware (Validated: lab, b/g → `NOHT`/`hw_mode=g`, a/n/ac → `VHT80`, Auto → `HE`).
@@ -1274,8 +1274,19 @@ Status: 🟡
 - System name: an EAP sends the name it has in the controller (Observed: an SG2428P listed the EAP650s and the EAP225 by their controller names on 2026-12-12, and the Jios as `OpenWrt`).
 - The name comes in SET key `common`, `{"name": "<device name>", "country": <code>}` (Inferred: controller 6.3.0.112 message classes). The name is base64 of the UTF-8 name (Observed: home controller, 6.3.0.112, 2026-12-12). The agent decodes it, and keeps a value that does not decode to printable text as it is. The controller sends it only to a device that reports component `common`. The EAP650 and EAP225 report `common` 1.0.
 - The agent reports `common` 1.0 when LLDP is supported and writes the name to `lldpd.config.lldp_hostname`. Quotes, backslashes and control characters are dropped, and the name is cut to 255 bytes. A running lldpd is restarted when the name changes. The option stays when LLDP is off.
-- `country` is logged but not applied. The Wi-Fi country stays as set by `OMADA_WIFI_COUNTRY`. The controller sent no `country` in `common` to a Jio (Observed: home, 2026-12-12).
-- Not tested yet: what the controller sends in `common` to a Jio, and whether the switch then shows the name.
+- `country` sets the Wi-Fi country (see [Site country](#site-country)). A full sync sent `common` with the name only (Observed: home, 2026-12-12).
+- Validated (home, SG2428P, Controller 6.3.0.112, 2026-12-12): after Force Provision the three Jios set `lldp_hostname` to their controller names, and the switch listed them by those names, like the EAPs.
+
+### Site country
+
+- When the site country changes, the controller sends SET key `common` with `country` to every adopted AP, then wireless settings (Inferred: controller 6.3.0.112 message classes). A full sync does not send `country`.
+- `country` is the ISO 3166-1 numeric code, except the United States (841) and one South Korea entry (412) (Inferred: the controller's country list).
+- The agent maps it to a two-letter code and runs the same steps as `OMADA_WIFI_COUNTRY`: `wireless.<radio>.country` on every radio, `wifi reload`, and `iw reg set` if the kernel has not switched. An unknown code is logged and changes nothing.
+- The code is saved in `.omada-wifi-country-<mac>.json`. At startup it wins over `OMADA_WIFI_COUNTRY`.
+- `OMADA_CAP_WIFI_COUNTRY` (default on with Wi-Fi radios) turns it off. The agent reports component `common` 1.0 when this or LLDP is on.
+- Known limits: the channel lists the agent reports are read at startup, so they follow the new country only after the agent restarts. A newly adopted AP does not get the site country until it changes again, so set `OMADA_WIFI_COUNTRY` to the site country too.
+- Unknown: whether a real EAP reports a different `customizeRegion` after the change. The agent keeps reporting `OMADA_CUSTOMIZE_REGION`.
+- Not tested yet: changing the site country on a controller with a Jio adopted.
 - Off: lldpd is stopped and disabled.
 - While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
 - `capabilities` is 8 characters of `0`/`1` for station, DOCSIS, telephone, router, WLAN, bridge, repeater, other.
@@ -2126,6 +2137,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Fixed-IP reservation](#fixed-ip-reservation)
 - [802.11r roaming](#80211r-roaming)
 - [LLDP neighbours](#lldp-neighbours)
+- [Site country change](#site-country-change)
 - [802.11 Rate Control on the air](#80211-rate-control-on-the-air)
 - [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing)
 - [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
@@ -2173,7 +2185,13 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - Done: which chassis ID and capabilities an Omada switch sees for the AP (see [LLDP](#lldp)).
 - Left: with the AP cabled to an Omada switch, do the switch's chassis ID, port and capabilities show for the AP in the controller UI, and do they clear after LLDP Off? (est. 10 min).
-- Left: check the system name on a home Jio. Deploy, confirm the agent logs `LLDP system name set to`, and that the switch lists the Jio by its controller name. Then rename the Jio in the controller and check again (est. 15 min).
+- Done: the switch lists the home Jios by their controller names (see [LLDP](#lldp)).
+- Left: rename a Jio in the controller and check that the switch shows the new name (est. 10 min).
+
+### Site country change
+
+- Left: on the lab controller, change the site country (for example India to Germany) with a Jio adopted. Check that the agent logs `Wi-Fi country set to DE`, that `uci get wireless.radio0.country` and `iw reg get` show DE, and that the controller logs no ERROR. Then change it back (est. 20 min). Not on the home controller: it changes the country of the EAPs too.
+- Left: check whether the controller sends the country again on adoption under some setting (est. 15 min with a packet log).
 
 ### 802.11 Rate Control on the air
 

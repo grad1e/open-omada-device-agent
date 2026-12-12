@@ -54,6 +54,7 @@ class PlatformCapabilities:
     supports_rf_scan: bool = False
     supports_snmp: bool = False
     supports_lldp: bool = False
+    supports_wifi_country: bool = False
     supports_time_zone: bool = False
     supports_ip_settings: bool = False
     supports_ipv6_settings: bool = False

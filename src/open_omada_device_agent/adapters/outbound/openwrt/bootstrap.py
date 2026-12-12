@@ -523,9 +523,13 @@ class OpenWrtStartupBootstrap:
             count += 2
         return count, warnings
 
-    def _ensure_wifi_country(self) -> OpenWrtBootstrapResult:
+    def apply_wifi_country(self, country: str) -> OpenWrtBootstrapResult:
+        """Set ``country`` on every radio and in the kernel (the site country)."""
+        return self._ensure_wifi_country(country)
+
+    def _ensure_wifi_country(self, country: str | None = None) -> OpenWrtBootstrapResult:
         radios = self._sections_of_type("wireless", "wifi-device")
-        country = self._config.wifi_country
+        country = country or self._config.wifi_country
         if not country:
             missing = [r for r in radios if not self._uci_get(f"wireless.{r}.country")]
             if not missing:
