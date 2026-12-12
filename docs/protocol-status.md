@@ -1757,13 +1757,21 @@ What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v 
 Why it is parked:
 
 - The controller sends `controllerSetting.logoutDomain` (acknowledged, not applied).
-- Portal Logout is a checkbox on a RADIUS Server or External RADIUS portal ("Allow clients to log out of the portal by accessing a URL", on by default). A No Authentication portal has no logout box (Observed: controller 6.3.0.112 portal editor). The controller's web code shows the box only on the two RADIUS types, so other types have none either (Inferred). The URL is `<logout domain>/portal/logout`, by default `portal.tplink.net/portal/logout`.
+- Portal Logout is a checkbox ("Allow clients to log out of the portal by accessing a URL", on by default). It is on a RADIUS Server or External RADIUS portal, and on each voucher group (Observed: controller 6.3.0.112). A No Authentication portal has no logout box (Observed). The URL is `<logout domain>/portal/logout`, by default `portal.tplink.net/portal/logout`.
+- The controller stores the choice in each guest's auth record. With No Authentication it is false, and the status page has no Log Out button (Observed: home test, 2026-12-12, 6.3.0.112).
 - How a real EAP handles it (Observed: home test, lab controller 6.3.0.112, EAP225-Outdoor v3 fw 5.x, open SSID, RADIUS Server portal, phone with Android Private DNS off):
   1. The guest opened `http://portal.tplink.net/portal/logout`. The EAP redirected it to the controller's `http://<controller>:8088/portal/logout` with query fields `clientMac`, `apMac`, `ssid` and `token`. `server.log` showed them encrypted, so their format is Unknown.
   2. The controller showed a status page ("Authentication Success", user name, IP address, uptime) with a Log Out button.
   3. Log Out showed "Logout Successful". The guest's internet stopped, and the phone stayed on the Wi-Fi. The controller sent a RADIUS Accounting-Stop.
-  - What the controller then sent to the EAP is Unknown: `server.log` does not show it. It may be the same Portal Unauthorize the agent already applies (Inferred).
+  - The lab log did not show what the controller then sent the EAP. The home test below did.
   - An earlier test opened only the bare domain on a No Authentication portal and got the EAP's own "403 Forbidden" page. That test could not log anyone out.
+- What the controller sends the AP on Log Out (Observed: home test, 2026-12-12, controller 6.3.0.112, EAP650 v1, open SSID, Hotspot portal with Voucher, Portal Logout on):
+  1. At login it answered the AP's auth query (type 128 `authedUsers`) with `rst` 1 and the session start and end.
+  2. When the guest pressed Log Out, it sent a SET with `clientOperation` operation 3 for each SSID and radio (4 entries), and no operation 2.
+  3. The AP's next auth query got `rst` 0.
+  4. About 1 s later it sent a second SET with `clientOperation` operation 2 (reconnect).
+  - An admin Unauthorize in the same test sent `[3,3,3,3,2]` in one SET, as in the lab.
+  - The agent already applies operation 3 (logs the guest out of openNDS) and operation 2 (drops it off Wi-Fi), so it handles both once the guest can reach the logout page (Inferred: same handling as Portal Unauthorize, see [Portal Unauthorize](#portal-unauthorize)).
 - With Android Private DNS on, `portal.tplink.net` did not resolve, so the AP must answer the name itself over plain DNS (Observed).
 - Layer-3 Accessibility goes with it (Observed: lab, 6.3.0.112, 2026-12-10):
   - It sits under the AP's Config → Services → Web Server, as an Enable box. It is off on a new AP.
@@ -1771,13 +1779,11 @@ Why it is parked:
   - The controller sends it only to an AP that lists component `l3Access`. Ticking or unticking the box sends `{"l3Access": {"enable": true}}` or `{"enable": false}` on its own. A full sync to the Jio, which listed the component, did not include it. A full sync to the EAP225, which had it on, did.
   - A trial that blocked LuCI from other subnets when it was off was dropped: that is not what the setting does, and with the box off by default it would shut out LuCI on most APs.
 
-What would unblock it (est. 3 h, then a 15 min lab test):
+What would unblock it (est. 2 h 30 min, then a 15 min home test with a voucher portal):
 
-1. Capture what the controller sends the AP when the guest presses Log Out (agent log with the Jio as the AP, or a capture on a real EAP). Do this at home, with the controller on a wired host.
-   - Tried in the lab (2026-12-11 21:11, EAP225, open SSID, RADIUS Server portal with Portal Logout on): the phone was sent to `http://<controller>:8088/portal/entry`, but the page failed with `ERR_ADDRESS_UNREACHABLE`. The lab controller's host is on a Wi-Fi network that does not pass broadcast ARP to it, so a new device cannot find its address (Inferred from an earlier lab finding). The test needs a controller that guests can reach.
-2. On the guest network, answer the logout domain with the AP's address and redirect `/portal/logout` to the controller's `/portal/logout`, like the `/portal/entry` redirect.
-3. Find out what `token` must hold. Try the redirect without it first.
-4. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
+1. On the guest network, answer the logout domain with the AP's address and redirect `/portal/logout` to the controller's `/portal/logout`, like the `/portal/entry` redirect.
+2. Find out what `token` must hold. Try the redirect without it first.
+3. Then list `l3Access` and, when it is off, keep the logout page to the AP's own subnets (est. 1 h).
 
 ### Client steering (`usteer`) for Load Balance
 
@@ -2169,7 +2175,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Radio mapping on other boards](#radio-mapping-on-other-boards)
 - [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh)
 - [Inferred INFORM and sync details: check on an EAP650](#inferred-inform-and-sync-details-check-on-an-eap650)
-- Guest logout capture: needs a controller that guests can reach, so it waits for the home setup. Steps: [Guest logout](#guest-logout-portal-logout-domain).
 
 ### Management VLAN
 
