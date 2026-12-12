@@ -106,3 +106,24 @@ def test_a_legacy_radio_gets_no_old_mode():
     )
     info = telemetry.collect()["wSettings_2G"]
     assert info["bw"] == "NOHT" and "rdMode" not in info
+
+
+def test_mode_is_kept_when_the_width_comes_back_before_htmode():
+    runner = _Runner()
+    telemetry = OpenWrtWirelessTelemetry(runner)
+    telemetry.collect()
+    reloading = json.loads(json.dumps(STATUS))
+    del reloading["radio0"]["config"]["htmode"]
+
+    def run(args, *, input_text=None):
+        args = tuple(args)
+        if args == ("ubus", "call", "network.wireless", "status"):
+            return CommandResult(0, json.dumps(reloading), "")
+        if args == ("iw", "dev", "phy0-ap0", "info"):
+            return CommandResult(0, "Interface phy0-ap0\n\tchannel 36 (5180 MHz), width: 40 MHz\n", "")
+        return CommandResult(1, "", "")
+
+    runner.run = run
+    info = telemetry.collect()["wSettings_5G"]
+    assert info["bw"] == "40MHz"  # the live width from iw
+    assert info["rdMode"] == "a/n/ac mixed"  # kept from before the reload
