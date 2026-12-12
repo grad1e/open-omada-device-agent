@@ -1541,6 +1541,49 @@ Status: 🚧
 
 Known gaps that are not being worked on now, and why.
 
+### Pick-up list (2026-12-12)
+
+Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
+
+Lab, no extra gear (lab controller, lab Jio, lab EAP225):
+
+1. L3 accessibility (`l3Access`): list the component and, when it is off, answer the logout page only for the AP's own subnets (est. 1 h). See [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
+2. Guests can reach the AP's SSH (TCP 22) and HTTPS (TCP 443). openNDS's default `users_to_router`, which the agent writes when the list is empty, allows them. Keep only DNS, DHCP and the logout port (est. 1 h). See [Guest logout](#guest-logout-portal-logout-domain).
+3. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap) (est. 1 to 2 h).
+4. [Full sync reloads Wi-Fi with no change](#full-sync-reloads-wi-fi-with-no-change) (est. 2 h with tests).
+5. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
+6. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
+7. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
+8. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+
+Lab with a phone:
+
+1. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
+2. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
+3. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+
+Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
+
+1. [Controller in another subnet](#controller-in-another-subnet): the gateway sends DHCP option 138 (est. 30 min).
+2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk test first.
+3. [SSID VLAN pools](#ssid-vlan-pools) and [DHCP Option 82](#dhcp-option-82) on a real EAP (est. 20 min each).
+4. [Inferred INFORM and sync details](#inferred-inform-and-sync-details-check-on-an-eap650): read the home EAP650's INFORMs in the controller log. No one needs to be at home.
+
+Needs the owner's decision first:
+
+1. [Remote terminal](#remote-terminal): build it or not.
+2. [Reset on Forget](#reset-on-forget): reset to defaults as an EAP does (est. 1 day with a lab test).
+3. Non-Stick changes: back off after a client refuses, and try the client's own pick first (est. 1 to 1.5 h each).
+4. [Ping-Pong Suppression](#ping-pong-suppression) and [AI Roaming](#ai-roaming): what to build is Unknown.
+5. [Switch and other device profiles](#switch-and-other-device-profiles) (est. 1 day, needs a switch).
+
+Needs other gear, or waits on someone else:
+
+1. [802.11 Rate Control on the air](#80211-rate-control-on-the-air): a Wi-Fi sniffer.
+2. [Radio mapping on other boards](#radio-mapping-on-other-boards) and [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh): other OpenWrt boards.
+3. [RADIUS MAC authentication formats](#radius-mac-authentication-formats) and [RadSec](#radsec).
+4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
+
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
 1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. `connRec` `wpaMode`/`8021XMethod` need nothing. The INFORM list is done. Next in the parity order: GET and NOTIFY.
@@ -1902,7 +1945,7 @@ Why it is parked:
 What would unblock it:
 
 - Speed test: mesh support first.
-- L3 accessibility: Guest logout first.
+- L3 accessibility: nothing. Guest logout is done, so it can be built now (est. 1 h).
 
 ### SET keys not seen yet
 
