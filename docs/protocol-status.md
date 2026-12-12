@@ -732,7 +732,7 @@ Status: 🟡
 
 Status: ✅
 
-- `FORGET_REQUEST` and its no-reset variant are ACKed, and both clear the local reconnect state.
+- `FORGET_REQUEST` and its no-reset variant are ACKed, and both clear the local reconnect state. Neither undoes the configuration: after a Forget the AP keeps its SSIDs and other settings. See [Reset on Forget](#reset-on-forget).
 
 ### GET
 
@@ -1493,6 +1493,7 @@ Parity order. These can be closed with the lab controller's `server.log` and the
 Items that need a phone, a VLAN uplink or a switch come next.
 
 - [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
+- [Reset on Forget](#reset-on-forget)
 - [Portal query on join](#portal-query-on-join)
 - [Remote terminal](#remote-terminal)
 - [Mesh](#mesh)
@@ -1656,6 +1657,20 @@ What would unblock it:
 
 1. At home with a portal SSID and the software controller: log a phone in on the EAP650, then move it to a Jio, and see whether the portal comes back (est. 30 min).
 2. If it does: send type 64 from the agent when a client joins a portal SSID, and let the type 128 answer authorize it in openNDS (est. 2 h).
+
+### Reset on Forget
+
+Why it is parked:
+
+- A Forget click sends `FORGET_REQUEST` (type 16384), the resetting kind. A real EAP then resets to factory defaults. The lab EAP225 came back with two open SSIDs, `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`, with no encryption (Observed: lab, Controller 6.3.0.112, EAP225 5.3.2, 2026-12-12).
+- The agent only clears its reconnect state and starts discovery again. The SSIDs and every other setting the controller made stay on the AP (Observed: lab Jio, same day).
+- Parked by Daryl (2026-12-12) until there is time. One open choice: after the reset, broadcast no SSIDs, or open `Omada_...` SSIDs bridged to the LAN as an EAP does.
+
+What would unblock it (est. 1 day with a lab test):
+
+1. Daryl picks the Wi-Fi behaviour above.
+2. On `FORGET_REQUEST` only (not the no-reset variant), undo what the controller set: SSIDs, PPSK, portal, ACL, rate limits, URL filter, client blocks, Option 82, management VLAN, IP settings (back to DHCP), the device account, and the agent's state files. Keep the OpenWrt root password, SSH, the agent and its `.env` (Rule 5).
+3. Add an `OMADA_CAP_*` switch to turn the reset off.
 
 ### Non-Stick removal after an accepted roam
 
