@@ -81,16 +81,31 @@ class Configuration:
         return SimpleNamespace(applied=self.applied, changed=False, error="boom", failed_keys=())
 
 
-def _state(version=11, inform_interval=None):
+class Profile:
+    def __init__(self, channels=(36, 40, 44, 48)):
+        self.channels = channels
+
+    def channel_info(self):
+        return ({"radioId": 1, "channelList": [{"vl": ch} for ch in self.channels]},)
+
+    def radio_cap(self):
+        return ({"radioId": 1},)
+
+
+SAVED_RADIO_REPORT = adoption.radio_report(Profile())
+
+
+def _state(version=11, inform_interval=None, radio_report=SAVED_RADIO_REPORT):
     return ManagedState(
         inform_interval=inform_interval,
+        radio_report=radio_report,
         version=1, mac="02:aa:bb:cc:dd:01", controller_host="192.0.2.10", controller_id=CONTROLLER_ID,
         manage_port=29814, site_id="", username="user", config_version=version, sequence_id=5,
         updated_at=0, components=("c=1",), portal_http_port=8088, portal_https_port=8843,
     )
 
 
-def _services(*, enabled=True, applied=True, inform_interval=None):
+def _services(*, enabled=True, applied=True, inform_interval=None, profile=None, radio_report=SAVED_RADIO_REPORT):
     if inform_interval is None:
         inform_interval = {"base": 3}
     settings = SimpleNamespace(
@@ -99,7 +114,9 @@ def _services(*, enabled=True, applied=True, inform_interval=None):
         device_account_file=None, site_id="", ecsp_rebuild=enabled,
     )
     return SimpleNamespace(
-        settings=settings, device_profile=object(), state_repository=Repo(_state(inform_interval=inform_interval)),
+        settings=settings,
+        device_profile=profile or Profile(),
+        state_repository=Repo(_state(inform_interval=inform_interval, radio_report=radio_report)),
         configuration=Configuration(applied), notifications=None, session_reset=None, portal_queries=None,
     )
 
@@ -250,6 +267,9 @@ def test_inform_schedule_survives_the_state_file(tmp_path):
     assert repo.load().inform_interval == {"base": 3, "wSettings_2G": 15}
     repo.save(_state())
     assert repo.load().inform_interval is None
+    assert repo.load().radio_report == SAVED_RADIO_REPORT
+    repo.save(_state(radio_report=None))
+    assert repo.load().radio_report is None
 
 
 def test_state_without_a_schedule_negotiates_once(controller):
@@ -261,6 +281,44 @@ def test_state_without_a_schedule_negotiates_once(controller):
 
     assert MessageType.REBUILD_REQUEST not in fake.types()
     assert services.state_repository.saved[0].inform_interval == {"base": 3, "chanRec": 6}
+
+
+def test_new_channel_list_negotiates_once(controller):
+    # A new Wi-Fi country adds DFS channels: only a negotiation sends them.
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    new_profile = Profile(channels=(36, 40, 44, 48, 52, 56, 60, 64))
+    services = _services(profile=new_profile)
+
+    _run(services)
+
+    assert MessageType.REBUILD_REQUEST not in fake.types()
+    assert MessageType.DEVICE_NEGOTIATION in fake.types()
+    assert services.state_repository.saved[0].radio_report == adoption.radio_report(new_profile)
+
+
+def test_state_without_a_radio_report_negotiates_once(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    services = _services(radio_report=None)  # an older agent's state file
+
+    _run(services)
+
+    assert MessageType.REBUILD_REQUEST not in fake.types()
+    assert services.state_repository.saved[0].radio_report == SAVED_RADIO_REPORT
+
+
+def test_rebuild_keeps_the_radio_report(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    services = _services()
+
+    _run(services)
+
+    assert MessageType.REBUILD_REQUEST in fake.types()
+    assert services.state_repository.saved[0].radio_report == SAVED_RADIO_REPORT
+
+
+def test_radio_report_changes_with_the_channel_list():
+    assert adoption.radio_report(Profile()) == adoption.radio_report(Profile())
+    assert adoption.radio_report(Profile()) != adoption.radio_report(Profile(channels=(36, 40)))
 
 
 def test_rebuild_result_matches_the_eap650_entry():

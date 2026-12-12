@@ -53,3 +53,7 @@ class ManagedState:
     # SYSTEM_NEGOTIATION ``informInterval`` (steps of 10 s per INFORM key).
     # A session rebuild gets no SYSTEM_NEGOTIATION, so it uses this one.
     inform_interval: dict[str, int] | None = None
+    # Hash of the channel list and radio caps sent in the last
+    # DEVICE_NEGOTIATION. A rebuild does not send them, so when they change
+    # (a new Wi-Fi country) the agent negotiates once instead.
+    radio_report: str | None = None
