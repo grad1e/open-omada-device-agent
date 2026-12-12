@@ -640,7 +640,8 @@ Status: 🟡
 - The watchdog puts back the whole wireless config. If an SSID or radio changes in those 3 minutes and the rollback then runs, that change is undone too.
 - Validated: lab, OpenWrt 25.12.6, uplink without VLAN 30. Setting VLAN 30 moved the AP's address to `br-ovlan30` (port `br-lan.30`) and the AP dropped off the network. Both SSIDs stayed on br-lan (bridge membership checked during the change; their clients were still connected after the rollback). After 3 minutes the watchdog put the network and wireless config back, the agent reconnected, and no VLAN device was left. Setting Default afterwards changed nothing. No controller `ERROR` lines.
 - Validated: same lab, agent restarted 25 seconds after the change. After the restart, `network.lan` stayed on `br-ovlan30` and both SSIDs stayed on `openomada_untagged`. The watchdog still put the config back after 3 minutes. On reconnect the controller sent VLAN 30 again, and the agent did not apply it, as expected after a rollback.
-- Not tested: an uplink that carries the VLAN, where the AP should stay reachable.
+- Validated (home Jio, OpenWrt 25.12.6, Controller 6.3.0.112, 2026-12-12): the uplink carried VLAN 20 (ER605 network on VLAN 20 with DHCP, switch ports tagged). With the AP on DHCP, setting Management VLAN 20 moved its address to `br-ovlan20`. It got a VLAN 20 address from the ER605, reached the controller through the router, and kept the change. The SSID without a VLAN stayed untagged on `openomada_untagged`, and a phone on a VLAN 20 SSID stayed connected. Setting Default put the AP back on `br-lan` with its old address, and the change was kept. No controller `ERROR` lines.
+- A full sync with the VLAN on left `uci show network`, `uci show wireless` and both files byte for byte the same (Validated, same test). The agent still logs `changed=True` and reloads the Wi-Fi on every full sync. The first full sync after the change did change the files, but what changed is Unknown (no copy was taken before it).
 
 ### Client operations
 
@@ -1315,6 +1316,7 @@ Status: 🟡
 - The agent lists component `lan` 1.0 (as the EAP225 does) when IP settings are on. Without it, Controller 6.3.0.112 built no `lanSetting` when IP Settings were saved for a Jio: the log said `failed to genConfigBodyAndAddVersion with keys:[LAN_SETTING]` and nothing was sent (Observed: home controller, 2026-12-12, for both DHCP and Static). The same save for an EAP225 sent `lanSetting` at once. Earlier lab tests got `lanSetting` without `lan`; how is Unknown (maybe only in a full sync).
   - Validated (home Jio, Controller 6.3.0.112, 2026-12-12): with `lan` listed, a full sync carried `lanSetting`, and saving the Jio's IP Settings (Secondary DNS added, then removed) sent `lanSetting` at once. The agent applied each in 2 s and kept it once the controller answered (7 s). No controller errors.
 - Use Fixed IP Address (DHCP mode): the controller sends the gateway a DHCP reservation (`clientIpBinding`) for the AP's MAC, and the AP only `lanSetting` with `connType` 1 and the fallback (Observed: EAP225, home controller, 2026-12-12). The EAP225 then got a pool address (`.110`), not the reserved one, so the reservation did not apply to that first lease. Why is Unknown.
+  - Validated (home Jio, same day): a Jio moved from static `.8` to DHCP with the fixed IP `.8` got `.8` on its first lease. That address is outside the DHCP pool (`.100` to `.254`), so it came from the reservation.
 - DHCP fallback: the fallback address is stored as `network.<lan>.openomada_fallback` (+ `_gateway`) and reported back.
 - While DHCP has no lease for 30 s the agent adds it to the LAN device with `ip` (plus a default route through the fallback gateway if none exists) and removes it once a lease arrives.
 - The 30 s delay is the agent's choice (Inferred: real EAP timing unknown).
@@ -2081,15 +2083,14 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Management VLAN
 
-- On an uplink that carries the VLAN, set a management VLAN on the AP and confirm it stays reachable from the controller. The rollback of a bad VLAN is Validated (est. 10 min).
-- With the VLAN working, force a full sync (or restart the agent) and confirm nothing changes on the AP. Unit tests cover this, but no test runs it through the whole agent.
-- With the VLAN working, confirm the agent log still says `uplink lan1` and the controller gets `lanTraffic` with that port's counters. Unit tests cover the default route on `br-ovlan<id>`, but it has not run on an AP (est. 5 min, on top of the test above).
+- Done (home test, 2026-12-12): on an uplink that carries VLAN 20, the AP stayed reachable with Management VLAN 20 and went back to Default cleanly. A full sync left the config the same. See [Management VLAN config](#management-vlan-config).
+- Left: check that the controller gets `lanTraffic` with the uplink port's counters while the VLAN is on. The agent log said `uplink lan4` during the test, but the counters were not compared (est. 10 min with a VLAN network and SSID set up again).
+- Left: find out what the first full sync after the change rewrote (copy `/etc/config/network` and `wireless` before it, est. 10 min).
 
 ### SSID VLAN with a client
 
-- On an uplink that carries VLAN 20, put a test SSID on VLAN 20 and connect a phone: does it get an address from the VLAN 20 network and reach the internet? (est. 15 min).
-- Done so far: a phone on a VLAN 20 SSID got an address from a temporary DHCP server on the AP, and frames sent by the phone left the uplink tagged. What is left needs a router or switch that serves VLAN 20.
-- With the same uplink, also test a VLAN from RADIUS ([Dynamic VLAN config](#dynamic-vlan-config)) and a PPSK key's VLAN ([PPSK config](#ppsk-config)): the client gets an address on that VLAN and reaches the internet (est. 15 min each).
+- Done (home test, 2026-12-12): a phone on a WPA2 SSID on VLAN 20 got a VLAN 20 address from the ER605 and reached the internet. Its frames left the Jio's uplink tagged VLAN 20, to and from the router's MAC (tcpdump on the uplink port).
+- Left: with the same uplink, test a VLAN from RADIUS ([Dynamic VLAN config](#dynamic-vlan-config)) and a PPSK key's VLAN ([PPSK config](#ppsk-config)): the client gets an address on that VLAN and reaches the internet (est. 15 min each).
 
 ### Non-Stick Roaming with two APs
 
@@ -2104,7 +2105,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Fixed-IP reservation
 
-- Reserve a fixed IP for the AP in the controller and confirm the AP gets it over DHCP (est. 15 min). Done so far: the controller sent nothing to a Jio until the agent listed the `lan` component (see [IP settings](#ip-settings)). A real EAP225 got a pool address, not the reserved one, on its first lease. Left: DHCP with a fixed IP on a Jio now that `lan` is listed, and whether a lease renewal gives the reserved address.
+- Done: a Jio on DHCP with a fixed IP got the reserved address on its first lease (home test, 2026-12-12). The controller sent nothing to a Jio until the agent listed the `lan` component (see [IP settings](#ip-settings)).
+- Left: why a real EAP225 got a pool address, not the reserved one, on its first lease, and whether a lease renewal gives it the reserved address (est. 15 min). This is about the EAP or the router, not the agent.
 
 ### 802.11r roaming
 
