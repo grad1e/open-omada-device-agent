@@ -34,9 +34,11 @@ class OpenWrtPortalRuntime:
         interface: str | None = None,
         redirect_port: int | None = None,
         controller_host: Callable[[], str | None] = lambda: None,
+        portal_ports: Callable[[], tuple[int | None, int | None]] = lambda: (None, None),
     ) -> None:
         self._runner = runner
         self._controller_host = controller_host
+        self._portal_ports = portal_ports
         self._opennds_applied: dict[str, str] = {}
         # The portal policy from the last SET that carried one (every full
         # sync does). A SET that only adds a
@@ -109,6 +111,7 @@ class OpenWrtPortalRuntime:
                     free_policy=self._free_policy,
                     portal_configs=self._portal_configs,
                     controller_host=self._controller_host(),
+                    portal_ports=self._portal_ports(),
                 )
             )
             if not result.applied:

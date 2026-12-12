@@ -77,3 +77,28 @@ def test_advertised_components_survive_a_restart(tmp_path):
     del raw["components"]
     (tmp_path / "managed.json").write_text(json.dumps(raw))
     assert repository.load().components == ()
+
+
+def test_controller_portal_ports_are_read_and_saved(tmp_path):
+    from open_omada_device_agent.adoption import controller_portal_ports
+
+    body = {"controllerSetting": {"portalHttpPort": 18088, "portalHttpsPort": 18843}}
+    assert controller_portal_ports(body) == (18088, 18843)
+    assert controller_portal_ports({"controllerSetting": {"portalHttpPort": 0}}) == (None, None)
+    assert controller_portal_ports({}) == (None, None)
+
+    repository = JsonSessionStateRepository(tmp_path / "managed.json", device_mac=config.MAC)
+    saved = repository.save(ManagedState(
+        version=1,
+        mac=normalize_mac(config.MAC),
+        controller_host="192.0.2.1",
+        controller_id="controller",
+        manage_port=29814,
+        portal_http_port=18088,
+        portal_https_port=18843,
+    ))
+    assert repository.load() == saved
+    raw = json.loads((tmp_path / "managed.json").read_text())
+    del raw["portal_http_port"], raw["portal_https_port"]
+    (tmp_path / "managed.json").write_text(json.dumps(raw))
+    assert repository.load().portal_http_port is None

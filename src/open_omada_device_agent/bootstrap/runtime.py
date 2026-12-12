@@ -110,6 +110,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         state = state_repository.load()
         return state.controller_host if state else None
 
+    def controller_portal_ports() -> tuple[int | None, int | None]:
+        state = state_repository.load()
+        return (state.portal_http_port, state.portal_https_port) if state else (None, None)
+
     startup_bootstrap = OpenWrtStartupBootstrap(
         controller_host=controller_host,
         config=OpenWrtBootstrapConfig(
@@ -290,6 +294,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     interface=settings.portal_interface,
                     redirect_port=settings.portal_redirect_port,
                     controller_host=controller_host,
+                    portal_ports=controller_portal_ports,
                 ),
             ),
             command_ports=(

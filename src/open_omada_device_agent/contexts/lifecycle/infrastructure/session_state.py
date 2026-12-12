@@ -60,6 +60,8 @@ def load_state(
             ),
             updated_at=int(raw.get("updated_at") or 0),
             components=tuple(str(item) for item in raw.get("components") or ()),
+            portal_http_port=_port(raw.get("portal_http_port")),
+            portal_https_port=_port(raw.get("portal_https_port")),
         )
     except (KeyError, TypeError, ValueError) as exc:
         log.warning("Ignoring invalid managed-state file %s: %s", state_path, exc)
@@ -85,6 +87,14 @@ def load_state(
         log.warning("Ignoring incomplete managed-state file %s", state_path)
         return None
     return state
+
+
+def _port(raw: Any) -> int | None:
+    try:
+        port = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return port if 1 <= port <= 65535 else None
 
 
 def clear_state(path: str | os.PathLike[str]) -> bool:

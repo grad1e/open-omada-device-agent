@@ -356,6 +356,7 @@ def opennds_portal_policy_from_omada_config(
     free_policy: PortalFreePolicy | None,
     portal_configs: tuple[PortalConfiguration, ...] = (),
     controller_host: str | None = None,
+    portal_ports: tuple[int | None, int | None] = (None, None),
     device_mac: str | None = None,
     site_id: str | None = None,
     site_name: str | None = None,
@@ -365,6 +366,7 @@ def opennds_portal_policy_from_omada_config(
         free_policy=free_policy,
         portal_configs=portal_configs,
         controller_host=controller_host or "",
+        portal_ports=portal_ports,
     )
     fqdns, preauth_rules = _allow_portal_host(
         redirect_url, base.walled_garden_fqdns, base.preauthenticated_user_rules
@@ -436,6 +438,7 @@ def _portal_redirect_url(
     free_policy: PortalFreePolicy | None,
     portal_configs: tuple[PortalConfiguration, ...],
     controller_host: str,
+    portal_ports: tuple[int | None, int | None] = (None, None),
 ) -> str | None:
     for portal_config in portal_configs:
         for raw_url in (
@@ -467,7 +470,12 @@ def _portal_redirect_url(
     if parsed is None or not hostname:
         return None
     scheme = parsed.scheme or "http"
-    port = parsed.port or (8843 if scheme == "https" else 8088)
+    # The controller's portal ports from SYSTEM_NEGOTIATION; 8088 and 8843
+    # are its defaults. A Docker controller may use others (18088 seen).
+    http_port, https_port = portal_ports
+    port = parsed.port or (
+        (https_port or 8843) if scheme == "https" else (http_port or 8088)
+    )
     return f"{scheme}://{hostname}:{port}/portal/entry"
 
 

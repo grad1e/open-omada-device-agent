@@ -150,6 +150,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Portal clients are sent to the controller's own portal port. The
+  controller sends it when the AP connects (`portalHttpPort`,
+  `portalHttpsPort`). Before, the agent always used 8088 and 8843, so a
+  controller on other ports (a Docker controller on 18088, for example)
+  refused the portal page.
 - After an AP moves to a new controller, a new portal SSID now sends
   clients to the new controller's portal page. Before, openNDS kept the
   redirect to the old controller, because the SET that adds a portal SSID
