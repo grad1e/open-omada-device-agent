@@ -1863,7 +1863,8 @@ What an EAP gives (Observed: lab EAP225, 5.3.2, 2026-12-12): not a Linux shell. 
 
 Why it is parked:
 
-- A root shell on the Jio would give the controller more than an EAP gives. Matching the EAP means a small menu of read-only commands instead, which is new work. Whether to build it is Daryl's call.
+- A root shell on the Jio would give the controller more than an EAP gives. Matching the EAP means a small menu of read-only commands instead, which is new work.
+- Decided 2026-12-12 (Daryl): parked until there is free time. If built, it is the small menu, not a shell. The EAP's SSH login opens the same CLI, and the Jio already has OpenWrt SSH, so the gain is small.
 - The session protocol is only partly seen.
 
 What would unblock it:
