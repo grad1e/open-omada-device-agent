@@ -91,6 +91,8 @@ def _state(version=11, inform_interval=None):
 
 
 def _services(*, enabled=True, applied=True, inform_interval=None):
+    if inform_interval is None:
+        inform_interval = {"base": 3}
     settings = SimpleNamespace(
         mac="02:aa:bb:cc:dd:01", ecsp_version="2.3.0", ecsp_ver_cap=2, tcp_timeout=1.0, tls_verify=False,
         tls_ca_file=None, device_cipher_type=5, inform_interval=None, state_file="state.json",
@@ -248,3 +250,14 @@ def test_inform_schedule_survives_the_state_file(tmp_path):
     assert repo.load().inform_interval == {"base": 3, "wSettings_2G": 15}
     repo.save(_state())
     assert repo.load().inform_interval is None
+
+
+def test_state_without_a_schedule_negotiates_once(controller):
+    fake = controller(rebuild_reply=REBUILD_BODY)
+    services = _services()
+    services.state_repository.state = _state()  # an older agent's state file
+
+    _run(services)
+
+    assert MessageType.REBUILD_REQUEST not in fake.types()
+    assert services.state_repository.saved[0].inform_interval == {"base": 3, "chanRec": 6}

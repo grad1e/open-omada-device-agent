@@ -224,7 +224,7 @@ Status: 🟡
 - The agent negotiates instead when it has no saved config version, when its components changed (a full sync is needed), on a first adoption, or with `OMADA_ECSP_REBUILD=false`.
 - If the controller rejects the rebuild or does not answer, the agent negotiates on every reconnect for the next hour.
 - If the config in the reply fails to apply, the next reconnect asks for a full sync.
-- A rebuild gets no SYSTEM_NEGOTIATION, so the agent saves `informInterval` from the last one in the managed state file and uses it on a rebuild, also after an agent restart. A state file from before this change has none: then the agent sends every INFORM key every 30 s until its next negotiation.
+- A rebuild gets no SYSTEM_NEGOTIATION, so the agent saves `informInterval` from the last one in the managed state file and uses it on a rebuild, also after an agent restart. A state file from before this change has none: then the agent negotiates once instead of rebuilding, which saves one.
 - What the four dropped keys do:
   - `errorCode`: the result. The agent checks it before it applies anything.
   - `reset`: Unknown. The Jio got `reset` 1 with no config (agent restart, version current) and 0 with the full config (Force Provision). The controller's own log line "reset=" is a different flag. It picks whether the controller waits for a config result (Inferred: controller 6.3.0.112 code). No controller error or timeout was seen after either reply.

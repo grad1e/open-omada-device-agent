@@ -445,11 +445,14 @@ def run_v2_adoption(
             known_components=tuple(known_components),
             components=components,
         )
+        previous = services.state_repository.load() if managed_reconnect else None
         if rebuild_allowed(
             enabled=getattr(services.settings, "ecsp_rebuild", True),
             managed_reconnect=managed_reconnect,
             negotiation_config_version=negotiation_config_version,
-        ):
+        ) and previous is not None and previous.inform_interval:
+            # Without a saved INFORM schedule (a state file from an older
+            # agent), negotiate once: that saves one for the next rebuild.
             # A managed EAP reconnects with a session rebuild, not a new
             # negotiation (Observed: EAP650, see rebuild.py).
             rebuild_body = request_rebuild(
@@ -460,19 +463,18 @@ def run_v2_adoption(
                 dump_json=dump_json,
                 services=services,
             )
-            previous = services.state_repository.load()
             # No SYSTEM_NEGOTIATION here: use the INFORM schedule saved from
             # the last one, kept across agent restarts.
-            inform_map = previous.inform_interval if previous else None
-            system_body = {"informInterval": dict(inform_map)} if inform_map else None
-            portal_http_port = previous.portal_http_port if previous else None
-            portal_https_port = previous.portal_https_port if previous else None
+            inform_map = previous.inform_interval
+            system_body = {"informInterval": dict(inform_map)}
+            portal_http_port = previous.portal_http_port
+            portal_https_port = previous.portal_https_port
             inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
             inform_schedule = InformSchedule(system_body)
             managed_ready = True
             rebuild_errcode = apply_rebuild(rebuild_body, services=services, controller_id=controller_id)
             config_version = _int_or(rebuild_body.get("configVersion"), negotiation_config_version)
-            sequence_id = previous.sequence_id if previous else None
+            sequence_id = previous.sequence_id
             if rebuild_errcode != CONFIG_OK:
                 # Ask for a full sync on the next reconnect.
                 log.error("The config in REBUILD_RESPONSE failed locally; the next reconnect asks for a full sync")
