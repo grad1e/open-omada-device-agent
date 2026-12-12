@@ -226,6 +226,7 @@ Status: 🟡
 - If the config in the reply fails to apply, the next reconnect asks for a full sync.
 - When the reply holds a config, the agent reports its result in the next INFORM's `cfgResults.setResults`, as the EAP650 does. The entry has `errcode` and one `{"errCode": n}` per key of the reply, with SSID and item ids as for a SET, and no `sequenceId` or `configVersion` (Observed: home EAP650, its first INFORM after a Force Provision rebuild, 2026-12-12). A reply with no config gets no entry.
   - Why: without it the controller waited 10 minutes, then marked every feature of the Jio as failed with "Device response timed out. (ErrorCode: ap_-6)" on the Configuration Result page (Observed: home Jio .8, Force Provision at 17:45, failures at 17:55, 2026-12-12).
+  - Validated (home Jio .8, Controller 6.3.0.112, 2026-12-12): after a Force Provision at 18:11, the Jio applied `configVersion` 28 and sent the entry in its next INFORM (31 sections, all `errCode` 0, `limits_*` with their entries). The controller logged no errors, and 10 minutes later the Jio was not on the Configuration Result page's Failed list.
 - A rebuild gets no SYSTEM_NEGOTIATION, so the agent saves `informInterval` from the last one in the managed state file and uses it on a rebuild, also after an agent restart. A state file from before this change has none: then the agent negotiates once instead of rebuilding, which saves one.
 - What the four dropped keys do:
   - `errorCode`: the result. The agent checks it before it applies anything.
