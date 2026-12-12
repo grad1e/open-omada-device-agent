@@ -326,6 +326,31 @@ def _handle_system_negotiation(system_body: Any, *, services: ManagedSessionServ
     remember_user_account(system_body, services.settings.device_account_file, controller_id)
 
 
+class _SeqCounter:
+    """The ECSP header ``seq`` across sessions of one agent process.
+
+    An EAP650 keeps counting when it reconnects: its last INFORM was seq
+    468, its reconnect messages carried 468 and its next INFORM 469
+    (Observed: home, Controller 6.3.0.112, 2026-12-12). The agent starts
+    each session one past the last seq it used. An agent restart starts at
+    1 again, as an EAP reboot is likely to (Inferred).
+    """
+
+    MAX = 2**31 - 1
+
+    def __init__(self) -> None:
+        self.last = 0
+
+    def first(self) -> int:
+        return self.last + 1 if 0 < self.last < self.MAX - 1000 else 1
+
+    def end(self, seq: int) -> None:
+        self.last = seq
+
+
+SESSION_SEQ = _SeqCounter()
+
+
 def run_v2_adoption(
     *,
     controller_host: str,
@@ -359,7 +384,7 @@ def run_v2_adoption(
         ca_file=services.settings.tls_ca_file,
     )
 
-    seq = 1
+    seq = SESSION_SEQ.first()
     started_at = time.monotonic()
     managed_ready = False
     SET_RESULTS.start_session()
@@ -905,6 +930,7 @@ def run_v2_adoption(
         log.warning("ECSP TCP session ended: %s", exc)
         return AdoptionResult(managed_ready, controller_id, locals().get("username", ""), inform_answered)
     finally:
+        SESSION_SEQ.end(seq)
         try:
             sock.close()
         except OSError:

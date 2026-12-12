@@ -176,6 +176,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The ECSP message counter keeps counting across reconnects, as an EAP
+  does, instead of starting again at 1.
 - A SET reply now lists the result of each SSID rate limit entry, as an
   EAP does. It left them out, so the controller could mark Rate Limit as
   not applied.
