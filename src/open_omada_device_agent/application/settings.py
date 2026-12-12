@@ -77,6 +77,8 @@ class AgentSettings:
     ppsk_state_file: Path | None = None
     # The site Device Account the controller sent (user name and password MD5).
     device_account_file: Path | None = None
+    # Reconnect with a session rebuild (REBUILD_REQUEST), as an EAP does.
+    ecsp_rebuild: bool = True
 
     def validate(self) -> None:
         if not (1 <= self.discovery_port <= 65535 and 1 <= self.manage_port <= 65535):

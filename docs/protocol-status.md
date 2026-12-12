@@ -214,6 +214,20 @@ Status: ✅
 
 - ACK validated.
 
+### Session rebuild
+
+Status: 🟡
+
+- On a managed reconnect the agent sends REBUILD_REQUEST (`0x9000`, body `{"configVersion": N}`) after VERIFY_RESULT_ACK, instead of DEVICE_NEGOTIATION, as an EAP650 does. The controller answers REBUILD_RESPONSE (`0xA000`) with the full config, and the agent applies it like a full-sync SET. It sends no reply, as the EAP650 does not, and goes on with INFORMs.
+  - Wire format (Observed: home EAP650 after Force Provision, Controller 6.3.0.112, 2026-12-12): the controller logs "handle v2 rebuild request", marks the AP CONNECTED and sends "v2 rebuild reply[reset=true]". The reply holds the SET keys plus `configVersion`, `errorCode`, `reset`, `timeSetting`, `dst`, `userAccount`, `controllerInfo` and `dhcpSrvChanged`. The EAP650's next INFORM came 16 s later with `cfgResults`.
+  - Why: a negotiation takes the controller's adoption path. That path sends an open device panel a radio update with only channel, max rate and Tx power, so the panel showed Mode "802.11undefined" and Channel Width "-" until it was reopened (Observed: home Jio after Force Provision, 2026-12-12). The EAP650 panel kept its mode.
+- The agent negotiates instead when it has no saved config version, when its components changed (a full sync is needed), on a first adoption, or with `OMADA_ECSP_REBUILD=false`.
+- If the controller rejects the rebuild or does not answer, the agent negotiates on every reconnect for the next hour.
+- If the config in the reply fails to apply, the next reconnect asks for a full sync.
+- A rebuild gets no SYSTEM_NEGOTIATION, so the agent keeps the INFORM interval from the last one in this run. After an agent restart it uses 30 s for every INFORM key until a negotiation (Inferred: harmless; the EAP650 sends the same INFORM keys).
+- `controllerInfo` (controller address, ports, `rollback`) is not used yet.
+- Not tested yet: a Jio on the lab or home controller, and whether the panel keeps its mode after Force Provision.
+
 ### Inform
 
 Status: 🟡

@@ -31,6 +31,10 @@ class MessageType(IntEnum):
     NOTIFY_REQUEST = 80
     NOTIFY_REPLY = 144
     SET_REQUEST = 4096
+    # A managed AP's reconnect: it asks to keep its session instead of a new
+    # negotiation, and gets the full config back (Observed: EAP650, 6.3.0.112).
+    REBUILD_REQUEST = 0x9000
+    REBUILD_RESPONSE = 0xA000
     SET_RESPONSE = 8192
     FORGET_REQUEST = 16384
     FORGET_RESPONSE = 20480
