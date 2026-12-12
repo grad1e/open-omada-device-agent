@@ -1305,14 +1305,16 @@ Status: 🟡
 
 ### Site country
 
-- When the site country changes, the controller sends SET key `common` with `country` to every adopted AP, then wireless settings (Inferred: controller 6.3.0.112 message classes). A full sync does not send `country`.
+- When the site country changes, the controller may send SET key `common` with `country` to an AP, then wireless settings (Inferred: controller 6.3.0.112 message classes). A full sync does not send `country`.
+- Observed (home controller 6.3.0.112, 2026-12-12): changing the site country from India to Panama and back sent no `country` to any AP. Each AP got only `controllerSetting` and `wirelessAdv_2G`/`wirelessAdv_5G`. All APs on that site are US models: EAP650(US), EAP225-Outdoor(US), and the Jios, which report EAP683 UR(US). So the Jios kept country IN. Inferred: the controller does not send a country to a US model. Unknown: whether it sends one to an EU or other region model.
+- The controller builds an AP's channel and width choices from the channel list the AP reports. With the site set to Panama, the EAP650 (US channel list, DFS channels included) offered 160 MHz on 5 GHz. The Jio, which reports its IN list with no DFS channels, offered only 20, 40 and 80 MHz (Observed). So 160 MHz on a Jio needs a country whose regulatory rules give it DFS channels, set on the Jio itself with `OMADA_WIFI_COUNTRY`.
 - `country` is the ISO 3166-1 numeric code, except the United States (841) and one South Korea entry (412) (Inferred: the controller's country list).
 - The agent maps it to a two-letter code and runs the same steps as `OMADA_WIFI_COUNTRY`: `wireless.<radio>.country` on every radio, `wifi reload`, and `iw reg set` if the kernel has not switched. An unknown code is logged and changes nothing.
 - The code is saved in `.omada-wifi-country-<mac>.json`. At startup it wins over `OMADA_WIFI_COUNTRY`.
 - `OMADA_CAP_WIFI_COUNTRY` (default on with Wi-Fi radios) turns it off. The agent reports component `common` 1.0 when this or LLDP is on.
 - Known limits: the channel lists the agent reports are read at startup, so they follow the new country only after the agent restarts. A newly adopted AP does not get the site country until it changes again, so set `OMADA_WIFI_COUNTRY` to the site country too.
 - Unknown: whether a real EAP reports a different `customizeRegion` after the change. The agent keeps reporting `OMADA_CUSTOMIZE_REGION`.
-- Not tested yet: changing the site country on a controller with a Jio adopted.
+- Known limit: the channel list goes only in DEVICE_NEGOTIATION. A reconnect now uses a session rebuild, so after the Jio's country changes the controller keeps the old list until the agent negotiates again (for example after its components change).
 - Off: lldpd is stopped and disabled.
 - While lldpd runs, inform key `lldp` carries `{"lldps": [{"port": <OMADA_LAN_PORT>, "neighbors": [{"chassisId", "portId", "name", "description", "capabilities"}]}]}` from `lldpcli -f json0 show neighbors` (cached 30 s).
 - `capabilities` is 8 characters of `0`/`1` for station, DOCSIS, telephone, router, WLAN, bridge, repeater, other.
@@ -2210,8 +2212,8 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Site country change
 
-- Left: on the lab controller, change the site country (for example India to Germany) with a Jio adopted. Check that the agent logs `Wi-Fi country set to DE`, that `uci get wireless.radio0.country` and `iw reg get` show DE, and that the controller logs no ERROR. Then change it back (est. 20 min). Not on the home controller: it changes the country of the EAPs too.
-- Left: check whether the controller sends the country again on adoption under some setting (est. 15 min with a packet log).
+- Done (home, 2026-12-12): the controller sent no country to US-model APs. See [Site country](#site-country).
+- Left: check whether the controller sends `common.country` to an AP that reports a non-US model or region (est. 30 min on the lab controller with a Jio set to an EU model).
 
 ### 802.11 Rate Control on the air
 
