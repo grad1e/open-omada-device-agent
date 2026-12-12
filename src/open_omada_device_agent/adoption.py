@@ -22,6 +22,7 @@ from .adapters.inbound.ecsp.protocol import (
     send_tcp_message,
 )
 from .contexts.lifecycle.domain import ManagedState
+from .contexts.lifecycle.infrastructure.session_state import inform_interval_map
 from .device_account import FACTORY_PASSWORD, FACTORY_USERNAME, account_for, remember_user_account
 from .contexts.lifecycle.application import ManagedSessionServices
 from .inform_interval import (
@@ -207,9 +208,6 @@ def outcome_after_set(
 
 
 _last_full_sync_retry_at: float | None = None
-# The last SYSTEM_NEGOTIATION body. A rebuild gets no new one, so it keeps
-# the INFORM interval from this (or the defaults after an agent restart).
-_last_system_body: Any = None
 
 
 def _int_or(value: Any, default: int) -> int:
@@ -310,7 +308,7 @@ def run_v2_adoption(
     known_components: tuple[str, ...] = (),
     services: ManagedSessionServices,
 ) -> AdoptionResult:
-    global _last_full_sync_retry_at, _last_system_body
+    global _last_full_sync_retry_at
     if not controller_id:
         raise RuntimeError(
             "No controller ID: PRE_ADOPT_REQUEST had no header.dest, OMADA_CONTROLLER_ID is empty "
@@ -462,8 +460,11 @@ def run_v2_adoption(
                 dump_json=dump_json,
                 services=services,
             )
-            system_body = _last_system_body
             previous = services.state_repository.load()
+            # No SYSTEM_NEGOTIATION here: use the INFORM schedule saved from
+            # the last one, kept across agent restarts.
+            inform_map = previous.inform_interval if previous else None
+            system_body = {"informInterval": dict(inform_map)} if inform_map else None
             portal_http_port = previous.portal_http_port if previous else None
             portal_https_port = previous.portal_https_port if previous else None
             inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
@@ -512,7 +513,9 @@ def run_v2_adoption(
                 )
 
             system_body = system_negotiation.get("body")
-            _last_system_body = system_body
+            inform_map = inform_interval_map(
+                system_body.get("informInterval") if isinstance(system_body, dict) else None
+            )
             _handle_system_negotiation(system_body, services=services, controller_id=controller_id)
             portal_http_port, portal_https_port = controller_portal_ports(system_body)
             inform_interval = inform_interval_seconds(system_body, services.settings.inform_interval)
@@ -569,6 +572,7 @@ def run_v2_adoption(
             components=saved_components,
             portal_http_port=portal_http_port,
             portal_https_port=portal_https_port,
+            inform_interval=inform_map,
         ))
         log.info(
             "Managed reconnect state saved to %s (controller=%s:%d, mac=%s); no password is persisted",
@@ -768,6 +772,7 @@ def run_v2_adoption(
                         components=saved_components,
                         portal_http_port=portal_http_port,
                         portal_https_port=portal_https_port,
+                        inform_interval=inform_map,
                     ))
                 if set_errcode == CONFIG_OK:
                     log.info(
