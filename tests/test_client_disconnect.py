@@ -293,3 +293,34 @@ def test_failed_opennds_logout_still_drops_the_client(caplog):
     assert result.applied
     assert runner.deleted_from() == ["hostapd.phy0-ap1"]
     assert "openNDS logout of" in caplog.text and "busy" in caplog.text
+
+
+def _guest_log_out():
+    """What a guest's Log Out sent at home: operation 3 per SSID and band,
+    then operation 2 in a SET of its own about 1 s later."""
+    item = MAC.upper().replace(":", "-")
+    first = parse_config_body(
+        {"clientOperation": [{"clientMac": item, "operation": 3} for _ in range(4)]}
+    )
+    second = parse_config_body({"clientOperation": [{"clientMac": item, "operation": 2}]})
+    return first, second
+
+
+def test_guest_log_out_keeps_the_client_until_the_reconnect():
+    runner = _HostapdWithOpenNds({"phy0-ap1": [MAC]})
+    adapter = OpenWrtClientControlAdapter(runner, hostapd_iface="")
+    first, second = _guest_log_out()
+
+    result = adapter.reconcile(first, _caps(has_opennds=True))
+
+    # Logged out of openNDS, but still on Wi-Fi with its connections, so the
+    # controller's answer to the Log Out page still reaches the phone.
+    assert result.applied and result.changed
+    assert runner.calls.count(("ndsctl", "deauth", MAC)) == 1
+    assert not any(args[0] == "conntrack" for args in runner.calls)
+    assert runner.deleted_from() == []
+
+    adapter.reconcile(second, _caps(has_opennds=True))
+
+    assert ("conntrack", "-D", "-s", "198.51.100.7") in runner.calls
+    assert runner.deleted_from() == ["hostapd.phy0-ap1"]
