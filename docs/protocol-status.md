@@ -1623,11 +1623,11 @@ Compared on 2026-12-11 (Observed: lab controller `server.log`, Controller 6.3.0.
 
 New differences, most useful first:
 
-1. Done: `wSettings_*.txR`. The EAP sends the radio's top PHY rate for its current width as text: `"144.4Mbps"` on 2.4 GHz at 20 MHz, `"400.0Mbps"` on 5 GHz at 40 MHz and `"866.7Mbps"` at 80 MHz (two streams). The controller reads it as a string. The agent now works it out from the radio's mode (uci `htmode`), the width it runs on and its stream count (`iw list`): HT MCS 7 and VHT MCS 9 with the short guard interval, which give the EAP225's three values. For HE and EHT it uses MCS 11 and 13 with the 0.8 µs guard interval. No EAP's HE value has been seen, so those are Inferred. Check them against the home EAP650.
+1. Done: `wSettings_*.txR`. The EAP sends the radio's top PHY rate for its current width as text: `"144.4Mbps"` on 2.4 GHz at 20 MHz, `"400.0Mbps"` on 5 GHz at 40 MHz and `"866.7Mbps"` at 80 MHz (two streams). The controller reads it as a string. The agent now works it out from the radio's mode (uci `htmode`), the width it runs on and its stream count (`iw list`): HT MCS 7 and VHT MCS 9 with the short guard interval, which give the EAP225's three values. For HE and EHT it uses MCS 11 and 13 with the 0.8 µs guard interval. The HE values match the EAP650 (Validated: home, Controller 6.3.0.112, 2026-12-12): it sends `"1201.0Mbps"` on 5 GHz at 80 MHz and `"573.5Mbps"` on 2.4 GHz at 40 MHz, two streams each, the same formula the agent uses (the Jio's four-stream 5 GHz radio sends `"2402.0Mbps"`). The EAP650 sends `txR` even on a radio that is turned off; the agent leaves it out there. EHT is still Inferred.
 2. `radioTraffic_*` drop, error and retry counters. Like the byte counters, they are running totals that grow between INFORMs (Observed: EAP225 series, 2026-12-11; an earlier note here misread them as counts per 150 s). On the EAP225's 5 GHz radio over 30 minutes, `txRP` rose to 1,180 and `txEP` to 59, so `txRP` is probably retried frames and `txEP` failed ones (Inferred). On 2.4 GHz its `rxDP` and `rxEP` were always equal.
    - Done: the agent now sends `txRP` as the sum of `tx retries` and adds `rx drop misc` to `rxDP`, from `iw station dump`, kept as running totals per radio that do not drop when a client leaves. Before, both were always 0, because the kernel interface counters have no retries and their drops stay 0 on mt76.
    - Not sent: `txEP` from `tx failed`. On the lab Jio (mt76) `tx failed` is almost the same as `tx retries` (991 against 984), so it is not a count of failed frames (Inferred). `rxEP` and `rxRP` have no source on mt76. These stay 0.
-   - Check with the EAP650 (Wi-Fi 6, home, after the software controller): how its counters compare, and whether `txEP` stays small next to `txRP`.
+   - EAP650 (Observed: home, 2026-12-12, one reading per radio): `txEP` 0 and `rxDP` 0 on both radios; `txRP` small next to `txP` (0.1 to 2 %); `rxRP` not 0 (47 to 1,389), where the agent sends 0. The Jios' `txRP` is higher, 2 to 12 % of `txP` (from `iw` tx retries). So the agent's `txRP` may count more than the EAP's does (Inferred). The EAP650 sends no `txMulP`/`txMulB` and no PHY error counters at all.
 3. A `roaming` key in the INFORM, about 1 in 7. Researched 2026-12-11: it is AI Roaming's report side, see [AI Roaming](#ai-roaming). Parked with it: sending it alone would claim AI Roaming (Rule 3).
 4. Done (nothing to change): `connRec` `8021XMethod` and `wpaMode`. The EAP225 sends them only on a few records with random-looking values, and not on WPA3 or 802.1X joins. See [Other `connRec` records](#other-connrec-records).
 5. Done: `lanTraffic` `rxRP` and `txRP`, always 0 from the EAP. The agent now sends them as 0 too.
@@ -2143,11 +2143,11 @@ These are built from the lab EAP225 and the controller code, and labelled Inferr
 - `cfgResults`: when the EAP sends it besides after a lost SET reply. The EAP225 also sent one entry with no `sequenceId` and all sections, which may be the full sync after a reboot. Reboot the EAP650 and watch its first INFORMs.
 - SET reply on a failed SET: the error code per section and whether failed and good sections can mix. Send a SET the EAP refuses (for example a channel it does not have) and read the reply.
 - `lanMCastStat`: which frames it counts. Send a known number of mDNS and SSDP packets on the LAN and compare the counts.
-- `wSettings.region`: what the EAP650 sends with the site country set to India, to decode the EAP225's 841.
+- Done: `wSettings.region`. The EAP650 also sends 841 (Observed: home, 2026-12-12), so it is not tied to the EAP225's US model.
 - Portal query on join: log a phone in to a portal SSID on the EAP650, move it to a Jio, and see whether the portal comes back (est. 30 min, see [Portal query on join](#portal-query-on-join)).
-- `radioTraffic` on Wi-Fi 6: the EAP650's `txRP`, `txEP` and `rxDP` next to the agent's (est. 10 min, same log).
-- `wSettings.txR` on Wi-Fi 6: what the EAP650 sends at each width, to check the agent's HE rates (MCS 11, 0.8 µs guard interval, Inferred). Wait until the home gateway's built-in controller is replaced by a software controller, then read `txR` from its `server.log`, read only (est. 10 min).
-- `txMulP`/`txMulB` unit: compare with a steady multicast stream sent to its clients.
+- Done: `radioTraffic` on Wi-Fi 6, see [INFORM differences from the EAP225](#inform-differences-from-the-eap225) item 2.
+- Done: `wSettings.txR` on Wi-Fi 6 at 80 MHz (5 GHz) matches the agent. Other widths not seen yet.
+- Dropped: `txMulP`/`txMulB`. The EAP650 does not send them, only the EAP225 does.
 
 ## Capability policy
 
