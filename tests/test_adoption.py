@@ -16,6 +16,7 @@ from open_omada_device_agent.adoption_handlers import (
     _send_get_response,
     _send_device_notify,
     _send_notify_reply,
+    _send_portal_query,
     _send_set_response,
 )
 from open_omada_device_agent.adoption_messages import (
@@ -781,3 +782,24 @@ def test_first_adoption_saves_no_config_version_until_a_set_applies():
 
     assert version_to_save_at_start(managed_reconnect=False, config_version=7) is None
     assert version_to_save_at_start(managed_reconnect=True, config_version=7) == 7
+
+
+def test_portal_query_asks_about_guests_at_the_portal():
+    # Type 64 with queryInfos, as the home EAP650s send it (Observed).
+    sock = RecordingSocket()
+
+    _send_portal_query(
+        sock,
+        seq=4,
+        query_infos=[{"mac": "02-AA-BB-CC-DD-01", "ssid": "guest-portal", "rid": 1}],
+        controller_id="controller-id",
+        dump_json=False,
+        services=build_runtime(AgentSettings.from_environment()),
+    )
+
+    message = decode_frame(sock.sent)
+    assert message["header"]["type"] == int(MessageType.EVENT_PORTAL_QUERY) == 64
+    assert message["header"]["seq"] == 4
+    assert message["body"] == {
+        "queryInfos": [{"mac": "02-AA-BB-CC-DD-01", "ssid": "guest-portal", "rid": 1}]
+    }

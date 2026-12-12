@@ -1497,7 +1497,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 
 - [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
 - [Reset on Forget](#reset-on-forget)
-- [Portal query on join](#portal-query-on-join)
 - [Remote terminal](#remote-terminal)
 - [Mesh](#mesh)
 
@@ -1644,23 +1643,26 @@ Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12
 
 - GET: the controller sent one `GET_REQUEST` in four days, to the EAP225: `{"pktCapStatus": {"getStatus": 1}}`, when the Packet Capture tool was opened. The EAP answered `{"errcode": 0, "pktCapStatus": {"status": 0}}`. The agent has no packet capture and answers unsupported, which is right (Rule 3).
 - NOTIFY: the controller sent none to either AP. Both APs send their own `NOTIFY_REQUEST` (subject 2, `rfScan`) for WLAN Optimization. The agent's scan results carry an extra `rid`, which the EAP's do not. The controller took both.
-- So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. [Portal query on join](#portal-query-on-join) is parked below. The other two need nothing (checked 2026-12-12, lab controller 6.3.0.112 and EAP225):
+- So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. [Portal query on join](#portal-query-on-join) is now built (below). The other two need nothing (checked 2026-12-12, lab controller 6.3.0.112 and EAP225):
   - Config request (type 36864, `{"configVersion": <n>}`, answered by type 40960). The EAP225 sends it only after a quick reconnect that skips DEVICE_NEGOTIATION, right after an `INFORM_TMO` (Observed: 4 times in 4 days). The agent always reconnects with a full negotiation that carries its `configVersion`, and after a 4-minute controller pause the controller sent it no SET and no error (Validated: lab Jio). So the agent has no need to ask.
   - Link-state REPORT (type 0x150000). The EAP225 sends its connection-state history (`reportData`: a `state` list of `{timestamp, prevState, curState, eventCauseStr}`) every few hours. The controller does not store it or show it anywhere: no device log entry, no API, no reply. It only passes it on to TP-Link's analytics service, and only when the User Experience Improvement Program is on (Inferred from the controller's handling, and the lab device log showed nothing after both APs lost the controller for 4 minutes: Observed). Sending it would only send the agent's data to TP-Link, so the agent does not. The EAP's firmware upgrade messages are left out on purpose: the agent never upgrades (Rule 1).
 
 ### Portal query on join
 
-Why it is parked:
+Status: built, phone test on hardware pending.
 
-- The EAP225 sends message type 64 with `{"queryInfos": [{"mac", "ssid", "rid"}]}` when a client joins a portal SSID. The controller answers with type 128, `{"authedUsers": [{"mac", "rid", "ssid", "rst"}]}`, and the EAP replies with an empty type 352 (Observed: lab, 2026-12-11 21:12 and 21:13, during the portal test, 9 times).
-- Inferred: this is how an EAP learns that a guest who already logged in, for example on another AP, does not need the portal again.
-- The agent handles type 128 when the controller sends it, but never sends the type 64 query. A guest who moves from an EAP to the Jio sees the portal again.
-  - Observed (home, Controller 6.3.0.112, 2026-12-12, No Authentication portal, one phone): the phone logged in on a Jio at 14:49:56. The Jio's openNDS session was then cleared by hand, which the controller does not see. At 14:51:56 the phone roamed to an EAP650 and got through with no portal and no new portal login event, so the EAP650 most likely asked the controller and was told the phone was logged in (Inferred). At 14:53:05 it roamed to the Jio, and the Jio showed the portal again.
-
-What would unblock it:
-
-1. Done: the portal comes back on the Jio (Observed above).
-2. If it does: send type 64 from the agent when a client joins a portal SSID, and let the type 128 answer authorize it in openNDS (est. 2 h).
+- An EAP sends message type 64 with `{"queryInfos": [{"mac", "ssid", "rid"}]}` when a client joins a portal SSID. The controller answers with type 128, `{"authedUsers": [{"mac", "rid", "ssid", "rst", ...}]}`. `rst` 1 means the guest already logged in and comes with the session's `start` and `end`. `rst` 0 means it has not. The EAP then replies with an empty type 352.
+  - Observed: lab EAP225, 2026-12-11 (9 times). Home EAP650s, Controller 6.3.0.112, 2026-12-12: at 14:40:19 one EAP650 asked about a phone and got `rst` 0, and the phone then logged in there. At 14:40:35 the phone moved to the other EAP650, which asked and got `rst` 1, so the phone got no portal.
+  - The controller's message class has `mac`, `rid` and `ssid` as plain values and an optional `vid` (Inferred from the field types; the controller log hashes the values).
+- Before this change the agent never asked, so a guest who moved from an EAP to a Jio saw the portal again.
+  - Observed (home, 2026-12-12): the phone logged in on a Jio at 14:49:56. Its openNDS session was then cleared by hand, which the controller does not see. At 14:51:56 it moved to an EAP650 and got no portal (that EAP650 still had its own login from 14:40). At 14:53:05 it moved back to the Jio, and the Jio showed the portal again.
+- What the agent does now:
+  - Every 2 s it reads the clients openNDS holds at the portal (`ndsctl json`). For each new one it finds the SSID and radio from `iw`, and sends type 64 with the MAC as `AA-BB-CC-DD-EE-FF`.
+  - It asks once per visit to the portal. A guest that logs in or leaves and comes back is asked again.
+  - A `rst` 1 answer logs the guest in on openNDS, as a login on the AP does. A `rst` 0 answer leaves a guest at the portal alone. Before, it logged the guest out, which would restart its portal visit.
+  - Only when openNDS is there and the portal is supported.
+- Not done: the agent does not send the empty type 352 after a type 128 that has no `seq`, as the EAP does. The controller has not been seen to need it.
+- Not tested on hardware: the phone walk (log in on an EAP650, clear the Jio's session, move to the Jio, expect no portal).
 
 ### Reset on Forget
 

@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- A guest who already logged in to the portal, for example on an EAP, is
+  not asked to log in again on the agent's AP. The agent asks the
+  controller about each new guest at the portal (message type 64), as an
+  EAP does, and lets it through when the controller says it logged in.
 - INFORM `wSettings_*` now carry `region`, the same code the agent reports
   as `customizeRegion` (`OMADA_CUSTOMIZE_REGION`, 841 by default), as an EAP
   sends it.

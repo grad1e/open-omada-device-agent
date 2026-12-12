@@ -269,6 +269,11 @@ class OpenWrtClientControlAdapter:
             if item.unauthenticated is None:
                 continue
             mac = MacAddress(item.client_mac).value
+            if item.unauthenticated and self._portal_client_waiting(mac):
+                # "Not logged in" for a guest still at the portal (the answer
+                # to a portal query): nothing to undo. Logging it out would
+                # restart its portal visit.
+                continue
             result = (
                 self._deauthenticate_portal_client(mac)
                 if item.unauthenticated
@@ -492,6 +497,10 @@ class OpenWrtClientControlAdapter:
     def _portal_client_authenticated(self, mac: str) -> bool:
         client = self._portal_client(mac)
         return client is not None and client.get("state") == "Authenticated"
+
+    def _portal_client_waiting(self, mac: str) -> bool:
+        client = self._portal_client(mac)
+        return client is not None and client.get("state") == "Preauthenticated"
 
     def _portal_client_ip(self, mac: str) -> str | None:
         client = self._portal_client(mac)

@@ -1,0 +1,100 @@
+import json
+
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.portal_query import (
+    PortalJoinWatch,
+    omada_mac,
+    waiting_clients,
+)
+
+IW_DEV = """phy#1
+\tInterface phy1-ap1
+\t\tifindex 17
+\t\ttype AP
+\t\tssid guest-portal
+\t\tchannel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz
+\tInterface phy1-ap0
+\t\ttype AP
+\t\tssid home
+\t\tchannel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz
+phy#0
+\tInterface phy0-ap0
+\t\ttype AP
+\t\tssid guest-portal
+\t\tchannel 1 (2412 MHz), width: 20 MHz, center1: 2412 MHz
+"""
+
+
+def _nds(*clients):
+    return json.dumps(
+        {"clients": {mac: {"mac": mac, "state": state} for mac, state in clients}}
+    )
+
+
+class FakeRunner:
+    def __init__(self):
+        self.nds = _nds()
+        self.stations = {
+            "phy1-ap1": "Station 02:aa:bb:cc:dd:01 (on phy1-ap1)\n",
+            "phy1-ap0": "Station 02:aa:bb:cc:dd:09 (on phy1-ap0)\n",
+            "phy0-ap0": "Station 02:aa:bb:cc:dd:02 (on phy0-ap0)\n",
+        }
+        self.calls = []
+
+    def run(self, args, *, input_text=None):
+        self.calls.append(tuple(args))
+        if tuple(args) == ("ndsctl", "json"):
+            return CommandResult(returncode=0, stdout=self.nds)
+        if tuple(args) == ("iw", "dev"):
+            return CommandResult(returncode=0, stdout=IW_DEV)
+        if args[:2] == ["iw", "dev"] and args[3:] == ["station", "dump"]:
+            return CommandResult(returncode=0, stdout=self.stations.get(args[2], ""))
+        return CommandResult(returncode=1)
+
+
+def test_mac_and_waiting_clients():
+    assert omada_mac("02:aa:bb:cc:dd:01") == "02-AA-BB-CC-DD-01"
+    assert waiting_clients(
+        _nds(("02:AA:BB:CC:DD:01", "Preauthenticated"), ("02:aa:bb:cc:dd:02", "Authenticated"))
+    ) == {"02:aa:bb:cc:dd:01"}
+    assert waiting_clients("not json") == set()
+
+
+def test_asks_once_per_guest_at_the_portal_with_its_ssid_and_radio():
+    now = [0.0]
+    runner = FakeRunner()
+    watch = PortalJoinWatch(runner, clock=lambda: now[0], interval=2.0)
+
+    assert watch() == []
+
+    runner.nds = _nds(
+        ("02:aa:bb:cc:dd:01", "Preauthenticated"),
+        ("02:aa:bb:cc:dd:02", "Preauthenticated"),
+        ("02:aa:bb:cc:dd:03", "Authenticated"),
+    )
+    now[0] = 1.0
+    assert watch() == []  # not yet time to look again
+
+    now[0] = 2.0
+    # In ``iw dev`` order; the client on the home SSID is not asked about.
+    assert watch() == [
+        {"mac": "02-AA-BB-CC-DD-01", "ssid": "guest-portal", "rid": 1},
+        {"mac": "02-AA-BB-CC-DD-02", "ssid": "guest-portal", "rid": 0},
+    ]
+
+    now[0] = 4.0
+    assert watch() == []  # already asked while it waits
+
+    # Logged in, then back at the portal later: ask again.
+    runner.nds = _nds(("02:aa:bb:cc:dd:01", "Authenticated"))
+    now[0] = 6.0
+    assert watch() == []
+    runner.nds = _nds(("02:aa:bb:cc:dd:01", "Preauthenticated"))
+    now[0] = 8.0
+    assert watch() == [{"mac": "02-AA-BB-CC-DD-01", "ssid": "guest-portal", "rid": 1}]
+
+
+def test_no_query_when_opennds_is_not_running():
+    runner = FakeRunner()
+    runner.run = lambda args, input_text=None: CommandResult(returncode=1)
+    assert PortalJoinWatch(runner, clock=lambda: 0.0)() == []
