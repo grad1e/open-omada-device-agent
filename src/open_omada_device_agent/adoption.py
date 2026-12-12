@@ -44,6 +44,7 @@ from .adoption_handlers import (
     _log_message,
     _recv_until,
     _send_device_notify,
+    _send_portal_query,
     _send_forget_response,
     _send_inform,
     _send_notify_reply,
@@ -620,6 +621,19 @@ def run_v2_adoption(
                     notify_id=notify_id,
                     subject=notification.subject,
                     content=notification.content,
+                    controller_id=controller_id,
+                    dump_json=dump_json,
+                    services=services,
+                )
+
+            portal_queries = getattr(services, "portal_queries", None)
+            query_infos = portal_queries() if portal_queries is not None else []
+            if query_infos:
+                seq += 1
+                _send_portal_query(
+                    sock,
+                    seq=seq,
+                    query_infos=query_infos,
                     controller_id=controller_id,
                     dump_json=dump_json,
                     services=services,

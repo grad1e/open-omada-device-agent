@@ -54,6 +54,7 @@ from ..adapters.outbound.openwrt.coa_relay import CoaRelay
 from ..adapters.outbound.openwrt.dhcp_option82 import DhcpOption82Relay
 from ..adapters.outbound.openwrt.url_filter import OpenWrtUrlFilter
 from ..application.notifications import OutboundNotifications
+from ..adapters.outbound.openwrt.portal_query import PortalJoinWatch
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
 from ..adapters.outbound.openwrt.client_observations import (
     client_stats_payload,
@@ -92,6 +93,8 @@ class AgentRuntime:
     session_reset: threading.Event
     # GET keys the agent answers, with the function that builds each answer.
     get_handlers: Mapping[str, Callable[[Any], dict[str, Any]]] = field(default_factory=dict)
+    # New guests at the portal to ask the controller about (message type 64).
+    portal_queries: Callable[[], list[dict[str, Any]]] | None = None
 
 
 @lru_cache(maxsize=1)
@@ -367,6 +370,11 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         notifications=notifications,
         session_reset=session_reset,
         get_handlers=get_handlers,
+        portal_queries=(
+            PortalJoinWatch()
+            if capabilities.has_opennds and capabilities.supports_portal
+            else None
+        ),
     )
 
 

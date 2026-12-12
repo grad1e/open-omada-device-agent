@@ -217,6 +217,8 @@ def test_openwrt_client_control_deauthenticates_portal_client_with_opennds():
     assert result.applied is True
     assert result.changed is True
     assert runner.calls == [
+        # The first lookup checks the client is not still at the portal.
+        (("ndsctl", "json", "aa:bb:cc:dd:ee:ff"), None),
         (("ndsctl", "json", "aa:bb:cc:dd:ee:ff"), None),
         (("ndsctl", "deauth", "aa:bb:cc:dd:ee:ff"), None),
     ]
@@ -258,6 +260,8 @@ def test_openwrt_client_control_flushes_conntrack_after_portal_deauth():
     assert result.applied is True
     assert result.changed is True
     assert runner.calls == [
+        # The first lookup checks the client is not still at the portal.
+        (("ndsctl", "json", "aa:bb:cc:dd:ee:ff"), None),
         (("ndsctl", "json", "aa:bb:cc:dd:ee:ff"), None),
         (("ndsctl", "deauth", "aa:bb:cc:dd:ee:ff"), None),
         (("conntrack", "-D", "-s", "192.168.1.123"), None),
@@ -567,3 +571,27 @@ def test_full_sync_with_no_limits_before_or_after_runs_nothing(tmp_path):
 
     assert result.applied and not result.changed
     assert runner.calls == []
+
+
+def test_not_logged_in_answer_leaves_a_guest_at_the_portal_alone():
+    # The controller answers a portal query with rst 0 for a guest that has
+    # not logged in. Logging it out would restart its portal visit.
+    update = parse_config_body(
+        {"clientConfig": [{"clientMac": "aa:bb:cc:dd:ee:ff", "unauth": True}]}
+    )
+
+    class WaitingRunner(RecordingRunner):
+        def run(self, args, *, input_text=None):
+            self.calls.append((tuple(args), input_text))
+            if tuple(args) == ("ndsctl", "json", "aa:bb:cc:dd:ee:ff"):
+                return CommandResult(
+                    returncode=0,
+                    stdout=json.dumps({"mac": "aa:bb:cc:dd:ee:ff", "state": "Preauthenticated"}),
+                )
+            return CommandResult(returncode=0)
+
+    runner = WaitingRunner()
+    result = OpenWrtClientControlAdapter(runner).reconcile(update, _caps(has_opennds=True))
+
+    assert result.applied is True
+    assert not any(command[:2] == ("ndsctl", "deauth") for command, _ in runner.calls)

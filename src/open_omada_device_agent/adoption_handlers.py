@@ -257,6 +257,34 @@ def _send_device_notify(
     _log_message("TX/TCP", notify, dump_json=dump_json)
 
 
+def _send_portal_query(
+    sock: socket.socket,
+    *,
+    seq: int,
+    query_infos: list[dict[str, Any]],
+    controller_id: str,
+    dump_json: bool,
+    services: ManagedSessionServices,
+) -> None:
+    """Ask whether guests at the portal already logged in (type 64).
+
+    The controller answers with EVENT_PORTAL_AUTH (type 128), which the
+    session applies like any other portal login (Observed: home EAP650s).
+    """
+    query = build_message(
+        mac=services.settings.mac,
+        msg_type=MessageType.EVENT_PORTAL_QUERY,
+        body={"queryInfos": query_infos},
+        version=services.settings.ecsp_version,
+        ver_cap=services.settings.ecsp_ver_cap,
+        seq=seq,
+        dest=controller_id,
+        timestamp=int(time.time() * 1000),
+    )
+    send_tcp_message(sock, query)
+    _log_message("TX/TCP", query, dump_json=dump_json)
+
+
 def _send_get_response(
     sock: socket.socket,
     request: dict[str, Any],
