@@ -13,8 +13,8 @@ All notable changes to this project are documented in this file.
   it. When the rebuild brings a config, the agent reports its result in
   the next INFORM, so the controller does not mark every feature as
   "Device response timed out". When the channel list changed (for
-  example a new `OMADA_WIFI_COUNTRY`), the agent negotiates once instead,
-  so the controller gets the new channels and widths. Turn it off with
+  example a new `OMADA_WIFI_COUNTRY`), or the region or model changed, the
+  agent negotiates once instead, so the controller gets them. Turn it off with
   `OMADA_ECSP_REBUILD=false`.
 
 - The site country from the controller sets the Wi-Fi country of every
