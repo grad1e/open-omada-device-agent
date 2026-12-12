@@ -226,7 +226,10 @@ Status: 🟡
 - If the config in the reply fails to apply, the next reconnect asks for a full sync.
 - A rebuild gets no SYSTEM_NEGOTIATION, so the agent keeps the INFORM interval from the last one in this run. After an agent restart it uses 30 s for every INFORM key until a negotiation (Inferred: harmless; the EAP650 sends the same INFORM keys).
 - `controllerInfo` (controller address, ports, `rollback`) is not used yet.
-- Not tested yet: a Jio on the lab or home controller, and whether the panel keeps its mode after Force Provision.
+- The agent drops `errorCode`, `reset`, `controllerInfo` and `dhcpSrvChanged` before it applies the config. The SET parser does not know them and would fail the whole config.
+- Validated (home Jio .5, Controller 6.3.0.112, 2026-12-12):
+  - After an agent restart at the current version, the reply held only `errorCode` and `reset`. The controller logged "handle v2 rebuild request" and "status to CONNECTED", with no errors.
+  - After Force Provision, the reply held the full config at `configVersion` 20. The open device panel kept Mode "802.11b/g/n/ax mixed" and Channel Width 20MHz.
 
 ### Inform
 
