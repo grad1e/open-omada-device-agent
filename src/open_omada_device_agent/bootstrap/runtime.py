@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 import logging
 import threading
+from pathlib import Path
 from typing import Any, Callable
 
 from ..application.configuration import ApplyDeviceConfiguration
@@ -42,6 +43,7 @@ from ..adapters.outbound.openwrt.bss_transition_watch import BssTransitionWatch
 from ..adapters.outbound.openwrt.soft_roaming import OpenWrtSoftRoaming
 from ..adapters.outbound.openwrt.non_stick_candidates import NonStickCandidates
 from ..adapters.outbound.openwrt.lldp import OpenWrtLldpAdapter
+from ..adapters.outbound.openwrt.wifi_country import OpenWrtWifiCountryAdapter, load_saved_country
 from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
 from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
@@ -117,6 +119,11 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         state = state_repository.load()
         return (state.portal_http_port, state.portal_https_port) if state else (None, None)
 
+    wifi_country_file = Path(config.WIFI_COUNTRY_STATE_FILE).expanduser()
+    # The site country the controller sent wins over OMADA_WIFI_COUNTRY.
+    saved_country = load_saved_country(wifi_country_file) if capabilities.supports_wifi_country else ""
+    if saved_country and saved_country != settings.wifi_country:
+        log.info("Using the Wi-Fi country %s the controller sent, not OMADA_WIFI_COUNTRY", saved_country)
     startup_bootstrap = OpenWrtStartupBootstrap(
         controller_host=controller_host,
         config=OpenWrtBootstrapConfig(
@@ -130,7 +137,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
             opennds_gateway_name=settings.opennds_gateway_name,
             enable_wan_management=settings.openwrt_enable_wan_management,
             wan_zone=settings.openwrt_wan_zone,
-            wifi_country=settings.wifi_country,
+            wifi_country=saved_country or settings.wifi_country,
             opennds_interface=settings.opennds_interface,
             ensure_guest=settings.openwrt_bootstrap_guest,
             guest_interface=settings.portal_network or GUEST_NETWORK,
@@ -324,6 +331,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtUsteerAdapter(capabilities=capabilities),
                 soft_roaming,
                 lldp,
+                OpenWrtWifiCountryAdapter(startup_bootstrap.apply_wifi_country, wifi_country_file),
                 OpenWrtTimeZoneAdapter(),
                 ip_settings,
                 ipv6_settings,

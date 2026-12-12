@@ -648,3 +648,15 @@ def test_bootstrap_uses_the_route_to_the_controller_without_a_default_route():
     ).apply(_caps(has_opennds=True))
 
     assert "set opennds.@opennds[0].gatewayinterface='br-guest'" in _batch_payloads(runner)[0]
+
+
+def test_apply_wifi_country_uses_the_given_country_not_the_configured_one():
+    runner = BootstrapRunner(responses={("uci", "-q", "show", "wireless"): WIRELESS_SHOW})
+
+    result = OpenWrtStartupBootstrap(runner, config=_wifi_only(wifi_country="IN")).apply_wifi_country("DE")
+
+    assert result.changed is True
+    batch = _batch_payloads(runner)[0]
+    assert "set wireless.radio0.country='DE'" in batch
+    assert "set wireless.radio1.country='DE'" in batch
+    assert (("wifi", "reload"), None) in runner.calls

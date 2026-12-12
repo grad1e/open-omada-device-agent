@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The site country from the controller sets the Wi-Fi country of every
+  radio. The controller sends it when the site country changes, and the
+  agent keeps it across restarts. Turn it off with `OMADA_CAP_WIFI_COUNTRY=false`.
+
 - LLDP sends the AP's name from the controller as its system name, as an
   EAP does, instead of `OpenWrt`. The agent reports component `common`,
   so the controller sends the name in SET key `common`. The name comes

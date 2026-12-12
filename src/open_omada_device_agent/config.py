@@ -298,6 +298,10 @@ PPSK_STATE_FILE = os.getenv("OMADA_PPSK_STATE_FILE", f".omada-ppsk-{_state_mac}.
 DEVICE_ACCOUNT_FILE = os.getenv(
     "OMADA_DEVICE_ACCOUNT_FILE", f".omada-device-account-{_state_mac}.json"
 )
+# The site country the controller sent, kept across agent restarts.
+WIFI_COUNTRY_STATE_FILE = os.getenv(
+    "OMADA_WIFI_COUNTRY_STATE_FILE", f".omada-wifi-country-{_state_mac}.json"
+)
 # Site Non-Stick Roaming, kept across agent restarts.
 ROAMING_STATE_FILE = os.getenv(
     "OMADA_ROAMING_STATE_FILE", f".omada-roaming-{_state_mac}.json"
