@@ -1494,8 +1494,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 
 - [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
 - [Portal query on join](#portal-query-on-join)
-- [Config request after a reconnect](#config-request-after-a-reconnect)
-- [Link-state REPORT](#link-state-report)
 - [Remote terminal](#remote-terminal)
 - [Mesh](#mesh)
 
@@ -1642,7 +1640,9 @@ Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12
 
 - GET: the controller sent one `GET_REQUEST` in four days, to the EAP225: `{"pktCapStatus": {"getStatus": 1}}`, when the Packet Capture tool was opened. The EAP answered `{"errcode": 0, "pktCapStatus": {"status": 0}}`. The agent has no packet capture and answers unsupported, which is right (Rule 3).
 - NOTIFY: the controller sent none to either AP. Both APs send their own `NOTIFY_REQUEST` (subject 2, `rfScan`) for WLAN Optimization. The agent's scan results carry an extra `rid`, which the EAP's do not. The controller took both.
-- So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. They are parked below: [Portal query on join](#portal-query-on-join), [Config request after a reconnect](#config-request-after-a-reconnect) and [Link-state REPORT](#link-state-report). The EAP's firmware upgrade messages are left out on purpose: the agent never upgrades (Rule 1).
+- So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. [Portal query on join](#portal-query-on-join) is parked below. The other two need nothing (checked 2026-12-12, lab controller 6.3.0.112 and EAP225):
+  - Config request (type 36864, `{"configVersion": <n>}`, answered by type 40960). The EAP225 sends it only after a quick reconnect that skips DEVICE_NEGOTIATION, right after an `INFORM_TMO` (Observed: 4 times in 4 days). The agent always reconnects with a full negotiation that carries its `configVersion`, and after a 4-minute controller pause the controller sent it no SET and no error (Validated: lab Jio). So the agent has no need to ask.
+  - Link-state REPORT (type 0x150000). The EAP225 sends its connection-state history (`reportData`: a `state` list of `{timestamp, prevState, curState, eventCauseStr}`) every few hours. The controller does not store it or show it anywhere: no device log entry, no API, no reply. It only passes it on to TP-Link's analytics service, and only when the User Experience Improvement Program is on (Inferred from the controller's handling, and the lab device log showed nothing after both APs lost the controller for 4 minutes: Observed). Sending it would only send the agent's data to TP-Link, so the agent does not. The EAP's firmware upgrade messages are left out on purpose: the agent never upgrades (Rule 1).
 
 ### Portal query on join
 
@@ -1656,32 +1656,6 @@ What would unblock it:
 
 1. At home with a portal SSID and the software controller: log a phone in on the EAP650, then move it to a Jio, and see whether the portal comes back (est. 30 min).
 2. If it does: send type 64 from the agent when a client joins a portal SSID, and let the type 128 answer authorize it in openNDS (est. 2 h).
-
-### Config request after a reconnect
-
-Why it is parked:
-
-- Twice the EAP225 sent message type 36864 with `{"configVersion": <n>}` right after it set up a new session with the controller (Observed: 2026-12-09 01:17 and 08:48). The controller answered type 40960 with the whole configuration in one message (SSIDs, rate limits and the rest, with `errorCode`), or once with `{"errorCode", "reset"}`.
-- Inferred: an EAP asks for the configuration when its saved version may be old, instead of waiting for SETs.
-- The agent gets its configuration from SETs and keeps its own `configVersion`. It has not been seen to miss a configuration, so this is low priority.
-
-What would unblock it:
-
-1. Find when an EAP sends it: restart the lab EAP225 with a stale configuration (change a setting while it is off) and watch the log (est. 30 min).
-2. Decide whether the agent should ask the same way (est. 2 h if yes).
-
-### Link-state REPORT
-
-Why it is parked:
-
-- The EAP225 sends a `REPORT` (type 0x150000) after it reconnects. `reportData` is JSON text with a `state` list of `{timestamp, prevState, curState, eventCauseStr}`. Causes seen: `INFORM_TMO`, and `INNER_ERR` or `OTHER_MODULE` text naming its own state machine (rebuild or prelink failed, version change) (Observed: 9 reports, 2026-12-08 to 2026-12-11).
-- How the controller shows it is Unknown. It may be the reason text for a disconnect in the device log.
-- The agent sends no REPORT.
-
-What would unblock it:
-
-1. Find where the controller shows it: compare the EAP225's and the Jio's device logs after both lose the controller for a minute (est. 30 min).
-2. If it shows: send the agent's own reconnect history in the same shape, with its own cause text (est. 1 to 2 h).
 
 ### Non-Stick removal after an accepted roam
 
