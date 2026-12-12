@@ -1,6 +1,8 @@
 """ECSP V2 adoption, managed reconnect, configuration ACKs and informs."""
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import socket
 import time
@@ -94,6 +96,21 @@ def session_fingerprint(profile: object) -> tuple[str, ...]:
     if getattr(profile, "manages_lan_setting", False) is True:
         components = (*components, "local:lanSetting")
     return components
+
+
+def radio_report(profile: object) -> str:
+    """Short hash of the channel list and radio caps a negotiation sends.
+
+    The controller builds each radio's channel and width choices from them
+    (Observed: home controller 6.3.0.112, 2026-12-12). They change with the
+    Wi-Fi country.
+    """
+    report = {
+        "channelInfo": list(profile.channel_info()),  # type: ignore[attr-defined]
+        "radioCap": list(profile.radio_cap()),  # type: ignore[attr-defined]
+    }
+    raw = json.dumps(report, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 
 def negotiation_version(
@@ -446,13 +463,19 @@ def run_v2_adoption(
             components=components,
         )
         previous = services.state_repository.load() if managed_reconnect else None
+        current_radio_report = radio_report(services.device_profile)
+        radio_report_changed = previous is not None and previous.radio_report != current_radio_report
+        if radio_report_changed:
+            log.info("Channel list or radio caps changed since the last negotiation; negotiating instead of a rebuild")
         if rebuild_allowed(
             enabled=getattr(services.settings, "ecsp_rebuild", True),
             managed_reconnect=managed_reconnect,
             negotiation_config_version=negotiation_config_version,
-        ) and previous is not None and previous.inform_interval:
+        ) and previous is not None and previous.inform_interval and not radio_report_changed:
             # Without a saved INFORM schedule (a state file from an older
             # agent), negotiate once: that saves one for the next rebuild.
+            # The same when the channel list changed: only a negotiation
+            # sends it.
             # A managed EAP reconnects with a session rebuild, not a new
             # negotiation (Observed: EAP650, see rebuild.py).
             rebuild_body = request_rebuild(
@@ -575,6 +598,7 @@ def run_v2_adoption(
             portal_http_port=portal_http_port,
             portal_https_port=portal_https_port,
             inform_interval=inform_map,
+            radio_report=current_radio_report,
         ))
         log.info(
             "Managed reconnect state saved to %s (controller=%s:%d, mac=%s); no password is persisted",
@@ -775,6 +799,7 @@ def run_v2_adoption(
                         portal_http_port=portal_http_port,
                         portal_https_port=portal_https_port,
                         inform_interval=inform_map,
+                        radio_report=current_radio_report,
                     ))
                 if set_errcode == CONFIG_OK:
                     log.info(
