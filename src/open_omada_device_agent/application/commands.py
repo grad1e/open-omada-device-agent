@@ -4,7 +4,7 @@ from typing import Any, Mapping
 
 from ..contexts.clients.domain import ClientAuthConfig, ClientControlOperation, ClientRateConfig
 from ..contexts.device.domain import (
-    DeviceCommonConfig, LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
+    DeviceCommonConfig, HardwareResetConfig, LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
     TimeZoneSetting, TransferChannelRequest, WifiControlLedConfig,
 )
 from ..contexts.networking.acl import AclChange
@@ -56,6 +56,7 @@ class ApplyDeviceConfigurationCommand:
     channel_deploy: tuple[ChannelDeployRequest, ...] = ()
     rf_scan: RfScanRequest | None = None
     snmp: SnmpConfig | None = None
+    hardware_reset: HardwareResetConfig | None = None
     roaming: RoamingSettings | None = None
     band_steering: BandSteeringSettings | None = None
     lldp: LldpConfig | None = None

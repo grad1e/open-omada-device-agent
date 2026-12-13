@@ -37,6 +37,7 @@ from ..adapters.outbound.openwrt.packet_capture import OpenWrtPacketCapture
 from ..file_transfer import FileTransferChannel
 from ..adapters.outbound.openwrt.wlan_optimization import OpenWrtWlanOptimization
 from ..adapters.outbound.openwrt.rf_scan import OpenWrtRfScan
+from ..adapters.outbound.openwrt.reset_button import OpenWrtResetButtonAdapter
 from ..adapters.outbound.openwrt.snmp import OpenWrtSnmpAdapter
 from ..adapters.outbound.openwrt.usteer import OpenWrtUsteerAdapter
 from ..adapters.outbound.openwrt.association_timing import AssociationTimes
@@ -348,6 +349,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 OpenWrtRfScan(notifications.put),
                 ssid_rates,
                 OpenWrtSnmpAdapter(),
+                OpenWrtResetButtonAdapter(),
                 portal_logout,
                 OpenWrtUsteerAdapter(capabilities=capabilities),
                 soft_roaming,
