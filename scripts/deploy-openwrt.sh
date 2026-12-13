@@ -13,6 +13,10 @@ LOG_FILE="${LOG_FILE:-/tmp/open-omada-agent.log}"
 # ssh-keygen -R <host>.
 SSH_OPTS="${SSH_OPTS:--o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPath=/tmp/open-omada-ssh-%C -o ControlPersist=60}"
 RESTART=1
+FACTORY_RESET=0
+# Where packages fetched by this computer go when the AP has no internet.
+OFFLINE_DIR=/tmp/open-omada-repo
+REMOTE_PATH=""
 INSTALL_PACKAGES="${INSTALL_PACKAGES:-1}"
 FULL_WPAD="${FULL_WPAD:-1}"
 
@@ -32,6 +36,10 @@ Options:
   --agent-args ARGS     Arguments passed to open-omada-agent. Default: --debug
   --log-file PATH       Remote log file. Default: /tmp/open-omada-agent.log
   --no-restart          Copy files but do not restart the agent
+  --factory-reset       New AP: after the install, put it in factory state as
+                        an EAP (open Omada_ SSIDs, LAN on DHCP with fallback
+                        192.168.0.254, no DHCP server, radios on defaults),
+                        then reboot. Plug it into your network after that
   --no-packages         Do not install OpenWrt packages (python3,
                         python3-dotenv, python3-psutil, snmpd, lldpd,
                         opennds, dnsmasq-full, conntrack) with apk or opkg
@@ -72,6 +80,10 @@ while [ "$#" -gt 0 ]; do
             ;;
         --no-restart)
             RESTART=0
+            shift
+            ;;
+        --factory-reset)
+            FACTORY_RESET=1
             shift
             ;;
         --no-packages)
@@ -119,10 +131,91 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$PROJECT_ROOT" -cf - src/open_omada_devic
     scripts/openwrt/udhcpc-option-138.sh \
     | ssh $SSH_OPTS "$OPENWRT_HOST" "mkdir -p '$REMOTE_DIR' && tar -C '$REMOTE_DIR' -xf -"
 
-if [ "$INSTALL_PACKAGES" -ne 0 ]; then
-    echo "Installing OpenWrt packages (skip with --no-packages)"
+# The AP has no internet (a new AP cabled only to this computer): this
+# computer downloads the AP's package indexes and the packages it needs, and
+# copies them to $OFFLINE_DIR on the AP. An apk wrapper there points apk at
+# those local copies. The indexes are signed, so apk still checks every
+# package. apk (OpenWrt 25.12 and later) only.
+offline_packages() {
+    local work feeds url rel names name ver file base found
+    command -v curl >/dev/null 2>&1 || { echo "Warning: curl is not installed on this computer" >&2; return 1; }
     # shellcheck disable=SC2086
-    if ! ssh $SSH_OPTS "$OPENWRT_HOST" /bin/ash -s <<'PACKAGES'
+    feeds=$(ssh $SSH_OPTS "$OPENWRT_HOST" "cat /etc/apk/repositories.d/*.list /etc/apk/repositories 2>/dev/null" | grep -E '^https?://' || true)
+    [ -n "$feeds" ] || { echo "Warning: no apk package feeds on the AP" >&2; return 1; }
+    work=$(mktemp -d)
+    echo "Downloading the AP's package indexes on this computer"
+    for url in $feeds; do
+        rel=${url#*://}
+        mkdir -p "$work/$(dirname "$rel")"
+        curl -fsS -o "$work/$rel" "$url" || { echo "Warning: could not download $url" >&2; rm -rf "$work"; return 1; }
+    done
+    # The indexes go in on stdin, so the commands go on the command line.
+    # shellcheck disable=SC2086
+    if ! COPYFILE_DISABLE=1 tar -C "$work" -cf - . | ssh $SSH_OPTS "$OPENWRT_HOST" \
+        "set -e; real=\$(command -v apk); rm -rf '$OFFLINE_DIR'; mkdir -p '$OFFLINE_DIR/bin'; \
+        tar -C '$OFFLINE_DIR' -xf -; find '$OFFLINE_DIR' -name packages.adb > '$OFFLINE_DIR/repos.list'; \
+        printf '#!/bin/sh\\nexec %s --repositories-file %s \"\$@\"\\n' \"\$real\" '$OFFLINE_DIR/repos.list' > '$OFFLINE_DIR/bin/apk'; \
+        chmod 755 '$OFFLINE_DIR/bin/apk'"; then
+        echo "Warning: could not copy the package indexes to the AP" >&2
+        rm -rf "$work"
+        return 1
+    fi
+    # Each package on its own, so one conflict does not hide the others.
+    # shellcheck disable=SC2086
+    names=$(ssh $SSH_OPTS "$OPENWRT_HOST" "PATH='$OFFLINE_DIR/bin':\$PATH /bin/ash -s" <<'SIMULATE'
+basic=$(apk info 2>/dev/null | grep -E '^wpad-basic(-[a-z0-9]+)?$' | head -n 1)
+for pkg in python3 python3-dotenv python3-psutil snmpd-ssl lldpd conntrack dnsmasq-full opennds usteer; do
+    apk add --simulate "$pkg" 2>/dev/null
+done
+[ -n "$basic" ] && apk add --simulate "wpad${basic#wpad-basic}" "!$basic" 2>/dev/null
+true
+SIMULATE
+    )
+    if [ -z "$names" ]; then
+        echo "Warning: the AP could not work out which packages it needs" >&2
+        rm -rf "$work"
+        return 1
+    fi
+    # apk pads short counters, "( 1/50) Installing name (1.0-r0)", so the
+    # action word is found by name, not by position.
+    names=$(printf '%s\n' "$names" | awk '{ for (i = 1; i < NF; i++) if ($i ~ /^(Installing|Upgrading|Replacing|Downgrading)$/) { v = $NF; gsub(/[()]/, "", v); print $(i + 1) "-" v ".apk"; break } }' | sort -u)
+    rm -rf "$work/files"
+    mkdir -p "$work/files"
+    for file in $names; do
+        found=0
+        for url in $feeds; do
+            base=${url%packages.adb}
+            rel=${base#*://}
+            mkdir -p "$work/files/$rel"
+            if curl -fsS -o "$work/files/$rel$file" "$base$file" 2>/dev/null; then
+                found=1
+                break
+            fi
+            rm -f "$work/files/$rel$file"
+        done
+        [ "$found" -eq 1 ] || echo "Warning: could not download $file" >&2
+    done
+    echo "Copying $(printf '%s\n' "$names" | grep -c . || true) packages to the AP"
+    # shellcheck disable=SC2086
+    if ! COPYFILE_DISABLE=1 tar -C "$work/files" -cf - . | ssh $SSH_OPTS "$OPENWRT_HOST" "tar -C '$OFFLINE_DIR' -xf -"; then
+        echo "Warning: could not copy the packages to the AP" >&2
+        rm -rf "$work"
+        return 1
+    fi
+    rm -rf "$work"
+    REMOTE_PATH="PATH='$OFFLINE_DIR/bin':\$PATH "
+}
+
+if [ "$INSTALL_PACKAGES" -ne 0 ]; then
+    # shellcheck disable=SC2086
+    if ssh $SSH_OPTS "$OPENWRT_HOST" "command -v apk >/dev/null 2>&1 && ! apk update >/dev/null 2>&1"; then
+        echo "The AP has no internet: this computer fetches its packages"
+        offline_packages || echo "Warning: could not fetch the packages here; trying on the AP" >&2
+    fi
+    echo "Installing OpenWrt packages (skip with --no-packages)"
+    # read -d '' rather than $(cat <<...): macOS bash 3.2 misparses a here-doc
+    # with case patterns inside $(...).
+    IFS= read -r -d '' PACKAGES_SCRIPT <<'PACKAGES' || true
 set -eu
 
 # python3, python3-dotenv, python3-psutil: the agent itself.
@@ -250,8 +343,15 @@ if [ "$had_lldpd" -eq 0 ] && [ -x /etc/init.d/lldpd ]; then
 fi
 echo "Packages ready: python3 python3-dotenv python3-psutil $SNMPD lldpd opennds dnsmasq-full conntrack"
 PACKAGES
-    then
-        echo "Warning: package step failed (no internet on the AP?); deploying anyway" >&2
+    # shellcheck disable=SC2086
+    if ! ssh $SSH_OPTS "$OPENWRT_HOST" "${REMOTE_PATH}/bin/ash -s" <<<"$PACKAGES_SCRIPT"; then
+        # Offline: fetch whatever the AP still lacks and try once more.
+        if [ -n "$REMOTE_PATH" ] && echo "Fetching the missing packages again" && offline_packages \
+            && ssh $SSH_OPTS "$OPENWRT_HOST" "${REMOTE_PATH}/bin/ash -s" <<<"$PACKAGES_SCRIPT"; then
+            :
+        else
+            echo "Warning: package step failed (no internet on the AP?); deploying anyway" >&2
+        fi
     fi
 fi
 
@@ -263,7 +363,7 @@ if [ "$INSTALL_PACKAGES" -ne 0 ] && [ "$FULL_WPAD" -ne 0 ]; then
     WPAD_WORK=/tmp/open-omada-wpad
     WPAD_SCRIPT="$REMOTE_DIR/scripts/openwrt/full-wpad.sh"
     # shellcheck disable=SC2086
-    if ssh $SSH_OPTS "$OPENWRT_HOST" "rm -rf '$WPAD_WORK' && mkdir -p '$WPAD_WORK' && \
+    if ssh $SSH_OPTS "$OPENWRT_HOST" "${REMOTE_PATH:+export $REMOTE_PATH; }rm -rf '$WPAD_WORK' && mkdir -p '$WPAD_WORK' && \
         if command -v start-stop-daemon >/dev/null 2>&1; then \
             start-stop-daemon -S -b -m -p '$WPAD_WORK/pid' -x /bin/sh -- -c \"sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1\"; \
         else sh '$WPAD_SCRIPT' '$WPAD_WORK' > '$WPAD_WORK/log' 2>&1; fi"; then
@@ -284,6 +384,11 @@ if [ "$INSTALL_PACKAGES" -ne 0 ] && [ "$FULL_WPAD" -ne 0 ]; then
     else
         echo "Warning: could not start the wpad swap; Non-Stick, Band Steering and WPA-Enterprise stay off" >&2
     fi
+fi
+
+if [ -n "$REMOTE_PATH" ]; then
+    # shellcheck disable=SC2086
+    ssh $SSH_OPTS "$OPENWRT_HOST" "rm -rf '$OFFLINE_DIR'" || true
 fi
 
 if [ -n "$ENV_FILE" ]; then
@@ -360,6 +465,25 @@ else
     rm -f "$NEW_SERVICE"
 fi
 SETUP
+
+if [ "$FACTORY_RESET" -eq 1 ]; then
+    echo "Putting the AP in factory state; it reboots in a few seconds"
+    # Detached: the reboot ends this SSH session.
+    # Only with a working agent: without one the AP would stay as it is,
+    # but the user would be told to look for it on DHCP.
+    # shellcheck disable=SC2086
+    if ! ssh $SSH_OPTS "$OPENWRT_HOST" "cd '$REMOTE_DIR' && '$REMOTE_PYTHON' '$REMOTE_AGENT' --version" >/dev/null 2>&1; then
+        echo "The agent cannot run on the AP (are python3 and its packages installed?)." >&2
+        echo "The AP was not reset; it keeps its current address. Fix the package step and run this again." >&2
+        exit 1
+    fi
+    # shellcheck disable=SC2086
+    ssh $SSH_OPTS "$OPENWRT_HOST" "/etc/init.d/open-omada-agent stop >/dev/null 2>&1 || true; \
+        cd '$REMOTE_DIR' && setsid /bin/ash -c \"'$REMOTE_PYTHON' '$REMOTE_AGENT' --factory-reset >/tmp/open-omada-factory.log 2>&1 </dev/null\" >/dev/null 2>&1 </dev/null &" || true
+    echo "Factory reset started. After the reboot the AP is on DHCP, with fallback address 192.168.0.254."
+    echo "Plug one of its LAN ports into your network. It shows as Pending in the controller."
+    exit 0
+fi
 
 if [ "$RESTART" -eq 0 ]; then
     echo "Copied source. Restart skipped by --no-restart."
