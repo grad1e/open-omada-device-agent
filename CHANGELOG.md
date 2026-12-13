@@ -183,6 +183,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Conditional SSID Broadcast with Internet tracking now keeps the SSID on while the controller is connected, even if the agent's pings fail, as an EAP does. It turns the SSID off only when both the controller and the internet are gone.
 - INFORM `lanMCastStat` no longer counts STP, LLDP and other IEEE 802.1 link-local frames as `other_mcast`, as an EAP does not.
 - A full sync (Force Provision or a reconnect) that changes nothing no longer rewrites the wireless config or reloads Wi-Fi.
 - The controller no longer logs "Missing lan info for wired ap" for an AP after a session rebuild. The agent now sends `lanInfo` again every 10 minutes, not only in the first INFORM.

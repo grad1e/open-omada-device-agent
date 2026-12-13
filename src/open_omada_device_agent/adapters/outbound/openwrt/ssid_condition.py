@@ -2,11 +2,16 @@
 
 The controller's tooltip: the AP pauses the SSID after connectivity to the
 uplink gateway or the internet fails, and resumes it once the link has been
-stable for the Up Delay (Observed: lab UI, 6.3.0.112). What an EAP checks is
-Unknown. The agent checks, every 5 seconds:
+stable for the Up Delay (Observed: lab UI, 6.3.0.112). The agent checks,
+every 5 seconds:
 
-- Uplink (0): a ping to the default IPv4 gateway (Inferred).
-- Internet (1): a ping to 1.1.1.1 or 8.8.8.8, either one (Inferred).
+- Uplink (0): a ping to the default IPv4 gateway (Inferred: not tested on an
+  EAP).
+- Internet (1): up while the controller session is up, or else when a ping
+  to 1.1.1.1 or 8.8.8.8 answers. An EAP225 kept the SSID on with the
+  internet cut while it reached its controller, and with the controller
+  stopped while it had the internet, and turned it off only with neither
+  (Observed: lab, 2026-12-13). What it pings, if anything, is Unknown.
 
 The SSID writer keeps the settings in the SSID's wifi-iface section. A
 paused SSID gets ``disabled`` 1 and the ``openomada_cond_off`` marker, as the
@@ -137,8 +142,10 @@ class SsidConditionWatch:
         *,
         runner: CommandRunner | None = None,
         clock: Callable[[], float] = time.monotonic,
+        controller_up: Callable[[], bool] = lambda: False,
     ) -> None:
         self._apply = apply
+        self._controller_up = controller_up
         self._probe = LinkProbe(runner or SubprocessRunner())
         self._clock = clock
         self._states: dict[str, _LinkState] = {}
@@ -164,11 +171,16 @@ class SsidConditionWatch:
         try:
             self._tracks: set[int] = set()
             self._apply(self._collect)
-            self._links = {track: self._probe.up(track) for track in sorted(self._tracks)}
+            self._links = {track: self._link_up(track) for track in sorted(self._tracks)}
             return self._apply(self._decide)
         except Exception:  # noqa: BLE001 - a background check must not stop
             log.exception("Conditional SSID Broadcast check failed")
             return False
+
+    def _link_up(self, track: int) -> bool:
+        if track == SSID_TRACK_INTERNET and self._controller_up():
+            return True  # no ping needed while the controller answers
+        return self._probe.up(track)
 
     def _collect(self, section: str, options: Mapping[str, str]) -> None:
         """First pass: note which links to check, change nothing."""
