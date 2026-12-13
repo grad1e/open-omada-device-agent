@@ -1726,12 +1726,19 @@ Status: done.
 Why it is parked:
 
 - A Forget click sends `FORGET_REQUEST` (type 16384), the resetting kind. A real EAP then resets to factory defaults. The lab EAP225 came back with two open SSIDs, `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`, with no encryption (Observed: lab, Controller 6.3.0.112, EAP225 5.3.2, 2026-12-12).
+- Second Forget, 2026-12-13 (Observed: lab EAP225, Controller 6.3.0.112, captured from the lab Jio on the same LAN):
+  - The controller sent `FORGET_REQUEST` and logged `isResetConfig=true`. The EAP's managed SSIDs were gone 30 to 50 s later, and it was back on the LAN after about 25 s.
+  - It asked for an address with a fresh DHCP Discover, not a renew, and got its old lease back. The request asks for option 43 and option 138 (the controller address), sends option 60 `Omada Wireless EAP225-Outdoor`, and sends the host name `<model>-<MAC>`.
+  - About 85 s after the Forget it began UDP discovery to 255.255.255.255 port 29810, every 10 s. The body has `isFactory` true, its IP address and netmask, the name `<model>-<MAC>`, and the factory controller id `c21f969b5f03d33d43e04f8f136e7682` (the MD5 of `default`) in `dest` and `controllerSetting`.
+  - At the same time it started the open `Omada_5GHz_<...>` SSID again.
+  - So a reset EAP takes DHCP, and its discovery tells the controller which subnet it is on. If no DHCP server answers, an EAP falls back to 192.168.0.254 (the default shown in its IP settings, Inferred: not tested).
+  - It did not show as Pending on the lab controller, because Docker on the Mac does not pass LAN broadcasts on. A small relay on the lab Jio sent its discovery to the controller as unicast with the EAP's own source address. The controller then listed it as Pending, and Adopt worked with no password typed.
 - The agent only clears its reconnect state and starts discovery again. The SSIDs and every other setting the controller made stay on the AP (Observed: lab Jio, same day).
 - Parked by Daryl (2026-12-12) until there is time. One open choice: after the reset, broadcast no SSIDs, or open `Omada_...` SSIDs bridged to the LAN as an EAP does.
 
 What would unblock it (est. 1 day with a lab test):
 
-1. Daryl picks the Wi-Fi behaviour above.
+1. Daryl picks the Wi-Fi behaviour above. Also: put LAN back to DHCP, and send `isFactory` true after the reset. Sending the factory id (MD5 of `default`) as the EAP does may not be needed: the agent's discovery with empty ids already shows as Pending (Unknown whether the controller treats them differently).
 2. On `FORGET_REQUEST` only (not the no-reset variant), undo what the controller set: SSIDs, PPSK, portal, ACL, rate limits, URL filter, client blocks, Option 82, management VLAN, IP settings (back to DHCP), the device account, and the agent's state files. Keep the OpenWrt root password, SSH, the agent and its `.env` (Rule 5).
 3. Add an `OMADA_CAP_*` switch to turn the reset off.
 
