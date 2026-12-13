@@ -190,40 +190,29 @@ def test_valid_ipv4(value, valid):
 
 def test_jio_fresh_install_end_to_end(fake):
     result = run_wizard(fake, JIO_DETECT, [
+        "300.1.1.1",      # bad AP address, asked again
         "",               # AP address: 192.168.1.1
         "zz",             # bad label MAC, asked again
         "02-AA-BB-CC-DD-01",
         "",               # also pin br-lan: yes
-        "",               # fixed address (default 1)
-        "300.1.1.1",      # bad IP, asked again
-        "192.0.2.2",
-        "",               # prefix 24
-        "",               # gateway 192.0.2.1
-        "",               # DNS = gateway
-        "",               # run the commands: yes
-        "",               # Enter after re-cabling
         "",               # country: IN
+        "",               # factory state: yes
         "",               # save and install: yes
-        "",               # wait for Connected: yes
-        "",               # Enter once Connected
-    ], account_saved=True)
+    ])
     assert result.returncode == 0, result.stdout + result.stderr
     assert "That's not a MAC address" in result.stdout
     assert "Each part of an IPv4 address is 0 to 255" in result.stdout
+    # No network questions: the AP goes to DHCP like an EAP.
+    assert "Fixed address" not in result.stdout
+    assert not (fake / "remote-commands").exists()
 
-    commands = (fake / "remote-commands").read_text()
-    assert "uci set network.lan.ipaddr='192.0.2.2/24'" in commands
-    assert "uci -q delete network.lan.netmask" in commands
-    assert "uci set network.lan.gateway='192.0.2.1'" in commands
-    assert "uci set dhcp.lan.ignore='1'" in commands
-    assert "uci set network.@device[0].macaddr='02:aa:bb:cc:dd:01'" in commands
-    assert commands.rstrip().endswith("reboot")
-    assert " passwd" in (fake / "ssh.log").read_text()
+    log = (fake / "ssh.log").read_text()
+    assert " passwd" in log
+    assert "uci set network.@device[0].macaddr='02:aa:bb:cc:dd:01'" in log
+    assert "reboot" not in log  # the factory reset reboots
 
     deploys = (fake / "deploy.log").read_text().splitlines()
-    assert deploys[0].startswith("--host root@192.0.2.2 --env ")
-    # The agent keeps the site Device Account itself: no second push.
-    assert len(deploys) == 1
+    assert deploys == [f"--host root@192.168.1.1 --env {fake / '.env.ap'} --factory-reset"]
 
     first = env_of(fake / "env-at-deploy-1")
     assert "OMADA_CONTROLLER_HOST" not in first  # found by broadcast
@@ -233,14 +222,13 @@ def test_jio_fresh_install_end_to_end(fake):
     assert first["OMADA_RADIO_BANDS"] == "2g,5g"
     assert first["OMADA_WIFI_COUNTRY"] == "IN"
     assert "OMADA_DEVICE_NAME" not in first
-    assert "named by its MAC address" in result.stdout
     # The agent finds the status LED itself, so setup writes no LED lines.
     assert "OMADA_LED_BRIGHTNESS_PATH" not in first
 
-    final = env_of(fake / ".env.ap")
-    assert final["OMADA_DEVICE_PASSWORD"] == "admin"
+    assert "Plug one of the AP's LAN ports into your network" in result.stdout
+    assert "named by its MAC address" in result.stdout
+    assert "nothing else to set" in result.stdout
     assert "Device Account password" not in result.stdout
-    assert "saved the site Device Account the controller sent" in result.stdout
     assert "Command failed" not in result.stdout
     assert stat.S_IMODE((fake / ".env.ap").stat().st_mode) == 0o600
 
@@ -248,8 +236,8 @@ def test_jio_fresh_install_end_to_end(fake):
 def test_generic_ap_kept_address_and_adopt_later(fake):
     result = run_wizard(fake, GENERIC_DETECT, [
         "192.0.2.5",      # AP address
-        "",               # keep the address (default 3 when not 192.168.1.1)
         "",               # country: DE
+        "n",              # keep its address and Wi-Fi
         "",               # save and install
         "n",              # don't wait for Connected
     ])
@@ -268,15 +256,13 @@ def test_generic_ap_kept_address_and_adopt_later(fake):
     assert "OMADA_DEVICE_PASSWORD" not in result.stdout
 
 
-def test_declining_the_network_change_runs_nothing(fake):
+def test_declining_the_install_changes_nothing(fake):
     result = run_wizard(fake, JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:01\n"), [
-        "", "", "192.0.2.2", "", "", "", "n",   # fixed address, then decline
-        "", "", "n",
+        "", "", "", "n",   # address, country, factory yes, then no install
     ])
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert not (fake / "remote-commands").exists()
-    assert (fake / "deploy.log").read_text().startswith("--host root@192.168.1.1 ")
-    assert "OMADA_DEVICE_MAC" not in env_of(fake / ".env.ap")
+    assert result.returncode == 1
+    assert not (fake / "deploy.log").exists()
+    assert "macaddr" not in (fake / "ssh.log").read_text()
 
 
 def test_not_openwrt_stops(fake):
@@ -388,26 +374,9 @@ def test_check_script_reads_only_the_new_agent_after_the_mark(tmp_path, new_line
     assert out.stdout.strip() == expected
 
 
-def test_pinned_mac_on_dhcp_asks_for_the_new_address(fake):
-    detect = JIO_DETECT.replace("LAN_PROTO=static", "LAN_PROTO=dhcp").replace(
-        "LAN_IP=192.168.1.1", "LAN_IP=")
-    result = run_wizard(fake, detect, [
-        "192.0.2.7",          # AP address now (DHCP)
-        "02:aa:bb:cc:dd:01",  # label MAC
-        "",                   # pin br-lan: yes
-        "",                   # keep the address (default 3)
-        "",                   # run the commands: yes
-        "192.0.2.8",          # new address after the new DHCP lease
-        "", "", "n",
-    ])
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "The AP's new address" in result.stdout
-    assert (fake / "deploy.log").read_text().startswith("--host root@192.0.2.8 ")
-
-
 def test_wizard_warns_when_the_account_was_not_saved(fake):
     result = run_wizard(fake, GENERIC_DETECT, [
-        "192.0.2.5", "", "", "",   # up to the install
+        "192.0.2.5", "", "n", "",  # address, country, keep it, install
         "",                  # wait for Connected
         "",                  # Enter once Connected
     ])
@@ -419,32 +388,14 @@ def test_wizard_warns_when_the_account_was_not_saved(fake):
 # --- first install on a reset AP --------------------------------------------
 
 JIO_WITH_FLASH_MAC = JIO_DETECT.replace("FLASH_MAC=\n", "FLASH_MAC=02:aa:bb:cc:dd:00\n")
-TO_NEW_ADDRESS = ["", "", "192.0.2.2", "", "", "", "", ""]  # 192.168.1.1, fixed .2, run, Enter
-TO_THE_END = ["", "", "n"]                # country, install, adopt later
+TO_THE_END = ["", "", "", ""]              # address, country, factory state, install
 
 
 def test_flash_mac_message_does_not_show_a_mac(fake):
-    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + TO_THE_END)
+    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_THE_END)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "keeps its MAC address in flash" in result.stdout
     assert "02:AA:BB:CC:DD:00" not in result.stdout
-
-
-def test_changed_host_key_at_the_new_address_is_offered_for_removal(fake):
-    (fake / "changed-host").write_text("192.0.2.2")
-    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + [""] + TO_THE_END)
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "saved another host key" in result.stdout + result.stderr
-    assert (fake / "ssh-keygen.log").read_text().strip() == "-R 192.0.2.2"
-    assert (fake / "deploy.log").read_text().startswith("--host root@192.0.2.2 ")
-
-
-def test_declining_the_host_key_removal_stops(fake):
-    (fake / "changed-host").write_text("192.0.2.2")
-    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + ["n"])
-    assert result.returncode == 1
-    assert not (fake / "ssh-keygen.log").exists()
-    assert not (fake / "deploy.log").exists()
 
 
 def test_changed_host_key_at_the_first_connect_is_offered_for_removal(fake):
@@ -452,15 +403,6 @@ def test_changed_host_key_at_the_first_connect_is_offered_for_removal(fake):
     result = run_wizard(fake, GENERIC_DETECT, ["192.0.2.5", ""] + ["", "", "", "n"])
     assert result.returncode == 0, result.stdout + result.stderr
     assert (fake / "ssh-keygen.log").read_text().strip() == "-R 192.0.2.5"
-
-
-def test_ap_that_does_not_answer_asks_to_keep_waiting(fake):
-    (fake / "down-host").write_text("192.0.2.2")
-    result = run_wizard(fake, JIO_WITH_FLASH_MAC, TO_NEW_ADDRESS + ["y", "n"])
-    assert result.returncode == 1
-    assert (result.stdout + result.stderr).count("doesn't answer at 192.0.2.2 yet") == 2
-    assert "Keep waiting?" in result.stdout
-    assert not (fake / "deploy.log").exists()
 
 
 def test_ssh_key_is_copied_when_the_ap_has_none(fake):
