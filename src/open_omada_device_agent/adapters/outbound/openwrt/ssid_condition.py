@@ -5,13 +5,15 @@ uplink gateway or the internet fails, and resumes it once the link has been
 stable for the Up Delay (Observed: lab UI, 6.3.0.112). The agent checks,
 every 5 seconds:
 
-- Uplink (0): a ping to the default IPv4 gateway (Inferred: not tested on an
-  EAP).
-- Internet (1): up while the controller session is up, or else when a ping
-  to 1.1.1.1 or 8.8.8.8 answers. An EAP225 kept the SSID on with the
-  internet cut while it reached its controller, and with the controller
-  stopped while it had the internet, and turned it off only with neither
-  (Observed: lab, 2026-12-13). What it pings, if anything, is Unknown.
+- Both modes count as up while the controller session is up, with no ping.
+- Otherwise, Uplink (0) pings the default IPv4 gateway, and Internet (1)
+  pings 1.1.1.1 or 8.8.8.8, where either answer is enough.
+
+An EAP225 kept the SSID on in both modes with the gateway or internet cut
+while it reached its controller, and turned it off once the controller
+stopped too. With Internet, it also kept the SSID on with the controller
+stopped while it had the internet (Observed: lab, 2026-12-13). What it
+pings, if anything, is Unknown.
 
 The SSID writer keeps the settings in the SSID's wifi-iface section. A
 paused SSID gets ``disabled`` 1 and the ``openomada_cond_off`` marker, as the
@@ -178,7 +180,7 @@ class SsidConditionWatch:
             return False
 
     def _link_up(self, track: int) -> bool:
-        if track == SSID_TRACK_INTERNET and self._controller_up():
+        if self._controller_up():
             return True  # no ping needed while the controller answers
         return self._probe.up(track)
 
