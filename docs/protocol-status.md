@@ -775,7 +775,14 @@ Status: ✅
 - `FORGET_REQUEST_NO_RESET` keeps everything, as its name says.
 - After the reboot the agent sends discovery with `isFactory` true, as before.
 - Validated (lab Jio, Controller 6.3.0.112, 2026-12-13): Forget at 21:09. The Jio rebooted and was back at the same address about 2 minutes later. Only `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>` were on air, open. The LAN was on DHCP with the fallback, and only the wireless state and the device MAC files were left. The controller listed it as Pending, and Adopt with admin / admin brought back the site's SSIDs. No errors on the Jio or the controller.
-- Not done: radio settings (channel, width, power) stay as the controller left them (an EAP likely resets them too, Inferred). The time zone, LED, SNMP and LLDP settings also stay until the controller sends them again. The factory controller id (MD5 of `default`) is not sent; the agent's discovery with empty ids already shows as Pending.
+- Radios go back to defaults too: on, Auto channel from every channel, full power (no `txpower`), and the band's default width in the radio's own mode (20 MHz on 2.4 GHz, 80 MHz on 5 GHz, 160 MHz on 6 GHz; OpenWrt's defaults, Inferred to match an EAP). The country stays.
+- The LAN's DHCP server is turned off too (`dhcp.lan.ignore`, no DHCPv6 or RA), as an EAP never hands out addresses.
+- Not done: the time zone, LED, SNMP and LLDP settings stay until the controller sends them again. The factory controller id (MD5 of `default`) is not sent; the agent's discovery with empty ids already shows as Pending.
+- Fresh install: `scripts/deploy-openwrt.sh --factory-reset` (and the setup wizard) runs the same reset after installing, so a new AP comes up like a new EAP. The script first checks that the agent runs, and leaves the AP as it is if not. See [docs/install-openwrt.md](install-openwrt.md).
+  - Validated (lab Jio, 2026-12-13, runs 1 and 2): `firstboot` to plain OpenWrt 25.12.6, cabled only to the Mac, no internet. The install took about 3.5 minutes, fetching 57 packages through the Mac. After the reboot: LAN on DHCP, DHCP server off, only the two open `Omada_` SSIDs on air, fallback 192.168.0.254 after 30 s, and discovery to `192.168.0.255`.
+  - Run 3 (after the fix below): all 60 packages installed on the first try and the factory reset started, but the Jio did not answer on the cable afterwards (no IPv6 reply for over 8 minutes). Unknown: a hang at reboot, or up but unreachable from the Mac. Being checked on the device.
+  - The first two runs missed 3 packages, because apk pads short counters (`( 1/50) Installing ...`) and the script read the name by position. Fixed. The script also retries the fetch once if the install fails.
+  - Not tested: adoption after a fresh install (the Jio was only cabled to the Mac). The offline fetch with `opkg` is not supported: the AP needs internet there.
 - What a real EAP225 does after a Forget:
   - A Forget click sends `FORGET_REQUEST` (type 16384), the resetting kind. A real EAP then resets to factory defaults. The lab EAP225 came back with two open SSIDs, `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`, with no encryption (Observed: lab, Controller 6.3.0.112, EAP225 5.3.2, 2026-12-12).
   - Second Forget, 2026-12-13 (Observed: lab EAP225, Controller 6.3.0.112, captured from the lab Jio on the same LAN):
@@ -1570,10 +1577,6 @@ Known gaps that are not being worked on now, and why.
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-13).
-
-Lab, with Daryl there (a cable to the Mac in case the Jio drops off):
-
-1. [FORGET](#forget): a fresh install goes straight to factory state, so the setup wizard needs no network questions (est. half a day, then 1 h on a freshly reset Jio).
 
 Lab with a phone:
 

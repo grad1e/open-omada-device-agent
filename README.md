@@ -32,7 +32,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 | Area | Status | Details |
 | --- | --- | --- |
-| Setup | ✅ | Setup wizard (`scripts/setup-openwrt.sh`) or step-by-step guide |
+| Setup | ✅ | Setup wizard (`scripts/setup-openwrt.sh`) or step-by-step guide. A new AP comes up like a new EAP: open `Omada_` SSIDs, DHCP, Pending in the controller. The AP needs no internet: your computer fetches its packages |
 | Adoption | ✅ | Shows as Pending, adopts with one click, reconnects by itself after a restart or a lost connection. Keeps the site Device Account the controller sends, so no password goes in `.env`. Finds the controller on the same LAN by broadcast, as an EAP does, so there is no controller address to set. A controller in another subnet is found through DHCP option 138, as with an EAP. A cloud controller cannot find it yet. Forget resets it to factory state as an EAP does: open `Omada_...` SSIDs, DHCP, then a reboot |
 | Radios | ✅ | Channel (including Auto), width up to 160 MHz, transmit power, wireless mode, country, client limit, minimum RSSI |
 | SSIDs | ✅ | WPA2/WPA3, PMF, per-AP SSID on/off, WLAN schedules (checked while the controller is connected). Adding, editing or deleting one SSID changes only that one |
@@ -90,10 +90,14 @@ cd open-omada-device-agent
 scripts/setup-openwrt.sh
 ```
 
-It finds out what the access point is, sets a root password if there is
-none, gives it an address on your network, writes the settings file
-(`.env.ap`), installs the agent, and tells you what to click in the
-controller. Nothing on the access point changes before you confirm.
+Reset the access point to plain OpenWrt and cable your computer to one of
+its LAN ports first. The wizard finds out what the access point is, sets a
+root password if there is none, writes the settings file (`.env.ap`) and
+installs the agent. If the access point has no internet, your computer
+downloads its packages. Then the access point goes to factory state like a
+new EAP (open `Omada_` SSIDs, DHCP) and reboots. Plug it into your network
+and adopt it in the controller. Nothing on the access point changes before
+you confirm.
 
 To do each step yourself, follow the full guide:
 **[Install on an OpenWrt access point](docs/install-openwrt.md)**.
