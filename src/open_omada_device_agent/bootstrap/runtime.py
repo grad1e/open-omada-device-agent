@@ -54,6 +54,7 @@ from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
+from ..adapters.outbound.openwrt.factory_reset import FactoryReset
 from ..controller_link import CONTROLLER_LINK
 from ..adapters.outbound.openwrt.uci_schedule import WlanScheduleWatch
 from ..adapters.outbound.openwrt.coa_relay import CoaRelay
@@ -101,6 +102,8 @@ class AgentRuntime:
     get_handlers: Mapping[str, Callable[[Any], dict[str, Any]]] = field(default_factory=dict)
     # New guests at the portal to ask the controller about (message type 64).
     portal_queries: Callable[[], list[dict[str, Any]]] | None = None
+    # Runs after a resetting Forget (OMADA_CAP_FACTORY_RESET).
+    factory_reset: FactoryReset | None = None
 
 
 @lru_cache(maxsize=1)
@@ -402,6 +405,30 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         capabilities=capabilities,
         notifications=notifications,
         session_reset=session_reset,
+        factory_reset=(
+            FactoryReset(
+                mac=settings.mac,
+                bands=capabilities.radio_bands,
+                state_files=[
+                    Path(path).expanduser()
+                    for path in (
+                        settings.acl_state_file or config.ACL_STATE_FILE,
+                        config.URL_FILTER_STATE_FILE,
+                        settings.client_block_state_file or config.CLIENT_BLOCK_STATE_FILE,
+                        settings.client_rate_state_file or config.CLIENT_RATE_STATE_FILE,
+                        settings.ppsk_state_file or config.PPSK_STATE_FILE,
+                        settings.roaming_state_file or config.ROAMING_STATE_FILE,
+                        config.SSID_RATE_STATE_FILE,
+                        config.WIFI_COUNTRY_STATE_FILE,
+                        settings.device_account_file or config.DEVICE_ACCOUNT_FILE,
+                    )
+                ],
+                interface=settings.openwrt_lan_interface,
+                lan_bridge=settings.openwrt_lan_bridge,
+            )
+            if capabilities.supports_factory_reset
+            else None
+        ),
         get_handlers=get_handlers,
         portal_queries=(
             PortalJoinWatch()

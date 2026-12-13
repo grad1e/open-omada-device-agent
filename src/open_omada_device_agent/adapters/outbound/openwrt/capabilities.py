@@ -188,6 +188,9 @@ def detect_platform_capabilities(
         supports_ppsk=_feature(values, "OMADA_CAP_PPSK", openwrt and has_uci),
         # Reboot from the controller (device list Reboot, Reboot Schedule).
         supports_reboot=_feature(values, "OMADA_CAP_REBOOT", openwrt),
+        # Forget resets the AP to factory state: open Omada_ SSIDs, DHCP,
+        # controller settings removed, then a reboot (factory_reset.py).
+        supports_factory_reset=_feature(values, "OMADA_CAP_FACTORY_RESET", openwrt and has_uci),
         # Management VLAN: network.lan moves to the VLAN bridge, with the IP
         # Settings rollback (management_vlan.py, ip_settings.py).
         supports_management_vlan=_feature(values, "OMADA_CAP_MANAGEMENT_VLAN", openwrt and has_uci),
@@ -355,6 +358,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_radius_proxy",
         "supports_ssid_vlan",
         "supports_reboot",
+        "supports_factory_reset",
         "supports_ppsk",
         "supports_dynamic_vlan",
         "supports_management_vlan",
