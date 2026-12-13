@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Setup wizard: asks a few questions, writes .env.ap, sets up the access
-# point's network if needed, then runs scripts/deploy-openwrt.sh.
+# Setup wizard: asks a few questions, writes .env.ap, then runs
+# scripts/deploy-openwrt.sh, which installs the agent and puts the AP in
+# factory state as a new EAP: open Omada_ SSIDs and the LAN on DHCP.
 #
 # Runs on your computer (macOS, Linux, or Git Bash on Windows), not on the AP.
 # Works with the bash 3.2 that ships with macOS.
@@ -12,7 +13,8 @@ AP=""
 MARK=""
 ACCOUNT_ONLY=0
 STEP=0
-STEPS=8
+STEPS=6
+FACTORY=1
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY="${DEPLOY_SCRIPT:-$PROJECT_ROOT/scripts/deploy-openwrt.sh}"
 # Same shared connection as deploy-openwrt.sh, kept open longer, so the AP's
@@ -29,10 +31,13 @@ access point:
 
   1. connects to the AP over SSH and finds out what it is
   2. sets a root password if it has none and offers to copy your SSH key
-  3. gives it an address on your network (optional)
+  3. asks for the Wi-Fi country
   4. writes the settings file (.env.ap)
-  5. installs the agent with scripts/deploy-openwrt.sh
-  6. tells you what to click in the Omada controller
+  5. installs the agent with scripts/deploy-openwrt.sh. If the AP has no
+     internet, this computer downloads its packages. Then the AP goes to
+     factory state as a new EAP: open Omada_ SSIDs, the LAN on DHCP (with
+     fallback address 192.168.0.254) and no DHCP server, and it reboots
+  6. tells you where to plug it in and what to click in the controller
 
 Nothing on the AP changes before you confirm. Passwords are typed at the
 SSH prompt or hidden, never shown.
@@ -160,15 +165,6 @@ valid_ipv4() {
     fi
 }
 
-valid_prefix() {
-    case "$1" in
-        *[!0-9]*) ;;
-        *) [ "$1" -ge 8 ] && [ "$1" -le 30 ] && return 0 ;;
-    esac
-    warn "Type the prefix length, 8 to 30 (24 means 255.255.255.0)."
-    return 1
-}
-
 valid_mac() {
     if [ -z "$(normalize_mac "$1")" ]; then
         warn "That's not a MAC address (example: 02:AA:BB:CC:DD:01)."
@@ -204,11 +200,6 @@ normalize_mac() {
 }
 
 upper() { printf '%s' "$1" | tr 'a-z' 'A-Z'; }
-
-# 192.168.10.2 -> 192.168.10.1
-gateway_guess() {
-    printf '%s.1\n' "${1%.*}"
-}
 
 # The AP's wireless bands ("2g 5g", from uci) -> OMADA_RADIO_BANDS ("2g,5g").
 # A second 5 GHz radio becomes 5g2.
@@ -316,26 +307,6 @@ forget_host_key() {
 close_ssh() {
     [ -n "$AP" ] || return 0
     ssh -n $SSH_OPTS -O exit "$AP_USER@$AP" >/dev/null 2>&1 || true
-}
-
-# Waits up to $2 seconds for SSH on $1. Returns 1 on timeout, 2 when SSH
-# refuses because this computer has another host key saved for $1.
-wait_for_ssh() {
-    local host="$1" limit="$2" waited=0 out
-    while [ "$waited" -lt "$limit" ]; do
-        # Up when SSH logs in, or when it only refuses for want of a password.
-        if out="$(ssh -n $SSH_OPTS -o BatchMode=yes "$AP_USER@$host" true 2>&1)"; then
-            return 0
-        fi
-        case "$out" in
-            *[Pp]ermission\ denied*) return 0 ;;
-            *"HOST IDENTIFICATION HAS CHANGED"*) return 2 ;;
-        esac
-        sleep 5
-        waited=$((waited + 5))
-        printf '.'
-    done
-    return 1
 }
 
 # Reads what the wizard needs from the AP in one SSH call, as KEY=value lines.
@@ -547,108 +518,6 @@ label_mac() {
     note "The Wi-Fi MACs still change at every boot. See the JIDU6101 notes in docs/install-openwrt.md."
 }
 
-network() {
-    step "Address on your network"
-    NEW_AP="$AP"
-    echo "The AP is at $AP now (${LAN_PROTO:-unknown} ${LAN_IP:-})."
-    local default=1
-    if [ "$AP" != "192.168.1.1" ]; then
-        default=3
-    fi
-    local how
-    choose how "How should the AP get its address on your network?" "$default" \
-        "A fixed address you pick (recommended)" \
-        "From your router (DHCP)" \
-        "Keep it as it is"
-    local cmds=""
-    case "$how" in
-        1)
-            local ip prefix gw dns
-            ask ip "Fixed address for the AP" "" valid_ipv4
-            ask prefix "Prefix length" "24" valid_prefix
-            ask gw "Your router (gateway)" "$(gateway_guess "$ip")" valid_ipv4
-            ask dns "DNS server" "$gw" valid_ipv4
-            cmds="uci set network.lan.proto='static'
-uci -q delete network.lan.netmask
-uci set network.lan.ipaddr='$ip/$prefix'
-uci set network.lan.gateway='$gw'
-uci -q delete network.lan.dns
-uci add_list network.lan.dns='$dns'"
-            NEW_AP="$ip"
-            ;;
-        2)
-            cmds="uci set network.lan.proto='dhcp'
-uci -q delete network.lan.ipaddr
-uci -q delete network.lan.netmask
-uci -q delete network.lan.gateway
-uci -q delete network.lan.dns"
-            NEW_AP=""
-            ;;
-        3) ;;
-    esac
-    if [ "$how" != 3 ]; then
-        # The AP sits behind your router, so it must not hand out addresses.
-        cmds="$cmds
-uci set dhcp.lan.ignore='1'
-uci set dhcp.lan.dhcpv6='disabled'
-uci set dhcp.lan.ra='disabled'"
-    fi
-    if [ "$PIN_MAC" -eq 1 ]; then
-        cmds="${cmds:+$cmds
-}uci set network.@device[0].macaddr='$LABEL_MAC'"
-        # On DHCP a new MAC gets a new lease, so the address can change.
-        if [ "$how" = 3 ] && [ "$LAN_PROTO" = "dhcp" ]; then
-            NEW_AP=""
-        fi
-    fi
-    if [ -z "$cmds" ]; then
-        ok "Keeping the AP at $AP."
-        return
-    fi
-    cmds="$cmds
-uci commit network
-uci commit dhcp
-reboot"
-    echo
-    echo "These commands will run on the AP, then it reboots:"
-    printf '%s\n' "$cmds" | sed 's/^/    /'
-    if ! confirm "Run them now?" Y; then
-        warn "Skipped. The AP stays at $AP."
-        NEW_AP="$AP"
-        return
-    fi
-    ap "sh -s" <<<"$cmds" >/dev/null 2>&1 || true
-    close_ssh
-    ok "Settings saved. The AP is rebooting."
-    if [ "$how" != 3 ]; then
-        echo "Now plug one of the AP's LAN ports into your network (your router or switch),"
-        echo "and connect your computer back to your network."
-        pause "Press Enter when that's done. "
-    fi
-    if [ -z "$NEW_AP" ]; then
-        echo "Find the AP's new address in your router's list of clients."
-        [ "$PIN_MAC" -eq 1 ] && echo "Its MAC is $(upper "$LABEL_MAC")."
-        ask NEW_AP "The AP's new address" "" valid_ipv4
-    fi
-    local rc
-    while :; do
-        printf 'Waiting for %s (up to 3 minutes)' "$NEW_AP"
-        rc=0
-        wait_for_ssh "$NEW_AP" 180 || rc=$?
-        echo
-        case "$rc" in
-            0) ok "The AP answers at $NEW_AP."; break ;;
-            2) forget_host_key "$NEW_AP" || die "Stopped. The AP is at $NEW_AP; run the wizard again with that address." ;;
-            *)
-                warn "The AP doesn't answer at $NEW_AP yet."
-                note "Check that its LAN port is on your network and that your computer is back on it too."
-                confirm "Keep waiting?" Y || die "Stopped. Run the wizard again with the AP's address when it answers."
-                ;;
-        esac
-    done
-    AP="$NEW_AP"
-}
-
 details() {
     step "Wi-Fi country"
     local default_country="$AP_COUNTRY"
@@ -674,6 +543,10 @@ review_and_write() {
     echo "  Wi-Fi country     $COUNTRY"
     [ -n "$LABEL_MAC" ] && echo "  MAC for Omada     $(upper "$LABEL_MAC")"
     echo
+    echo "After the install the AP goes to factory state, as a new EAP:"
+    echo "  open Omada_ SSIDs, the LAN on DHCP (fallback 192.168.0.254), no DHCP server."
+    note "Say no to keep its current address and Wi-Fi (for an AP that is already set up)."
+    confirm "Reset its network and Wi-Fi to factory state?" Y || FACTORY=0
     confirm "Save these settings to $ENV_FILE and install the agent?" Y || die "Stopped. Nothing was installed."
     write_env
     ok "Wrote $ENV_FILE."
@@ -681,19 +554,45 @@ review_and_write() {
 
 install() {
     step "Install the agent"
-    echo "Running: scripts/deploy-openwrt.sh --host $AP_USER@$AP --env $ENV_FILE"
-    note "The AP downloads its packages from the internet. This takes a few minutes."
-    if ! "$DEPLOY" --host "$AP_USER@$AP" --env "$ENV_FILE"; then
+    if [ "$PIN_MAC" -eq 1 ]; then
+        # The new MAC takes effect at the next reboot.
+        ap "uci set network.@device[0].macaddr='$LABEL_MAC' && uci commit network" >/dev/null 2>&1 \
+            || warn "Could not set the LAN MAC. Set it later as in docs/install-openwrt.md."
+    fi
+    local args=(--host "$AP_USER@$AP" --env "$ENV_FILE")
+    [ "$FACTORY" -eq 1 ] && args+=(--factory-reset)
+    echo "Running: scripts/deploy-openwrt.sh ${args[*]}"
+    note "If the AP has no internet, this computer downloads its packages. This takes a few minutes."
+    if ! "$DEPLOY" "${args[@]}"; then
         err "The install failed. The lines above say why."
         note "Fix the problem, then run the same command again:"
-        note "  scripts/deploy-openwrt.sh --host $AP_USER@$AP --env $ENV_FILE"
+        note "  scripts/deploy-openwrt.sh ${args[*]}"
         exit 1
     fi
-    ok "The agent is installed and running."
+    if [ "$FACTORY" -eq 1 ]; then
+        close_ssh
+        ok "The agent is installed. The AP is rebooting in factory state."
+    else
+        ok "The agent is installed and running."
+    fi
 }
 
 adopt() {
     step "Adopt it in the controller"
+    if [ "$FACTORY" -eq 1 ]; then
+        echo "  1. Plug one of the AP's LAN ports into your network (your router or switch)."
+        echo "     It gets its address there by DHCP, as an EAP does."
+        echo "  2. Open your Omada controller and go to Devices. It must be on the same"
+        echo "     network (LAN) as the AP: the AP finds it by broadcast."
+        echo "  3. The AP shows as Pending within a minute, named by its MAC address."
+        echo "     Click Adopt. If it asks for a username and password, enter admin / admin."
+        echo "  4. The controller shows the AP's address. To give it a fixed one, use the"
+        echo "     AP's IP Settings in the controller."
+        echo
+        echo "Once it is adopted, the agent keeps the site Device Account the controller"
+        echo "sends. There is nothing else to set."
+        return
+    fi
     echo "  1. Open your Omada controller and go to Devices. It must be on the same"
     echo "     network (LAN) as the AP: the AP finds it by broadcast, as an EAP does."
     echo "  2. The AP shows as Pending within a few seconds, named by its MAC address."
@@ -831,8 +730,10 @@ finish_later() {
 goodbye() {
     echo
     printf '%sAll done.%s\n' "$BOLD" "$RESET"
-    echo "  Agent log:  ssh $AP_USER@$AP 'logread -e open_omada | tail -n 30'"
-    echo "  Update:     git pull && scripts/deploy-openwrt.sh --host $AP_USER@$AP"
+    local where="$AP"
+    [ "$FACTORY" -eq 1 ] && where="<its address>"
+    echo "  Agent log:  ssh $AP_USER@$where 'logread -e open_omada | tail -n 30'"
+    echo "  Update:     git pull && scripts/deploy-openwrt.sh --host $AP_USER@$where"
 }
 
 account_only() {
@@ -864,7 +765,6 @@ main() {
     connect
     root_password
     label_mac
-    network
     details
     review_and_write
     install
