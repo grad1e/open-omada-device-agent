@@ -1547,7 +1547,7 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
-1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: a capture with the internet up showed no probes. Next, cut the lab internet while capturing (est. 30 min).
+1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: with no internet but the controller reachable, its SSID stayed on. Next, stop the lab controller during a capture and see when the SSID goes off (est. 30 min).
 
 Lab with a phone:
 
@@ -2315,7 +2315,9 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Capture what the EAP sends to check connectivity, and change the agent's checks to match.
 - Captured 2026-12-13 (Observed: lab EAP225-Outdoor v3, controller 6.3.0.112, Tools → Packet Capture on its wired port, 300 s, PpskTest with Conditional SSID Broadcast on, Internet, Up Delay 41 s, Down Delay 50 s, lab internet up): the EAP225 sent only its controller traffic (TCP 29814), LLDP, IPv6 multicast reports and one ARP reply. It sent no ping, DNS or HTTP, and nothing to its gateway.
 - So with the link up, an EAP's check does not send a probe at least every 300 s. It may watch its controller connection or its link state, or probe less often (Inferred). The agent's 5 s pings are more active than the EAP's, which is harmless.
-- Next (est. 30 min, needs control of the lab gateway's internet link): cut the internet while capturing for 300 s, and see what the EAP sends and when its SSID goes off.
+- Outage test 2026-12-13 (Observed: lab EAP225-Outdoor v3, same SSID settings, which the controller sent as `ssidCondCtrl` `{"ssidCtrlEnable": true, "uplinkTrackType": 1, "upDelayTime": 41, "downDelayTime": 50}`): the EAP225 was given a static IP with a gateway and DNS that do not exist (.254), so it had no internet but still reached the controller on the same subnet. Over 6.5 minutes it only asked ARP for the missing gateway, about every 34 s, and sent nothing else beside its controller traffic. Its SSID stayed on air the whole time (checked every 25 s from the lab Jio by its BSSID).
+- So an EAP with Internet tracking does not turn the SSID off while it still reaches its controller, at least for 6.5 minutes (Observed). It may treat the controller link as its uplink check (Inferred). The agent pings 1.1.1.1 and 8.8.8.8 every 5 s, so in the same case it turns the SSID off after the Down Delay. This differs from the EAP.
+- Open: what an EAP does when it loses its controller too, which needs the controller off the AP's subnet or stopped (est. 30 min). Until then, keep the agent's check: it does what the controller's tooltip says.
 
 ### Radio mapping on other boards
 
