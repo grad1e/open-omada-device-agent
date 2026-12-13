@@ -318,9 +318,11 @@ def test_internet_tracking_pauses_with_neither():
     assert decisions[-1] is False
 
 
-def test_uplink_tracking_ignores_the_controller():
+def test_uplink_tracking_stays_up_while_the_controller_answers():
+    # EAP225: dead gateway but controller reachable, SSID stayed on (Observed).
     clock = _Clock()
     decisions = []
+    pings = []
 
     def apply(decide):
         result = decide("openomada_2g_1", _section())
@@ -328,9 +330,24 @@ def test_uplink_tracking_ignores_the_controller():
             decisions.append(result)
         return False
 
-    watch = SsidConditionWatch(apply, clock=clock, controller_up=lambda: True)
-    watch._probe = type("Probe", (), {"up": lambda self, track: False})()
+    controller = [True]
+    watch = SsidConditionWatch(apply, clock=clock, controller_up=lambda: controller[0])
+
+    class Probe:
+        def up(self, track):
+            pings.append(track)
+            return False
+
+    watch._probe = Probe()
+    for t in (0, 30, 60, 120):
+        clock.now = t
+        watch.check()
+    assert decisions == [False, False, False, False]
+    assert pings == []
+    controller[0] = False  # gateway and controller both gone: pause
+    clock.now = 121
     watch.check()
-    clock.now = 60
+    clock.now = 171
     watch.check()
     assert decisions[-1] is True
+    assert pings == [0, 0]
