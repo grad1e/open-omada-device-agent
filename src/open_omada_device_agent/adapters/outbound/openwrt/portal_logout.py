@@ -32,25 +32,19 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.clients.domain import ClientOperationCode
 from ....shared.domain import MacAddress
 from .command_runner import CommandRunner, SubprocessRunner
+from .guest_guard import LOGOUT_PORT, users_to_router_lines
 from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.portal_logout")
 
 DEFAULT_LOGOUT_DOMAIN = "portal.tplink.net"
 LOGOUT_PATH = "/portal/logout"
-LOGOUT_PORT = 2080
 DNS_SECTION = "openomada_logout"
 FIREWALL_RULE_SECTION = "openomada_guest_logout"
 FIREWALL_REDIRECT_SECTION = "openomada_guest_logout_dnat"
 # What openNDS 10.3.1 lets guests reach on the AP when users_to_router is
 # unset (Observed: nft ndsRTR chain on a Jio). Setting the list replaces these
 # defaults, so they are written out too, and the logout port is added.
-OPENNDS_DEFAULT_USERS_TO_ROUTER = (
-    "allow udp port 53",
-    "allow udp port 67",
-    "allow tcp port 22",
-    "allow tcp port 443",
-)
 OPENNDS_LOGOUT_RULE = f"allow tcp port {LOGOUT_PORT}"
 ARP_TABLE = "/proc/net/arp"
 
@@ -313,16 +307,13 @@ class OpenWrtPortalLogout:
         return self._ensure_options("dhcp", wanted, ("/etc/init.d/dnsmasq", "reload"))
 
     def _ensure_opennds(self) -> PortalLogoutResult:
-        listed = _uci_list(self._runner, "opennds.@opennds[0].users_to_router")
-        if OPENNDS_LOGOUT_RULE in listed:
+        path = "opennds.@opennds[0].users_to_router"
+        listed = _uci_list(self._runner, path)
+        # DNS and DHCP plus the logout port, never SSH or HTTPS (see
+        # ``guest_guard``). An empty list would mean openNDS's defaults.
+        lines = users_to_router_lines(path, listed, (OPENNDS_LOGOUT_RULE,))
+        if not lines:
             return PortalLogoutResult(applied=True)
-        lines = []
-        if not listed:
-            lines.extend(
-                f"add_list opennds.@opennds[0].users_to_router='{rule}'"
-                for rule in OPENNDS_DEFAULT_USERS_TO_ROUTER
-            )
-        lines.append(f"add_list opennds.@opennds[0].users_to_router='{OPENNDS_LOGOUT_RULE}'")
         lines.append("commit opennds")
         result = run_uci_batch(self._runner, lines)
         if result.returncode != 0:

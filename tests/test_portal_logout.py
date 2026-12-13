@@ -178,8 +178,12 @@ def test_start_sets_up_firewall_opennds_and_dns_once():
     assert options["dhcp.openomada_logout.name"] == "portal.tplink.net"
     assert options["dhcp.openomada_logout.ip"] == GATEWAY
     rules = "\n".join(runner.batches())
-    # Setting the list replaces openNDS's defaults, so they are written too.
-    assert "users_to_router='allow tcp port 22'" in rules
+    # Setting the list replaces openNDS's defaults. Guests get DNS and DHCP,
+    # not the AP's SSH or HTTPS.
+    assert "users_to_router='allow udp port 53'" in rules
+    assert "users_to_router='allow udp port 67'" in rules
+    assert "allow tcp port 22" not in rules
+    assert "allow tcp port 443" not in rules
     assert f"users_to_router='{OPENNDS_LOGOUT_RULE}'" in rules
     assert runner.ran("/etc/init.d/opennds", "restart")
     assert runner.ran("/etc/init.d/firewall", "reload")
@@ -187,8 +191,7 @@ def test_start_sets_up_firewall_opennds_and_dns_once():
 
     # Second start: everything is in place, nothing is written or restarted.
     runner.options["opennds.@opennds[0].users_to_router"] = (
-        "'allow udp port 53' 'allow udp port 67' 'allow tcp port 22' "
-        f"'allow tcp port 443' '{OPENNDS_LOGOUT_RULE}'"
+        f"'allow udp port 53' 'allow udp port 67' '{OPENNDS_LOGOUT_RULE}'"
     )
     runner.calls.clear()
     again = logout.start("br-guest", "guest")
@@ -204,6 +207,24 @@ def test_existing_users_to_router_list_only_gets_the_logout_port():
     rules = "\n".join(runner.batches())
     assert "allow tcp port 22" not in rules
     assert f"users_to_router='{OPENNDS_LOGOUT_RULE}'" in rules
+
+
+def test_an_old_list_loses_ssh_and_https():
+    runner = FakeRunner(
+        {
+            "opennds.@opennds[0].users_to_router": (
+                "'allow udp port 53' 'allow udp port 67' 'allow tcp port 22' "
+                f"'allow tcp port 443' '{OPENNDS_LOGOUT_RULE}'"
+            )
+        }
+    )
+    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
+    logout._server = object()
+    logout.start("br-guest", "guest")
+    rules = "\n".join(runner.batches())
+    assert "del_list opennds.@opennds[0].users_to_router='allow tcp port 22'" in rules
+    assert "del_list opennds.@opennds[0].users_to_router='allow tcp port 443'" in rules
+    assert "add_list" not in rules
 
 
 def test_a_new_logout_domain_updates_the_dns_record():

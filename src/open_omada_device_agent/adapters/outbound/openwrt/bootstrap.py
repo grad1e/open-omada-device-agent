@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ....application.contracts import PlatformCapabilities
+from .guest_guard import GUARD_DIR, GUARD_PATH, LOGOUT_PORT, guest_guard_script, users_to_router_lines
 from .opennds import protected_devices, uplink_capture_message, uplink_device
 from .uci_radio import assign_radio_bands, usable_channels
 from .uci_syntax import uci_quote
@@ -831,9 +832,16 @@ class OpenWrtStartupBootstrap:
             "allow_preemptive_authentication",
             "0",
         )
+        # Guests get DNS and DHCP on the AP, not SSH or HTTPS (see guest_guard).
+        router_path = f"opennds.{section}.users_to_router"
+        lines.extend(users_to_router_lines(router_path, self._uci_list(router_path)))
 
         command_count = 0
         warnings: list[str] = []
+        if interface == self._config.guest_bridge:
+            guard = self._ensure_guest_guard(interface)
+            command_count += guard.command_count
+            warnings.extend(guard.warnings)
         changed = bool(lines)
         if lines:
             result = self._run_batch("opennds", lines)
@@ -858,6 +866,38 @@ class OpenWrtStartupBootstrap:
             warnings=tuple(warnings),
             command_count=command_count,
         )
+
+    def _ensure_guest_guard(self, interface: str) -> OpenWrtBootstrapResult:
+        """Write and load the nft table that keeps guests off the AP's services."""
+        script = guest_guard_script(interface, (self._config.opennds_gateway_port, LOGOUT_PORT))
+        current = self._runner.run(("cat", GUARD_PATH))
+        commands: list[tuple[str, ...]] = []
+        if current.returncode != 0 or current.stdout != script:
+            commands.append(("mkdir", "-p", GUARD_DIR))
+            commands.append(("tee", GUARD_PATH))
+        # Load it every start: a firewall reload loads it too, but the table
+        # may be missing if the file is new or nft failed before.
+        commands.append(("nft", "-f", GUARD_PATH))
+        warnings: list[str] = []
+        for command in commands:
+            result = self._runner.run(command, input_text=script if command[0] == "tee" else None)
+            if result.returncode != 0:
+                warnings.append(_command_warning(command, result))
+                break
+        return OpenWrtBootstrapResult(
+            applied=True,
+            changed=len(commands) > 1,
+            warnings=tuple(warnings),
+            command_count=len(commands),
+        )
+
+    def _uci_list(self, path: str) -> list[str]:
+        """Items of a uci list, read from ``uci show``, which quotes each one."""
+        result = self._runner.run(("uci", "-q", "show", path))
+        if result.returncode != 0:
+            return []
+        _, _, value = result.stdout.strip().partition("=")
+        return [item for item in value.split("'") if item.strip()]
 
     def _run_batch(self, config: str, lines: list[str]) -> OpenWrtBootstrapResult:
         payload = "\n".join((*lines, f"commit {config}")) + "\n"
