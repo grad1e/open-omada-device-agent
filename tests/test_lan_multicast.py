@@ -39,6 +39,14 @@ def test_table_counts_only_and_hooks_the_uplink_port() -> None:
     assert "ether type arp counter name m_arp accept" in table
 
 
+def test_link_local_frames_are_not_counted() -> None:
+    table = build_lan_multicast_table("lan1")
+
+    skip = table.index("ether daddr 01:80:c2:00:00:00-01:80:c2:00:00:0f accept")
+    assert skip < table.index("counter name m_arp")
+    assert "counter" not in table.splitlines()[table[:skip].count("\n")]
+
+
 def test_reports_the_counts_in_the_eap_layout() -> None:
     runner = _Runner(counters={"m_arp": 25, "m_v4_igmp": 16, "m_v6_nsna": 27, "m_other_bcast": 335})
 

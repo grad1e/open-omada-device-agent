@@ -45,6 +45,13 @@ _RULES = (
     ("m_other_mcast", "meta pkttype multicast"),
 )
 
+# IEEE 802.1 link-local frames (STP, LLDP, LACP, pause) go to
+# 01:80:c2:00:00:00 to 01:80:c2:00:00:0f. An EAP does not count them: on a
+# LAN where the switch sends STP every 2 s and LLDP every 30 s, EAPs counted
+# 8 to 178 ``other_mcast`` frames in 8 hours (Observed: home controller log,
+# 2026-12-13). So the table lets them through uncounted.
+LINK_LOCAL_SKIP = "ether daddr 01:80:c2:00:00:00-01:80:c2:00:00:0f accept"
+
 
 def build_lan_multicast_table(port: str) -> str:
     counters = "\n".join(f"  counter {name} {{}}" for name, _match in _RULES)
@@ -55,6 +62,7 @@ def build_lan_multicast_table(port: str) -> str:
         "  chain ingress {\n"
         f'    type filter hook ingress device "{port}" priority -500; policy accept;\n'
         "    meta pkttype != { broadcast, multicast } accept\n"
+        f"    {LINK_LOCAL_SKIP}\n"
         f"{rules}\n"
         "  }\n"
         "}\n"
