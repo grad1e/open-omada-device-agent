@@ -1563,7 +1563,6 @@ Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk test first.
 3. [SSID VLAN pools](#ssid-vlan-pools) and [DHCP Option 82](#dhcp-option-82) on a real EAP (est. 20 min each).
 4. [Inferred INFORM and sync details](#inferred-inform-and-sync-details-check-on-an-eap650): read the home EAP650's INFORMs in the controller log. No one needs to be at home.
-5. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap): after the home Jios run the fix, open the topology and check `server.log` (est. 15 min, no one needs to be at home).
 
 Needs the owner's decision first:
 
@@ -1621,7 +1620,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
-- [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)
 
 ### Controller in another subnet
 
@@ -2196,7 +2194,7 @@ Not tested in the lab: a Force Provision that does change a setting. The unit te
 
 ### Missing lan info for a wired AP
 
-Fixed in code (2026-12-13). Not yet checked on the home controller, where the warning was seen.
+✅ Validated (home controller, 6.3.0.112, 2026-12-13). After the three home Jios were restarted at 12:09 to 12:11, the controller logged the warning 7 times at 12:11. After the first resend (about 10 minutes later), drawing the topology at 12:22 logged none, across 44 topology log lines.
 
 What was seen:
 
@@ -2211,7 +2209,6 @@ What the controller does (Observed: controller 6.3.0.112 code, notes kept outsid
 
 What the agent does now: it sends `lanInfo` in the first INFORM and again every 10 minutes. The EAP225 does not resend it, so this is a small difference from an EAP, and harmless because the controller only keeps the last value.
 
-What is left (est. 15 min, home, passive): after the home Jios run this version, open the home topology and check `server.log` has no new `Missing lan info` lines.
 
 The second warning, `wire info of ap <MAC> is null`, needs an Omada switch upstream of the AP (Observed: code). No log from 2026-11-25 to 2026-12-13 has it.
 
