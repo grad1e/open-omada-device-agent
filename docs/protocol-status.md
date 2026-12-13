@@ -145,6 +145,9 @@ Status: ✅
     - Validated (lab Jio, 2026-12-09, 6.3.0.112): after the deploy, udhcpc ran with `-O 138`. With a simulated option 138 naming the controller's address, a one-shot discovery with a test MAC went out by unicast and by broadcast (tcpdump on the Jio), and the controller logged the test AP as discovered. 0 controller errors.
     - Observed: the first deploy restarted the LAN for about 7 s. The agent's start reloads the network config, which applied the new DHCP request.
     - Not tested: a real DHCP server sending option 138 (the lab router can't be changed; the home Omada gateway can), and a controller that is really in another subnet.
+  - On the fallback address (no DHCP answer, so no default route), Linux refuses to send to 255.255.255.255. The agent then sends each DISCOVERY to the subnet broadcast of the management LAN (for example `192.168.0.255`), so a controller on that subnet still finds the AP, as it finds an EAP on 192.168.0.254. Only the management LAN's device is used (`ifstatus lan`), never a guest or client network.
+    - Validated (lab Jio, 2026-12-13, cabled only to the Mac, on 192.168.0.254): before, every DISCOVERY failed with `Network unreachable`. After, the log shows each one sent to `192.168.0.255:29810`, and none to the guest network `br-guest`.
+    - Not tested: a controller on 192.168.0.x receiving it. The Mac on the cable had no address in that subnet.
   - Limit: a cloud controller still cannot find the AP. An EAP learns that from its own settings or the Discovery Utility.
 
 ### Pre-adopt
