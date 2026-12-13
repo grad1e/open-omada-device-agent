@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- New AP setup is shorter. The setup wizard (or `deploy-openwrt.sh --factory-reset`) installs the agent and puts the AP in factory state as a new EAP: open `Omada_` SSIDs, LAN on DHCP with fallback 192.168.0.254, no DHCP server. Plug it into your network and adopt it. The wizard no longer asks for an address.
+- If the AP has no internet during the install, your computer downloads its packages and copies them over (OpenWrt 25.12 and later).
+- Factory state (after Forget, or a new install) also puts the radios back to defaults (Auto channel, default width, full power) and turns off the LAN's DHCP server.
 - Forget in the controller now resets the AP to factory state, as an EAP does: open `Omada_2.4GHz_...` and `Omada_5GHz_...` SSIDs, LAN on DHCP with the fallback 192.168.0.254, controller settings removed, then a reboot. The root password, SSH and the agent stay. `OMADA_CAP_FACTORY_RESET=false` turns it off.
 - Disable Hardware Reset (Config → General). The agent reports component `gpiod`, and the controller then shows the option. When it is on, the reset button does nothing. The original handler is kept and put back when the option is turned off. `OMADA_CAP_DISABLE_HARDWARE_RESET=false` turns this off.
 - Guest Log Out. A guest on the portal network who opens the controller's

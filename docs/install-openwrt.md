@@ -14,14 +14,27 @@ You need:
   finds it by broadcast on UDP 29810, as an EAP does, then connects on TCP
   29814. A controller behind a router or in the cloud cannot find it.
 
-The quickest way is the setup wizard. It asks a few questions and runs the
-steps below for you:
+The quickest way is the setup wizard. Reset the device to plain OpenWrt,
+cable your computer to one of its LAN ports, and run the wizard. The AP does
+not need internet: if it has none, your computer downloads its packages.
 
 ```bash
 git clone https://github.com/grad1e/open-omada-device-agent.git
 cd open-omada-device-agent
 scripts/setup-openwrt.sh
 ```
+
+It asks for a root password, your SSH key and the Wi-Fi country. Then it
+installs the agent and puts the AP in factory state, as a new EAP:
+
+- open SSIDs `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`,
+- the LAN on DHCP, with the EAP's fallback address 192.168.0.254 when no DHCP
+  server answers, and OpenWrt's own DHCP server off,
+- radios on, Auto channel, full power.
+
+The AP reboots. Plug one of its LAN ports into your network. It shows as
+Pending in the controller; click Adopt. To give it a fixed address, use its
+IP Settings in the controller, as for an EAP.
 
 The wizard also:
 
@@ -31,14 +44,16 @@ The wizard also:
   root password. It looks at the `.pub` files in `~/.ssh` and the keys your
   SSH agent holds (for example a password manager's agent). With one key it
   asks yes or no. With more than one it lists them and you pick one, or none.
-- waits up to 3 minutes for the AP to answer at its new address. If it
-  doesn't, the wizard asks whether to keep waiting instead of giving up.
+- lets you say no to the factory state, for an AP that is already set up. It
+  then keeps its address and Wi-Fi.
 
 The rest of this guide does the same steps by hand.
 
 ## 1. Make OpenWrt an access point on your network
 
-Skip this step if the device already works as an access point on your LAN.
+Skip this step if you install with `--factory-reset` (step 3), which puts the
+AP on DHCP and turns off its DHCP server for you, or if the device already
+works as an access point on your LAN.
 
 A freshly reset OpenWrt device is a router at `192.168.1.1` with its own DHCP
 server. Keep it off your network until this step is done. Connect your
@@ -126,13 +141,25 @@ scripts/deploy-openwrt.sh --host root@192.168.10.2 --env .env.ap
 SSH asks for the AP's root password once. If you reset this AP before, first
 remove its old SSH key with `ssh-keygen -R 192.168.10.2`.
 
+For a new AP still cabled to your computer at `192.168.1.1`, add
+`--factory-reset`. After the install the AP goes to factory state as a new EAP
+(open `Omada_` SSIDs, LAN on DHCP with fallback 192.168.0.254, no DHCP
+server, radios on defaults) and reboots. Then plug it into your network. The
+script checks first that the agent runs, and leaves the AP as it is if not.
+
 The script installs `python3`, `python3-dotenv` and `python3-psutil`, plus
 `snmpd-ssl` (`snmpd` on opkg systems), `lldpd`, `opennds`, `dnsmasq-full`
 and `conntrack` for SNMP, LLDP and the captive portal. It copies the agent to
 `/root/open-omada-device-agent`, copies `.env.ap` there as `.env`, installs
 the `open-omada-agent` boot service and starts it.
-The AP needs internet access for the packages. openNDS stays off until the
-controller configures a portal.
+openNDS stays off until the controller configures a portal.
+
+If the AP has no internet, your computer downloads the packages instead: it
+fetches the AP's package indexes and the packages the AP is missing from
+`downloads.openwrt.org`, and copies them to the AP over SSH. The indexes are
+signed, so the AP still checks every package. This needs `curl` on your
+computer and `apk` on the AP (OpenWrt 25.12 and later). With `opkg`, the AP
+still needs internet.
 
 The script also replaces `wpad-basic` with the full `wpad` and adds
 `usteer`, as an EAP always has 802.11v roaming and WPA-Enterprise. Without
