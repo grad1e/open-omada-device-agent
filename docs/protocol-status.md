@@ -253,7 +253,7 @@ Status: 🟡
   - Wire format (Observed: lab, 6.3.0.112): `informInterval` is a map of steps per INFORM key, for example `{"base": 3, "wSettings_2G": 15, "chanRec": 6, "bSteerRec": 30, ...}`.
   - One step is 10 s (Inferred: the EAP225, given that map, sends about every 30 s, `chanRec` about every 60 s, `wSettings_*` about every 150 s and `bSteerRec` about every 300 s).
   - Without a usable `base` the agent uses 30 s. `OMADA_INFORM_INTERVAL` overrides it.
-  - Per key: each key goes out only as often as its value in the map asks, as on the EAP225. With the 6.3 map, `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess` and `lanMCastStat` go in every INFORM (30 s). `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic` and `connRec` go about every 150 s. `lanInfo` goes once per session. `lldp` goes once per session and again when it changes, because `lldpd` may not answer or know the uplink switch at first. A key the map does not name (`rogueApList`) goes in every INFORM. Without a map, every key goes in every INFORM.
+  - Per key: each key goes out only as often as its value in the map asks, as on the EAP225. With the 6.3 map, `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess` and `lanMCastStat` go in every INFORM (30 s). `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic` and `connRec` go about every 150 s. `lanInfo` goes in the first INFORM of a session and again every 10 minutes (see [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)). `lldp` goes once per session and again when it changes, because `lldpd` may not answer or know the uplink switch at first. A key the map does not name (`rogueApList`) goes in every INFORM. Without a map, every key goes in every INFORM.
   - A collector whose key is not due is not run. So counts kept since the last read (`badfcs`, channel use, `connRec`) cover the whole 150 s, like the EAP225's `badfcs`. `deviceInfo` keeps the last `nf`, `temp`, `txRate` and `rxRate` from the wireless read in between.
   - After a SET that changes SSIDs, `ssidStats_*` can be up to 150 s old until the next radio read. Unknown whether an EAP sends them sooner.
   - Not tested: whether the controller's charts and SSID client counts look the same with 150 s `wSettings`, `ssidStats` and `radioTraffic`. The EAP225 sends them at the same pace. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
@@ -1548,11 +1548,10 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
 1. L3 accessibility (`l3Access`): list the component and, when it is off, answer the logout page only for the AP's own subnets (est. 1 h). See [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
-2. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap) (est. 1 to 2 h).
-3. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
-4. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
-5. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
-6. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+2. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
+3. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
+4. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
+5. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
 
 Lab with a phone:
 
@@ -1567,6 +1566,7 @@ Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk test first.
 3. [SSID VLAN pools](#ssid-vlan-pools) and [DHCP Option 82](#dhcp-option-82) on a real EAP (est. 20 min each).
 4. [Inferred INFORM and sync details](#inferred-inform-and-sync-details-check-on-an-eap650): read the home EAP650's INFORMs in the controller log. No one needs to be at home.
+5. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap): after the home Jios run the fix, open the topology and check `server.log` (est. 15 min, no one needs to be at home).
 
 Needs the owner's decision first:
 
@@ -2203,16 +2203,24 @@ Not tested in the lab: a Force Provision that does change a setting. The unit te
 
 ### Missing lan info for a wired AP
 
-Why it is parked:
+Fixed in code (2026-12-13). Not yet checked on the home controller, where the warning was seen.
 
-- The controller logs `Missing lan info for wired ap <MAC>` and `wire info of ap is null` for each Jio (Observed: home controller, 6.3.0.112, 2026-12-12). It does not log them for the EAPs.
-- Nothing visible fails. IP Settings, Fixed IP and Management VLAN all worked on a Jio after these warnings.
-- Which INFORM key or component fills this "lan info" is Unknown. The EAPs may report their wired uplink (port, speed) in a key the agent does not send.
+What was seen:
 
-What would unblock it (est. 1 to 2 h):
+- The home controller logs `Missing lan info for wired ap <MAC>` for each Jio each time it draws the topology, and not for the EAPs (Observed: 6.3.0.112, 2026-12-13, 6 times for each of 3 Jios in one log file). Nothing visible fails.
+- The lab controller had no warning for the lab Jio after a Force Provision on 2026-12-13 (Observed).
 
-1. Find the class that logs the warning in the controller jars and read which field it reads. Keep notes outside the repository (Rule 1).
-2. Compare with the EAP225's INFORM in the controller log, then add the key if the agent can fill it truthfully.
+What the controller does (Observed: controller 6.3.0.112 code, notes kept outside the repository):
+
+- It reads `lanInfo` from the INFORM. It keeps the last value and does not clear it when an INFORM leaves it out. When it has none, it logs the warning while it builds the topology.
+- From `lanInfo` it uses `rate` (Mbps: 0, 10, 100, 1000, 2500 or 10000), `duplex` and `port` for the wired uplink's speed and duplex in the topology.
+- The agent and the EAP225 both send `lanInfo` only in the first INFORM of a session. Inferred: after a session rebuild (for example after the controller restarts) the controller loses that first value, so a Jio that never reconnects with a full adopt is never filled again. Why the EAPs are not affected is Unknown.
+
+What the agent does now: it sends `lanInfo` in the first INFORM and again every 10 minutes. The EAP225 does not resend it, so this is a small difference from an EAP, and harmless because the controller only keeps the last value.
+
+What is left (est. 15 min, home, passive): after the home Jios run this version, open the home topology and check `server.log` has no new `Missing lan info` lines.
+
+The second warning, `wire info of ap <MAC> is null`, needs an Omada switch upstream of the AP (Observed: code). No log from 2026-11-25 to 2026-12-13 has it.
 
 ### Disable Hardware Reset
 

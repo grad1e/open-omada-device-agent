@@ -78,6 +78,14 @@ def test_lan_info_and_lldp_go_once_per_session():
     assert _sent_at(schedule, clock, "lldp", EVERY_30_S) == [0]
 
 
+def test_lan_info_goes_again_every_10_minutes():
+    # The controller can lose lanInfo after a session rebuild and then logs
+    # "Missing lan info for wired ap"; a resend fills it again.
+    schedule, clock = _schedule()
+    times = list(range(0, 1830, 30))
+    assert _sent_at(schedule, clock, "lanInfo", times) == [0, 600, 1200, 1800]
+
+
 def test_a_key_the_map_does_not_name_goes_every_time():
     schedule, clock = _schedule()
     assert _sent_at(schedule, clock, "rogueApList", EVERY_30_S) == EVERY_30_S
