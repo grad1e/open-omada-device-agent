@@ -1549,11 +1549,10 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
 1. L3 accessibility (`l3Access`): list the component and, when it is off, answer the logout page only for the AP's own subnets (est. 1 h). See [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
 2. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap) (est. 1 to 2 h).
-3. [Full sync reloads Wi-Fi with no change](#full-sync-reloads-wi-fi-with-no-change) (est. 2 h with tests).
-4. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
-5. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
-6. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
-7. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+3. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
+4. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
+5. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
+6. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
 
 Lab with a phone:
 
@@ -1625,7 +1624,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
-- [Full sync reloads Wi-Fi with no change](#full-sync-reloads-wi-fi-with-no-change)
 - [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)
 - [Disable Hardware Reset](#disable-hardware-reset)
 
@@ -2193,17 +2191,15 @@ What would unblock it (est. 2 h research per option, then 1 to 3 h to build):
 
 ### Full sync reloads Wi-Fi with no change
 
-Why it is parked:
+Done (2026-12-13). A full sync (Force Provision, or a reconnect) writes every SSID and radio setting again. The agent now stages that batch without its `commit` lines and compares `uci show` of each config before and after. When nothing differs, it runs `uci revert` and skips the commit, the netifd reload and `wifi reload`.
 
-- Every full sync (Force Provision, or a reconnect) writes the whole SSID and radio config with `uci batch`, commits it and runs `wifi reload`, even when nothing changed. The agent then logs `changed=True`.
-- Observed (home Jio, 2026-12-12): a second Force Provision left `uci show network`, `uci show wireless` and both files byte for byte the same, but the files were written again and hostapd logged "Reload all interfaces".
-- No client was dropped. A phone stayed connected through the reload. So the cost is two flash writes per full sync and a misleading log line.
-- Skipping the reload means changing the path every SSID change goes through. If the check misses a real change, the change is not applied. That risk is larger than the gain today.
+- A config that already had staged changes, or that cannot be read, takes the old path (commit and reload).
+- If a `wifi reload` failed, the next SET reloads even when it changes nothing.
+- Everything the reload reads is in uci, including PPSK keys (`wifi-station` sections).
 
-What would unblock it (est. 2 h with tests):
+Tested (Validated: lab Jio, 2026-12-13, controller 6.3.0.112): Force Provision left `/etc/config/wireless` with its old time stamp, hostapd logged no "Reload all interfaces", and the controller logged only the usual `CONNECTED_ERROR` at reconnect. Unit tests cover a change, no change, a failed reload, and changes staged before the batch.
 
-1. Run the batch without its `commit` lines, compare `uci show` of the changed configs before and after, and run `uci revert` when they match.
-2. Commit and reload only when they differ. Unit tests for both paths, then a Force Provision on a lab AP to confirm no reload and no file write.
+Not tested in the lab: a Force Provision that does change a setting. The unit tests cover it.
 
 ### Missing lan info for a wired AP
 
