@@ -2087,7 +2087,7 @@ Closed (2026-12-13): nothing to build.
 
 - An EAP225 sends `bSteerRec` about every 5 minutes, always as `[]` (Observed: lab, 2026-12-09). The DTO holds `[{mac, ssid, count}]`.
 - With site Band Steering on ("Prefer 5 GHz", `bandSteering.mode` 1), the home EAP650s and EAP225 sent `bSteerRec` 266 times from 2026-12-12 13:38 to 2026-12-13 11:54, and every one was `[]` (Observed: home controller log, 6.3.0.112).
-- The agent does not send the key. Sending `[]` would change nothing the controller shows. If an EAP is ever seen sending a non-empty list, map usteer's steering events to it.
+- The agent does not send the key. Sending `[]` would change nothing the controller shows (Inferred). If an EAP is ever seen sending a non-empty list, map usteer's steering events to it.
 
 ### Ping-Pong Suppression
 
