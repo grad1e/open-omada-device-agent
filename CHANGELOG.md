@@ -184,6 +184,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An AP on its fallback address (no DHCP answer) now still sends discovery, to the LAN's subnet broadcast. Before, every discovery failed with `Network unreachable`.
 - Conditional SSID Broadcast with Uplink tracking now also keeps the SSID on while the controller is connected, even if the gateway does not answer pings, as an EAP does.
 - Conditional SSID Broadcast with Internet tracking now keeps the SSID on while the controller is connected, even if the agent's pings fail, as an EAP does. It turns the SSID off only when both the controller and the internet are gone.
 - INFORM `lanMCastStat` no longer counts STP, LLDP and other IEEE 802.1 link-local frames as `other_mcast`, as an EAP does not.

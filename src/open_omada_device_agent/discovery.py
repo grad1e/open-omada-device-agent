@@ -1,11 +1,13 @@
 """Proactive ECSP discovery plus resilient adoption/reconnect supervision."""
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import socket
 import time
 from dataclasses import replace
+from collections.abc import Callable
 from typing import Any
 
 from .adoption import AuthenticationRejected, run_v2_adoption
@@ -23,7 +25,7 @@ from .adapters.inbound.ecsp.protocol import (
 from .controller_info import fetch_controller_id, tls_context
 from .identity import controller_setting
 from .dhcp_controller import option_138_controllers
-from .network_tools import BROADCAST_ADDRESS
+from .network_tools import BROADCAST_ADDRESS, lan_device, subnet_broadcasts
 from .application.settings import AgentSettings
 from .contexts.device.domain import DeviceProfile
 
@@ -292,6 +294,37 @@ class DiscoveryUnreachable(RuntimeError):
     """``--once`` could not send its discovery (no route to the controller)."""
 
 
+def _send(
+    sock: socket.socket,
+    frame: bytes,
+    target: tuple[str, int],
+    broadcasts: Callable[[], tuple[str, ...]],
+) -> list[str]:
+    """Send one discovery frame; the addresses it went to.
+
+    When 255.255.255.255 has no route (no default route, as on the fallback
+    address), send to each local subnet broadcast instead, as an EAP on its
+    fallback address is still found by a controller on that subnet.
+    """
+    host, port = target
+    try:
+        sock.sendto(frame, target)
+        return [host]
+    except OSError as exc:
+        if host != BROADCAST_ADDRESS or exc.errno != errno.ENETUNREACH:
+            raise
+        sent: list[str] = []
+        for subnet in broadcasts():
+            try:
+                sock.sendto(frame, (subnet, port))
+                sent.append(subnet)
+            except OSError:
+                continue
+        if not sent:
+            raise
+        return sent
+
+
 def run(
     *,
     services: ManagedSessionServices,
@@ -360,6 +393,13 @@ def _run_cycle(
         (host, port)
         for host in _discovery_hosts(saved_state if managed_recovery else None, dhcp_controllers)
     ]
+    settings = services.settings
+
+    def lan_broadcasts() -> tuple[str, ...]:
+        interface = getattr(settings, "openwrt_lan_interface", "") or "lan"
+        bridge = getattr(settings, "openwrt_lan_bridge", "") or "br-lan"
+        return subnet_broadcasts(lan_device(interface, bridge))
+
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     sock.bind(("0.0.0.0", services.settings.local_discovery_port))
@@ -433,7 +473,7 @@ def _run_cycle(
                 sent = 0
                 for target in targets:
                     try:
-                        sock.sendto(frame, target)
+                        sent_to = _send(sock, frame, target, lan_broadcasts)
                     except OSError as exc:
                         if once:
                             raise DiscoveryUnreachable(
@@ -449,14 +489,15 @@ def _run_cycle(
                         )
                         continue
                     sent += 1
-                    log.info(
-                        "TX DISCOVERY type=1 seq=%d mac=%s bytes=%d -> %s:%d",
-                        seq,
-                        normalize_mac(services.settings.mac),
-                        len(frame),
-                        target[0],
-                        target[1],
-                    )
+                    for host in sent_to:
+                        log.info(
+                            "TX DISCOVERY type=1 seq=%d mac=%s bytes=%d -> %s:%d",
+                            seq,
+                            normalize_mac(services.settings.mac),
+                            len(frame),
+                            host,
+                            target[1],
+                        )
                 if not sent:
                     next_send = now + services.settings.discovery_interval
                     continue

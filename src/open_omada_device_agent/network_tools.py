@@ -1,6 +1,7 @@
 """Network helpers used to build device telemetry."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 import socket
 import time
@@ -11,6 +12,46 @@ from urllib.request import urlopen
 from . import config
 
 log = logging.getLogger("open_omada.network")
+
+
+def lan_device(interface: str, fallback: str) -> str:
+    """The Linux device of OpenWrt interface ``interface`` (``br-lan``, or the
+    management VLAN bridge), from ``ifstatus``; ``fallback`` if unknown."""
+    import json
+    import subprocess
+
+    try:
+        result = subprocess.run(["ifstatus", interface], capture_output=True, text=True, timeout=5, check=False)
+        device = json.loads(result.stdout or "{}").get("l3_device", "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        device = ""
+    return device or fallback
+
+
+def subnet_broadcasts(device: str) -> tuple[str, ...]:
+    """The broadcast address of each IPv4 subnet on ``device``.
+
+    With no default route (an AP on its fallback address), Linux refuses to
+    send to 255.255.255.255, but a subnet broadcast such as 192.0.2.255
+    still goes out on its link. Only the management LAN's device is used, so
+    discovery never goes to a guest or client network.
+    """
+    import psutil
+
+    found: list[str] = []
+    for address in psutil.net_if_addrs().get(device) or ():
+        if address.family != socket.AF_INET or not address.netmask:
+            continue
+        try:
+            network = ipaddress.IPv4Network(f"{address.address}/{address.netmask}", strict=False)
+        except ValueError:
+            continue
+        if network.is_loopback or network.is_link_local or network.prefixlen >= 31:
+            continue
+        broadcast = str(network.broadcast_address)
+        if broadcast not in found:
+            found.append(broadcast)
+    return tuple(found)
 
 
 LOCAL = "local"
