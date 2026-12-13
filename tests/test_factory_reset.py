@@ -7,7 +7,9 @@ from open_omada_device_agent.adapters.outbound.openwrt.command_runner import Com
 from open_omada_device_agent.adapters.outbound.openwrt.factory_reset import (
     FactoryReset,
     factory_config_body,
+    factory_dhcp_lines,
     factory_network_batch,
+    factory_radio_lines,
     factory_ssid_name,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.uci import build_uci_batch
@@ -158,3 +160,62 @@ def test_no_reset_without_the_capability():
     services = _Services()
     services.factory_reset = None
     assert not _reset_after_forget(int(MessageType.FORGET_REQUEST), services)
+
+
+RADIOS = "\n".join(
+    [
+        "wireless.radio0=wifi-device",
+        "wireless.radio0.band='2g'",
+        "wireless.radio0.htmode='HE40'",
+        "wireless.radio0.channel='6'",
+        "wireless.radio0.channels='1 6 11'",
+        "wireless.radio0.txpower='12'",
+        "wireless.radio0.disabled='1'",
+        "wireless.radio0.country='IN'",
+        "wireless.radio1=wifi-device",
+        "wireless.radio1.band='5g'",
+        "wireless.radio1.htmode='VHT40'",
+    ]
+) + "\n"
+
+
+def test_radios_go_back_to_defaults():
+    lines = factory_radio_lines(RADIOS)
+    assert "set wireless.radio0.disabled='0'" in lines
+    assert "set wireless.radio0.channel='auto'" in lines
+    assert "delete wireless.radio0.channels" in lines
+    assert "delete wireless.radio0.txpower" in lines
+    assert "set wireless.radio0.htmode='HE20'" in lines
+    assert "set wireless.radio1.htmode='VHT80'" in lines
+    assert not any("country" in line for line in lines)
+
+
+def test_radio_lines_are_committed_with_the_network():
+    lines, error = factory_network_batch(STATIC_LAN, RADIOS, interface="lan", lan_bridge="br-lan")
+    assert error == ""
+    assert lines.index("commit network") < lines.index("set wireless.radio0.channel='auto'")
+    assert lines[-1] == "commit wireless"
+
+
+def test_dhcp_server_is_turned_off_on_the_lan_only():
+    dhcp = "\n".join(
+        [
+            "dhcp.lan=dhcp",
+            "dhcp.lan.interface='lan'",
+            "dhcp.lan.dhcpv6='server'",
+            "dhcp.guest=dhcp",
+            "dhcp.guest.interface='guest'",
+        ]
+    ) + "\n"
+    lines = factory_dhcp_lines(dhcp, "lan")
+    assert lines == ["set dhcp.lan.ignore='1'", "set dhcp.lan.dhcpv6='disabled'", "set dhcp.lan.ra='disabled'", "commit dhcp"]
+    off = "dhcp.lan=dhcp\ndhcp.lan.interface='lan'\ndhcp.lan.ignore='1'\ndhcp.lan.dhcpv6='disabled'\ndhcp.lan.ra='disabled'\n"
+    assert factory_dhcp_lines(off, "lan") == []
+
+
+def test_reset_now_runs_on_this_thread(tmp_path):
+    runner = _Runner()
+    reset, _files = _reset(tmp_path, runner)
+    reset.reset_now(lambda body: True)
+    assert runner.calls[-1] == ["reboot"]
+    assert ["uci", "-q", "show", "dhcp"] in runner.calls

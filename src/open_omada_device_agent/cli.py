@@ -34,6 +34,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="delete local managed-reconnect state and force discovery for this run",
     )
+    parser.add_argument(
+        "--factory-reset",
+        action="store_true",
+        help="put the AP in factory state as an EAP after a Forget (open Omada_ SSIDs, "
+        "LAN on DHCP, no DHCP server, radios on defaults), then reboot",
+    )
     parser.add_argument("--debug", action="store_true", help="enable debug logging")
     parser.add_argument(
         "--workdir",
@@ -77,6 +83,10 @@ def main() -> None:
             "the controller by broadcast on the LAN, as an EAP does"
         )
 
+    if args.factory_reset:
+        _factory_reset(runtime, log)
+        return
+
     if args.clear_state:
         if runtime.state_repository.clear():
             log.warning("Cleared local managed reconnect state; forcing discovery/adoption")
@@ -99,3 +109,16 @@ def main() -> None:
     except Exception:
         log.exception("Fatal ECSP state-machine error")
         raise SystemExit(1)
+
+
+def _factory_reset(runtime, log: logging.Logger) -> None:
+    """Fresh install: the same factory state a Forget leaves, then a reboot."""
+    from .adapters.inbound.ecsp.mappers.configuration import parse_config_body
+
+    if runtime.factory_reset is None:
+        log.error("factory reset is off (OMADA_CAP_FACTORY_RESET=false, or not OpenWrt)")
+        raise SystemExit(2)
+    runtime.state_repository.clear()
+    runtime.factory_reset.reset_now(
+        lambda body: runtime.configuration.execute(parse_config_body(body)).applied
+    )
