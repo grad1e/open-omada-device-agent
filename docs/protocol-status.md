@@ -1547,7 +1547,7 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
-1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: with no internet but the controller reachable, its SSID stayed on. Next, stop the lab controller during a capture and see when the SSID goes off (est. 30 min).
+1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control): make Internet tracking follow the controller session, as the EAP225 does (est. 1 h).
 
 Lab with a phone:
 
@@ -2317,7 +2317,9 @@ carries VLANs. Run them on a lab controller, never a production one.
 - So with the link up, an EAP's check does not send a probe at least every 300 s. It may watch its controller connection or its link state, or probe less often (Inferred). The agent's 5 s pings are more active than the EAP's, which is harmless.
 - Outage test 2026-12-13 (Observed: lab EAP225-Outdoor v3, same SSID settings, which the controller sent as `ssidCondCtrl` `{"ssidCtrlEnable": true, "uplinkTrackType": 1, "upDelayTime": 41, "downDelayTime": 50}`): the EAP225 was given a static IP with a gateway and DNS that do not exist (.254), so it had no internet but still reached the controller on the same subnet. Over 6.5 minutes it only asked ARP for the missing gateway, about every 34 s, and sent nothing else beside its controller traffic. Its SSID stayed on air the whole time (checked every 25 s from the lab Jio by its BSSID).
 - So an EAP with Internet tracking does not turn the SSID off while it still reaches its controller, at least for 6.5 minutes (Observed). It may treat the controller link as its uplink check (Inferred). The agent pings 1.1.1.1 and 8.8.8.8 every 5 s, so in the same case it turns the SSID off after the Down Delay. This differs from the EAP.
-- Open: what an EAP does when it loses its controller too, which needs the controller off the AP's subnet or stopped (est. 30 min). Until then, keep the agent's check: it does what the controller's tooltip says.
+- Controller-loss test 2026-12-13, same setup with the internet still cut (Observed: lab EAP225, SSID checked by its BSSID every 12 to 15 s from the lab Jio): the lab controller was stopped at 19:11 to 19:12, and at the first check after the stop (19:12:16) the SSID was already off. The controller was started at 19:17:15, and the SSID was back at 19:18:04, about 30 s after the controller answered again, with the internet still cut. The capture was lost: a controller restart drops a capture that was not downloaded yet.
+- So the EAP225's "Internet" tracking follows its controller connection, not the internet itself (Observed for this model and firmware). It turned the SSID off within about a minute of losing the controller (Down Delay 50 s), and back on soon after the controller returned. The up delay could not be timed well with checks 12 to 15 s apart.
+- The agent differs: it pings 1.1.1.1 and 8.8.8.8 every 5 s and ignores the controller. Fix (est. 1 h): for Internet tracking, treat the AP as up while the ECSP session is up, and down once it has been lost for the Down Delay. Uplink tracking (type 0) is not tested on an EAP yet.
 
 ### Radio mapping on other boards
 
