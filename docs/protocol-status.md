@@ -1548,7 +1548,6 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
 1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: a capture with the internet up showed no probes. Next, cut the lab internet while capturing (est. 30 min).
-2. Failed SET reply on the EAP225: send a SET it refuses and read the reply (est. 15 min). Same section.
 
 Lab with a phone:
 
@@ -2336,7 +2335,11 @@ carries VLANs. Run them on a lab controller, never a production one.
 These are built from the lab EAP225 and the controller code. The home controller log (6.3.0.112, 2026-12-12 and 2026-12-13, about 33,000 INFORMs from two EAP650s, an EAP225-Outdoor and three Jios) settled some of them. Read the INFORMs as in [lab testing](lab-testing.md).
 
 - Open: `deviceInfo.temp` order (CPU, 2.4 GHz, 5 GHz). The EAP650 sends no `temp` key at all, and the EAP225-Outdoor fills only the third entry (Observed: home). So the order needs a model that fills all three. Wait for one.
-- Open: SET reply on a failed SET: the error code per section and whether failed and good sections can mix. The home controller is read only, so do it on the lab EAP225: send a SET it refuses (for example a channel it does not have) and read the reply (est. 15 min).
+- Done: SET reply on a failed SET. The lab EAP225 refused 4 SETs on 2026-12-11 that changed SSIDs it did not have (Observed: lab controller log, firmware the EAP225-Outdoor v3 ran then). Its reply:
+  - Top level: `"errcode": 100`, and `configVersion` still goes up by one.
+  - Each failed section and each failed item: `{"errCode": 24597, "errmsg": "Failed to find corresponding SSID."}`, with the item's `id`.
+  - The agent sends `errcode` 1 and `errCode` 1, with no `errmsg`. The controller logs both as "send set request ... fail or receive fail response" and sends the SET again (Observed: lab). So the different numbers do not change what the controller does.
+  - Unknown: whether an EAP mixes failed and good sections in one reply. All 4 refusals held only the failed sections. The agent does mix them, and the controller accepts that.
 - Done: `deviceInfo.txRate`/`rxRate` are bytes per second. Over 1,320 pairs of EAP650 INFORMs, the average `txRate` was 0.77 times the byte rate from the change in its `radioTraffic` counters, and `rxRate` 0.34 times. On the EAP225-Outdoor the ratios were 1.68 and 1.01. Bits per second would give about 8 (Observed: home). `txRate` follows the Wi-Fi send direction (to clients). The rates are a short snapshot, so single INFORMs vary a lot.
 - Done: `cfgResults`. The EAP650s sent it only at the start of a session: 5 times, each right after a reconnect, never after a plain SET (Observed: home). It holds the last 3 SET results (`sequenceId`, the sections, `configVersion`, `errcode`), even ones the controller had already answered. After a rebuild one of the 3 entries held every section, which confirms the rebuild result. The EAP225-Outdoor and the switch do the same. The agent sends only the results the controller has not answered (see `set_results.py`). Whether the controller needs the answered ones is Unknown.
 - Done: `lanMCastStat`. Over 8 hours with no restarts, the three Jios matched the EAPs within 1% for ARP and IGMP, and were in the EAPs' range for IPv4 DHCP, NS/NA and RS/RA, which are small counts (Observed: home). No device counted MLD or SSDP in that time. Two differences:
