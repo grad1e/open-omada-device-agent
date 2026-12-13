@@ -182,6 +182,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A full sync (Force Provision or a reconnect) that changes nothing no longer rewrites the wireless config or reloads Wi-Fi.
 - Portal guests can no longer reach the AP's SSH or HTTPS. openNDS's default router list allowed them, and when openNDS stopped, guests could reach every service on the AP. The agent now keeps that list to DNS and DHCP, and loads a small nftables table that drops other guest traffic to the AP.
 - Portal Unauthorize and guest Log Out keep the client on Wi-Fi until the
   controller's reconnect (operation 2), which follows about 1 s later. Before,

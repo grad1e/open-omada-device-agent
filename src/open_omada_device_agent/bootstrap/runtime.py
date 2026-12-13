@@ -264,6 +264,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         state_file=settings.wireless_state_file,
         ppsk_profiles=ppsk_profiles,
         controller_host=controller_host,
+        skip_unchanged_reload=True,
     )
     if capabilities.supports_wlan_config:
         # WLAN schedules and PPSK key expiry keep running while the controller is away.

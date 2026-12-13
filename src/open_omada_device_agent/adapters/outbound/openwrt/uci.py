@@ -22,7 +22,7 @@ from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
-from .uci_batch import run_uci_batch
+from .uci_batch import run_uci_batch, run_uci_batch_if_changed
 from .ppsk_profiles import NO_KEY_ACTIVE, PpskProfileStore, active_label, disconnect_clients, section_ifnames
 from .management_vlan import management_vlan_id, untagged_network
 from .vlan_bridge import (
@@ -102,8 +102,14 @@ class OpenWrtUciAdapter:
         ppsk_profiles: PpskProfileStore | None = None,
         sleep: Callable[[float], None] = time.sleep,
         controller_host: Callable[[], str | None] | None = None,
+        skip_unchanged_reload: bool = False,
     ) -> None:
         self._sleep = sleep
+        # Commit and reload only when a SET really changes the config.
+        self._skip_unchanged_reload = skip_unchanged_reload
+        # Set when a wifi reload failed, so the next SET reloads even if it
+        # changes nothing: the committed config is not live yet.
+        self._reload_owed = False
         # RADIUS Proxy: the controller's address, where the AP sends RADIUS.
         self._controller_host_source = controller_host
         self._runner = runner or SubprocessRunner()
@@ -248,7 +254,13 @@ class OpenWrtUciAdapter:
             self._commit_state(mac_filter, schedule)
             return ReconciliationResult(applied=True, changed=False, error=limit_error)
 
-        result = run_uci_batch(self._runner, batch)
+        # A full sync writes every section again. When that leaves the config
+        # as it was, skip the commit and the reload (no flash write, no
+        # hostapd restart).
+        if self._skip_unchanged_reload:
+            result, written = run_uci_batch_if_changed(self._runner, batch)
+        else:
+            result, written = run_uci_batch(self._runner, batch), True
         if result.returncode != 0:
             return ReconciliationResult(
                 applied=False,
@@ -258,6 +270,8 @@ class OpenWrtUciAdapter:
             )
         # UCI now holds the new filter; a failed reload does not undo that.
         self._commit_state(mac_filter, schedule)
+        if not written and not self._reload_owed:
+            return ReconciliationResult(applied=True, changed=False, error=limit_error, command_count=len(batch))
 
         if "commit network" in batch:
             # New SSID VLAN bridges exist only after netifd reads the config.
@@ -268,6 +282,7 @@ class OpenWrtUciAdapter:
                     (network_result.stderr or network_result.stdout or "ubus call network reload failed").strip(),
                 )
         reload_result = self._runner.run(["wifi", "reload"])
+        self._reload_owed = reload_result.returncode != 0
         if reload_result.returncode != 0:
             return ReconciliationResult(
                 applied=False,

@@ -32,3 +32,43 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
     detail = (result.stderr or result.stdout).strip()
     message = f"uci commit failed for {', '.join(failed)}; staged changes reverted"
     return CommandResult(returncode=1, stdout=result.stdout, stderr=f"{message}: {detail}" if detail else message)
+
+
+def run_uci_batch_if_changed(runner: CommandRunner, lines: Sequence[str]) -> tuple[CommandResult, bool]:
+    """Run ``lines`` like ``run_uci_batch``, but commit only on a real change.
+
+    The batch first runs without its ``commit`` lines. When ``uci show`` of
+    every config it commits reads the same as before, the staged changes are
+    reverted, nothing is written to flash, and this returns ``(ok, False)``.
+    Otherwise the configs are committed and this returns ``(result, True)``.
+
+    A config that already had staged changes, or that cannot be read, takes
+    the plain path, so this never drops changes it did not make.
+    """
+    configs = list(dict.fromkeys(line.split()[1] for line in lines if _is_commit(line)))
+    before: dict[str, str] = {}
+    for config in configs:
+        changes = runner.run(["uci", "changes", config])
+        shown = runner.run(["uci", "-q", "show", config])
+        if changes.returncode != 0 or changes.stdout.strip() or shown.returncode != 0:
+            return run_uci_batch(runner, lines), True
+        before[config] = shown.stdout
+    if not configs:
+        return run_uci_batch(runner, lines), True
+
+    staged = [line for line in lines if not _is_commit(line)]
+    result = runner.run(["uci", "-q", "batch"], input_text="\n".join(staged) + "\n")
+    if result.returncode != 0:
+        for config in configs:
+            runner.run(["uci", "revert", config])
+        return result, False
+    same = all(runner.run(["uci", "-q", "show", config]).stdout == before[config] for config in configs)
+    if same:
+        for config in configs:
+            runner.run(["uci", "revert", config])
+        return CommandResult(returncode=0), False
+    return run_uci_batch(runner, [f"commit {config}" for config in configs]), True
+
+
+def _is_commit(line: str) -> bool:
+    return line.startswith("commit ") and len(line.split()) == 2
