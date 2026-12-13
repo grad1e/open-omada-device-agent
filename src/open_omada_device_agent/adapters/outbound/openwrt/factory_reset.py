@@ -12,7 +12,8 @@ The agent does the same in four steps:
    full sync with one open SSID per band, so every SSID the controller made
    is removed, with its PPSK, portal, VLAN, schedule and MAC filter settings.
 2. It puts the LAN back to DHCP with the EAP's fallback address
-   192.168.0.254/24, and turns the management VLAN off. This is written to
+   192.168.0.254/24, turns the management VLAN off, and turns off OpenWrt's
+   DHCP server on the LAN (an EAP never hands out addresses). This is written to
    UCI without the IP Settings rollback: there is no controller left to
    confirm against, and the reboot applies it.
 3. It deletes the files that keep controller settings across restarts (ACL,
@@ -21,9 +22,12 @@ The agent does the same in four steps:
    SSIDs.
 4. It reboots, which drops the rules the agent loaded at run time.
 
+It also puts each radio back to defaults: on, Auto channel from every
+channel, the band's default width and full power (Inferred: an EAP resets its
+radios too; the widths are OpenWrt's defaults for the band).
+
 It keeps what Rule 5 keeps: the OpenWrt root password, SSH, the agent and its
-``.env``. Radio settings (channel, width, power) stay as the controller left
-them (Inferred: an EAP resets those too; not done yet).
+``.env``, and the radios' country.
 """
 from __future__ import annotations
 
@@ -59,6 +63,8 @@ FACTORY_BANDS: dict[RadioBand, tuple[str, int, str]] = {
     RadioBand.FIVE_G2: ("ssid_5G2", 2, "Omada_5GHz-2_"),
     RadioBand.SIX_G: ("ssid_6G", 3, "Omada_6GHz_"),
 }
+# Default channel width per band, in MHz (OpenWrt's defaults, Inferred).
+FACTORY_WIDTH = {"2g": 20, "5g": 80, "6g": 160}
 # Time for the Forget answer to leave before the reset starts.
 START_DELAY_SECONDS = 3.0
 
@@ -99,6 +105,47 @@ def factory_config_body(mac: str, bands: Iterable[RadioBand]) -> dict[str, Any]:
     return body
 
 
+def factory_radio_lines(wireless_show: str) -> list[str]:
+    """``uci batch`` lines that put every radio back to defaults.
+
+    Radio on, Auto channel with no channel list, the band's default width in
+    the radio's own mode (``HE80`` stays ``HE``, ``VHT`` stays ``VHT``), and
+    no ``txpower``, which means full power.
+    """
+    lines: list[str] = []
+    for name, options in parse_uci_show(wireless_show).items():
+        if options.get(".type") != "wifi-device":
+            continue
+        lines.append(f"set wireless.{name}.disabled='0'")
+        lines.append(f"set wireless.{name}.channel='auto'")
+        lines.append(f"delete wireless.{name}.channels")
+        lines.append(f"delete wireless.{name}.txpower")
+        width = FACTORY_WIDTH.get(options.get("band", ""))
+        mode = "".join(ch for ch in options.get("htmode", "") if ch.isalpha())
+        if width and mode in {"HT", "VHT", "HE", "EHT"}:
+            if mode == "HT":
+                width = min(width, 40)
+            elif mode == "VHT":
+                width = min(width, 160)
+            lines.append(f"set wireless.{name}.htmode='{mode}{width}'")
+    return lines
+
+
+def factory_dhcp_lines(dhcp_show: str, interface: str) -> list[str]:
+    """``uci batch`` lines that stop OpenWrt handing out addresses on the LAN."""
+    lines: list[str] = []
+    for name, options in parse_uci_show(dhcp_show, "dhcp").items():
+        if options.get(".type") != "dhcp" or options.get("interface") != interface:
+            continue
+        wanted = {"ignore": "1", "dhcpv6": "disabled", "ra": "disabled"}
+        for option, value in wanted.items():
+            if options.get(option) != value:
+                lines.append(f"set dhcp.{name}.{option}='{value}'")
+    if lines:
+        lines.append("commit dhcp")
+    return lines
+
+
 def factory_network_batch(
     network_show: str,
     wireless_show: str,
@@ -121,10 +168,12 @@ def factory_network_batch(
     if error:
         return [], error
     lines += vlan_lines
+    radio_lines = factory_radio_lines(wireless_show)
     if lines:
         lines.append("commit network")
-        if any(line.startswith(("set wireless.", "delete wireless.")) for line in vlan_lines):
-            lines.append("commit wireless")
+    lines += radio_lines
+    if radio_lines or any(line.startswith(("set wireless.", "delete wireless.")) for line in vlan_lines):
+        lines.append("commit wireless")
     return lines, ""
 
 
@@ -168,38 +217,51 @@ class FactoryReset:
         self._start(self.run)
         return True
 
+    def reset_now(self, apply_body: Callable[[Mapping[str, Any]], bool]) -> None:
+        """Reset at once on this thread, then reboot (fresh install)."""
+        with self._lock:
+            self._started = True
+        self._apply_body = apply_body
+        self._reset()
+
     def run(self) -> None:
         self._sleep(START_DELAY_SECONDS)
-        log.warning("Forget: resetting to factory state, then rebooting")
+        self._reset()
+
+    def _reset(self) -> None:
+        log.warning("Factory reset: resetting to factory state, then rebooting")
         try:
             if not self._apply_body(factory_config_body(self._mac, self._bands)):
-                log.error("Forget: the factory Wi-Fi settings were not applied in full")
+                log.error("Factory reset: the factory Wi-Fi settings were not applied in full")
             self._reset_network()
             self._delete_state_files()
         except Exception:  # noqa: BLE001 - still reboot: a reset AP must not keep running half-reset
-            log.exception("Forget: factory reset failed part way")
-        log.warning("Forget: rebooting")
+            log.exception("Factory reset: factory reset failed part way")
+        log.warning("Factory reset: rebooting")
         self._runner.run(["reboot"])
 
     def _reset_network(self) -> None:
         network = self._runner.run(["uci", "-q", "show", "network"])
         wireless = self._runner.run(["uci", "-q", "show", "wireless"])
         if network.returncode != 0 or wireless.returncode != 0:
-            log.error("Forget: cannot read the network config; IP settings kept")
+            log.error("Factory reset: cannot read the network config; IP settings kept")
             return
         lines, error = factory_network_batch(
             network.stdout, wireless.stdout, interface=self._interface, lan_bridge=self._lan_bridge
         )
+        dhcp = self._runner.run(["uci", "-q", "show", "dhcp"])
+        if not error and dhcp.returncode == 0:
+            lines += factory_dhcp_lines(dhcp.stdout, self._interface)
         if error:
-            log.error("Forget: IP settings kept: %s", error)
+            log.error("Factory reset: IP settings kept: %s", error)
             return
         if not lines:
             return
         result = run_uci_batch(self._runner, lines)
         if result.returncode != 0:
-            log.error("Forget: IP settings kept: %s", (result.stderr or result.stdout).strip())
+            log.error("Factory reset: IP settings kept: %s", (result.stderr or result.stdout).strip())
         else:
-            log.info("Forget: LAN set to DHCP and management VLAN off; applied by the reboot")
+            log.info("Factory reset: LAN on DHCP, management VLAN off, radios on defaults; applied by the reboot")
 
     def _delete_state_files(self) -> None:
         for path in self._state_files:
@@ -208,7 +270,7 @@ class FactoryReset:
             except FileNotFoundError:
                 continue
             except OSError as exc:
-                log.error("Forget: cannot delete %s: %s", path, exc)
+                log.error("Factory reset: cannot delete %s: %s", path, exc)
 
 
 def _start_thread(target: Callable[[], None]) -> None:
