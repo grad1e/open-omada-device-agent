@@ -482,6 +482,7 @@ if [ "$FACTORY_RESET" -eq 1 ]; then
         cd '$REMOTE_DIR' && setsid /bin/ash -c \"'$REMOTE_PYTHON' '$REMOTE_AGENT' --factory-reset >/tmp/open-omada-factory.log 2>&1 </dev/null\" >/dev/null 2>&1 </dev/null &" || true
     echo "Factory reset started. After the reboot the AP is on DHCP, with fallback address 192.168.0.254."
     echo "Plug one of its LAN ports into your network. It shows as Pending in the controller."
+    echo "If it is not back within 3 minutes, unplug its power for 10 seconds."
     exit 0
 fi
 
