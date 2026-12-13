@@ -58,6 +58,12 @@ def send_nothing_due(_key: str) -> bool:
 
 # An EAP225 sends these only in the first INFORM of a session (Observed).
 ONCE_PER_SESSION = frozenset({"lanInfo", "lldp"})
+# Sent again after this long, although the EAP225 does not. The controller
+# keeps the last lanInfo and never clears it, but it lost the value after a
+# session rebuild and then logged "Missing lan info for wired ap" each time
+# it drew the topology (Observed: home controller, 6.3.0.112, 2026-12-13,
+# every Jio; Inferred cause). A resend fills it again.
+RESEND_SECONDS = {"lanInfo": 600.0}
 # INFORM times drift by a second or so; a key due within this is sent now.
 DUE_TOLERANCE_SECONDS = STEP_SECONDS / 2
 
@@ -102,7 +108,8 @@ class InformSchedule:
         now = self._clock()
         last = self._last.get(key)
         if key in ONCE_PER_SESSION:
-            due = last is None
+            resend = RESEND_SECONDS.get(key)
+            due = last is None or (resend is not None and now - last >= resend - DUE_TOLERANCE_SECONDS)
         else:
             period = self.period(key)
             due = period is None or last is None or now - last >= period - DUE_TOLERANCE_SECONDS
