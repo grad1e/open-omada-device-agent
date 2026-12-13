@@ -32,7 +32,8 @@ installs the agent and puts the AP in factory state, as a new EAP:
   server answers, and OpenWrt's own DHCP server off,
 - radios on, Auto channel, full power.
 
-The AP reboots. Plug one of its LAN ports into your network. It shows as
+The AP reboots. If it is not back within 3 minutes, unplug its power for 10
+seconds (seen once on a Jio). Plug one of its LAN ports into your network. It shows as
 Pending in the controller; click Adopt. To give it a fixed address, use its
 IP Settings in the controller, as for an EAP.
 
