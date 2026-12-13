@@ -2335,7 +2335,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 These are built from the lab EAP225 and the controller code. The home controller log (6.3.0.112, 2026-12-12 and 2026-12-13, about 33,000 INFORMs from two EAP650s, an EAP225-Outdoor and three Jios) settled some of them. Read the INFORMs as in [lab testing](lab-testing.md).
 
 - Open: `deviceInfo.temp` order (CPU, 2.4 GHz, 5 GHz). The EAP650 sends no `temp` key at all, and the EAP225-Outdoor fills only the third entry (Observed: home). So the order needs a model that fills all three. Wait for one.
-- Done: SET reply on a failed SET. The lab EAP225 refused 4 SETs on 2026-12-11 that changed SSIDs it did not have (Observed: lab controller log, firmware the EAP225-Outdoor v3 ran then). Its reply:
+- Done: SET reply on a failed SET. The lab EAP225 refused 4 SETs on 2026-12-11 that changed SSIDs it did not have (Observed: lab controller log, EAP225-Outdoor v3). Its reply:
   - Top level: `"errcode": 100`, and `configVersion` still goes up by one.
   - Each failed section and each failed item: `{"errCode": 24597, "errmsg": "Failed to find corresponding SSID."}`, with the item's `id`.
   - The agent sends `errcode` 1 and `errCode` 1, with no `errmsg`. The controller logs both as "send set request ... fail or receive fail response" and sends the SET again (Observed: lab). So the different numbers do not change what the controller does.
