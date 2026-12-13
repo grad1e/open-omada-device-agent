@@ -156,6 +156,13 @@ class SnmpConfig:
 
 
 @dataclass(frozen=True)
+class HardwareResetConfig:
+    """SET key ``gpiod``: Config -> General -> Disable Hardware Reset."""
+
+    disable_reset_button: bool = False
+
+
+@dataclass(frozen=True)
 class LedConfig:
     enabled: bool | None = None
     locate: bool | None = None

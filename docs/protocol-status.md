@@ -1549,9 +1549,8 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
 1. L3 accessibility (`l3Access`): list the component and, when it is off, answer the logout page only for the AP's own subnets (est. 1 h). See [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
 2. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
-3. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
-4. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
-5. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+3. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
+4. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
 
 Lab with a phone:
 
@@ -1625,7 +1624,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [AI Roaming](#ai-roaming)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
 - [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)
-- [Disable Hardware Reset](#disable-hardware-reset)
 
 ### Controller in another subnet
 
@@ -2224,16 +2222,23 @@ The second warning, `wire info of ap <MAC> is null`, needs an Omada switch upstr
 
 ### Disable Hardware Reset
 
-Why it is parked:
+Status: ✅ Validated (lab Jio, controller 6.3.0.112, 2026-12-13).
 
-- The EAP225 shows a "Disable Hardware Reset" option in the device's Config → General. The Jio does not (Observed: home controller, 6.3.0.112, 2026-12-12).
-- The controller likely shows it from a component or devCap flag the agent does not report (Inferred). Which one is Unknown.
-- On OpenWrt this would mean turning off the reset button. Rule 5 says the AP should act like an EAP, but a disabled button makes a locked-out AP harder to recover, so it needs an `OMADA_CAP_*` switch and care.
+What the controller does (Observed: controller code, notes kept outside the repository):
 
-What would unblock it (est. 1 h research, then 2 h to build):
+- It shows Disable Hardware Reset in the device's Config → General only for an AP that reports component `gpiod` at 1.0 or higher. The lab EAP225 reports `gpiod` 1.0.
+- When the box is saved it sends SET `gpiod` on its own, with `common`: `{"gpiod": {"disableResetButton": 1}}`, or `0` to turn the button on again (Observed: lab Jio log).
 
-1. Find the flag in the EAP225's adopt data and the SET key the controller sends when the option is saved.
-2. Decide how to disable the button on OpenWrt (for example the `/etc/rc.button/reset` handler) and how to undo it.
+What the agent does (`reset_button.py`, `OMADA_CAP_DISABLE_HARDWARE_RESET`, on by default when `/etc/rc.button/reset` exists):
+
+- It reports `gpiod` 1.0 only with the switch on.
+- On `1`, it copies OpenWrt's reset handler to `/etc/rc.button/reset.openomada-orig` and writes a handler that does nothing. A short press no longer reboots, and a long press no longer resets.
+- On `0`, it moves the original back. If the copy is gone, it takes `/rom/etc/rc.button/reset`.
+- Recovery mode at boot (failsafe) does not use this handler, so a locked-out AP can still be recovered.
+
+How it was tested (lab Jio): ticking the box sent `{"disableResetButton": 1}`. The handler was swapped, and running it as a 6 s press did nothing. Unticking sent `0`, and the handler matched `/rom` again. The controller logged no errors.
+
+Not tested: pressing the real button. A sysupgrade puts the original handler back until the next full sync.
 
 ## Waiting for a real EAP or switch
 

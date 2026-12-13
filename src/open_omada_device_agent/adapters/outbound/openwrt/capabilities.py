@@ -244,6 +244,13 @@ def detect_platform_capabilities(
             "OMADA_CAP_PACKET_CAPTURE",
             openwrt and bool(radio_hardware) and which("tcpdump") is not None,
         ),
+        # Config -> General -> Disable Hardware Reset swaps OpenWrt's reset
+        # button handler for one that does nothing.
+        supports_disable_hardware_reset=_feature(
+            values,
+            "OMADA_CAP_DISABLE_HARDWARE_RESET",
+            openwrt and os.path.exists("/etc/rc.button/reset"),
+        ),
         # Config -> Services -> SNMP writes /etc/config/snmpd for net-snmp.
         supports_snmp=_feature(
             values,
@@ -364,6 +371,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_wlan_optimization",
         "supports_rf_scan",
         "supports_snmp",
+        "supports_disable_hardware_reset",
         "supports_lldp",
         "supports_wifi_country",
         "supports_time_zone",

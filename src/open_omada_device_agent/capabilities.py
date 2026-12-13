@@ -159,6 +159,11 @@ def ap_components_v2(
         # Tools -> Packet Capture (SET packageCapture) and its Download
         # (SET transferChannel). Versions are the EAP683 UR template's.
         components.update({"packageCapture": "1.0", "transferChannel": "1.0"})
+    if capabilities.supports_disable_hardware_reset:
+        # Controller 6.3.0.112 shows Disable Hardware Reset for component
+        # ``gpiod`` >= 1.0 and then sends SET ``gpiod`` (Observed: code; the
+        # lab EAP225 reports ``gpiod`` 1.0).
+        components["gpiod"] = "1.0"
     if capabilities.supports_snmp:
         # Controller 6.3.0.111 SET_SNMP component; the SET key is ``snmp``.
         # ``service`` >= 1.1 (ApImage.supportSnmpV3Plus) makes the controller

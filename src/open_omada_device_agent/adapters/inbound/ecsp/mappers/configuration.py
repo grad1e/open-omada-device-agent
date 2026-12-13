@@ -14,7 +14,8 @@ from .....contexts.clients.domain import (
 )
 from .....contexts.device.domain import (
     MAX_UTC_OFFSET_MINUTES, MIN_UTC_OFFSET_MINUTES, TIME_ZONE_BASE, DaylightSaving,
-    DeviceCommonConfig, LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig, SystemCommand,
+    DeviceCommonConfig, HardwareResetConfig, LedConfig, LldpConfig, NetworkCheckRequest, PacketCaptureRequest, SnmpConfig,
+    SystemCommand,
     TimeZoneSetting, TransferChannelRequest, WifiControlLedConfig,
 )
 from .....contexts.networking.url_filter import UrlFilterChange, UrlFilterRule, UrlFilterRuleChange
@@ -155,6 +156,7 @@ KNOWN_CONFIG_KEYS = set(RADIO_KEYS) | set(SSID_KEYS) | RADIO_ADVANCED_KEYS | PAS
     "lldp",
     "common",
     "snmp",
+    "gpiod",
     "timeSetting",
     "roaming",
     "bandSteering",
@@ -271,6 +273,7 @@ def parse_config_body(body: Mapping[str, Any]) -> AccessPointConfigUpdate:
         channel_deploy=_parse_channel_deploy(body.get("channelDeploy")),
         rf_scan=_parse_rf_scan(body.get("rfScan")),
         snmp=_parse_snmp(body.get("snmp")),
+        hardware_reset=_parse_gpiod(body.get("gpiod")),
         roaming=_parse_roaming(body.get("roaming")),
         band_steering=_parse_band_steering(body.get("bandSteering")),
         lldp=_parse_lldp(body.get("lldp")),
@@ -429,6 +432,15 @@ def _device_name(value: Any) -> str | None:
     except (binascii.Error, ValueError):
         return name
     return decoded if decoded and decoded.isprintable() else name
+
+
+def _parse_gpiod(raw: Any) -> HardwareResetConfig | None:
+    """``{"disableResetButton": 0 | 1}`` (Inferred name: controller DTO
+    ``ApGpiodConfig`` has one field and no ``@JsonProperty``)."""
+    if raw is None:
+        return None
+    data = _require_mapping(raw, "gpiod")
+    return HardwareResetConfig(disable_reset_button=bool(_optional_bool(data.get("disableResetButton"))))
 
 
 def _parse_snmp(raw: Any) -> SnmpConfig | None:

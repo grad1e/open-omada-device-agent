@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Disable Hardware Reset (Config → General). The agent reports component `gpiod`, and the controller then shows the option. When it is on, the reset button does nothing. The original handler is kept and put back when the option is turned off. `OMADA_CAP_DISABLE_HARDWARE_RESET=false` turns this off.
 - Guest Log Out. A guest on the portal network who opens the controller's
   logout domain (default `http://portal.tplink.net/portal/logout`) is sent
   to the controller's Log Out page, as on an EAP. The agent answers the
