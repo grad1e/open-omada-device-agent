@@ -1547,10 +1547,7 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
-1. L3 accessibility (`l3Access`): list the component and, when it is off, answer the logout page only for the AP's own subnets (est. 1 h). See [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
-2. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
-3. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
-4. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
 
 Lab with a phone:
 
@@ -1558,6 +1555,7 @@ Lab with a phone:
 2. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
 3. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
 4. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+5. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1581,6 +1579,7 @@ Needs other gear, or waits on someone else:
 2. [Radio mapping on other boards](#radio-mapping-on-other-boards) and [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh): other OpenWrt boards.
 3. [RADIUS MAC authentication formats](#radius-mac-authentication-formats) and [RadSec](#radsec).
 4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
+5. Driver counters the Jio's mt76 driver does not give: `txFP`/`txRP` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
 
 Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
 
@@ -1619,7 +1618,6 @@ Items that need a phone, a VLAN uplink or a switch come next.
 - [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
 - [INFORM timing and shape (match the EAP225)](#inform-timing-and-shape-match-the-eap225)
 - [INFORM differences from the EAP225](#inform-differences-from-the-eap225)
-- [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec)
 - [Ping-Pong Suppression](#ping-pong-suppression)
 - [AI Roaming](#ai-roaming)
 - [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
@@ -1793,7 +1791,7 @@ What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v 
 
 ### Guest logout (portal logout domain)
 
-Status: ✅ for a guest on the Jio's own guest network (Validated: home Jio, 2026-12-12). `l3Access` is still open, see the end.
+Status: ✅ for a guest on the Jio's own guest network (Validated: home Jio, 2026-12-12).
 
 What the agent does (`portal_logout.py`, `OMADA_CAP_PORTAL_LOGOUT`, on by default with openNDS and a guest network):
 
@@ -1851,9 +1849,7 @@ How it was tested (Validated: home Jio .7, 2026-12-12, controller 6.3.0.112, ope
 
 Not tested: a RADIUS or local user portal, and a guest who reaches the AP from another subnet.
 
-What is left (est. 1 h):
-
-1. List `l3Access` and, when it is off, keep the logout page to the AP's own subnets.
+What is left: nothing. `l3Access` is not needed, see [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
 
 ### Client steering (`usteer`) for Load Balance
 
@@ -1948,7 +1944,7 @@ Why it is parked:
 What would unblock it:
 
 - Speed test: mesh support first.
-- L3 accessibility: nothing. Guest logout is done, so it can be built now (est. 1 h).
+- L3 accessibility: not needed (decided 2026-12-13). Off means the logout page answers only clients on the AP's own subnet. The agent already works that way: the listener is on the guest gateway, and only the guest zone may reach it. On only matters for portal guests on another subnet. Portal SSIDs always join the AP's own guest network, so that does not happen. Listing `l3Access` with an "on" that changes nothing would break Rule 3, so the agent does not list it.
 
 ### SET keys not seen yet
 
@@ -2087,12 +2083,11 @@ What would unblock it:
 
 ### Band steering records (`bSteerRec`)
 
-Why it is parked:
+Closed (2026-12-13): nothing to build.
 
-- An EAP225 sends `bSteerRec` about every 5 minutes, always as `[]` so far (Observed: lab, 2026-12-09). The DTO holds `[{mac, ssid, count}]`.
-- The agent has no band steering yet, so it has nothing to report. `roamRec` is built: see [Inform](#inform).
-
-What would unblock it (est. 30 min test, then 1 h): turn Band Steering on for an EAP and see whether it ever sends a non-empty `bSteerRec`.
+- An EAP225 sends `bSteerRec` about every 5 minutes, always as `[]` (Observed: lab, 2026-12-09). The DTO holds `[{mac, ssid, count}]`.
+- With site Band Steering on ("Prefer 5 GHz", `bandSteering.mode` 1), the home EAP650s and EAP225 sent `bSteerRec` 266 times from 2026-12-12 13:38 to 2026-12-13 11:54, and every one was `[]` (Observed: home controller log, 6.3.0.112).
+- The agent does not send the key. Sending `[]` would change nothing the controller shows. If an EAP is ever seen sending a non-empty list, map usteer's steering events to it.
 
 ### Ping-Pong Suppression
 
