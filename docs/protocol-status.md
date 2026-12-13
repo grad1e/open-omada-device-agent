@@ -1547,7 +1547,7 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
-1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: a capture with the internet up showed no probes. Next, cut the lab internet while capturing (est. 30 min).
 
 Lab with a phone:
 
@@ -2316,7 +2316,10 @@ carries VLANs. Run them on a lab controller, never a production one.
 ### Conditional SSID Broadcast Control
 
 - The agent's version is built from the UI text (see [Conditional SSID Broadcast](#conditional-ssid-broadcast)). On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
-- Capture what the EAP sends to check connectivity, and change the agent's checks to match (est. 20 min, plus 30 min for the change).
+- Capture what the EAP sends to check connectivity, and change the agent's checks to match.
+- Captured 2026-12-13 (Observed: lab EAP225-Outdoor v3, controller 6.3.0.112, Tools → Packet Capture on its wired port, 300 s, PpskTest with Conditional SSID Broadcast on, Internet, Up Delay 41 s, Down Delay 50 s, lab internet up): the EAP225 sent only its controller traffic (TCP 29814), LLDP, IPv6 multicast reports and one ARP reply. It sent no ping, DNS or HTTP, and nothing to its gateway.
+- So with the link up, an EAP's check does not send a probe at least every 300 s. It may watch its controller connection or its link state, or probe less often (Inferred). The agent's 5 s pings are more active than the EAP's, which is harmless.
+- Next (est. 30 min, needs control of the lab gateway's internet link): cut the internet while capturing for 300 s, and see what the EAP sends and when its SSID goes off.
 
 ### Radio mapping on other boards
 
