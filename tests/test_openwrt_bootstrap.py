@@ -181,6 +181,10 @@ def test_bootstrap_starts_opennds_when_base_config_is_already_current():
                 "get",
                 "opennds.@opennds[0].allow_preemptive_authentication",
             ): CommandResult(returncode=0, stdout="0\n"),
+            ("uci", "-q", "show", "opennds.@opennds[0].users_to_router"): CommandResult(
+                returncode=0,
+                stdout="opennds.cfg01.users_to_router='allow udp port 53' 'allow udp port 67'\n",
+            ),
         }
     )
     bootstrap = OpenWrtStartupBootstrap(
@@ -660,3 +664,92 @@ def test_apply_wifi_country_uses_the_given_country_not_the_configured_one():
     assert "set wireless.radio0.country='DE'" in batch
     assert "set wireless.radio1.country='DE'" in batch
     assert (("wifi", "reload"), None) in runner.calls
+
+
+def _guest_opennds_runner(extra=None):
+    responses = {
+        ("uci", "-q", "get", "opennds.@opennds[0]"): CommandResult(returncode=0, stdout="opennds\n"),
+        ("ip", "-4", "route", "show", "default"): CommandResult(
+            returncode=0, stdout="default via 192.0.2.1 dev br-lan\n"
+        ),
+    }
+    responses.update(extra or {})
+    return BootstrapRunner(responses=responses)
+
+
+def _apply_guest_opennds(runner):
+    return OpenWrtStartupBootstrap(
+        runner, config=OpenWrtBootstrapConfig(ensure_lan=False, opennds_interface="br-guest")
+    ).apply(_caps(has_opennds=True))
+
+
+def test_bootstrap_gives_guests_dns_and_dhcp_on_the_ap_but_not_ssh_or_https():
+    runner = _guest_opennds_runner(
+        {
+            ("uci", "-q", "show", "opennds.@opennds[0].users_to_router"): CommandResult(
+                returncode=0,
+                stdout=(
+                    "opennds.cfg01.users_to_router='allow tcp port 22' 'allow tcp port 443' "
+                    "'allow udp port 53'\n"
+                ),
+            )
+        }
+    )
+    _apply_guest_opennds(runner)
+
+    payload = _batch_payloads(runner)[0]
+    assert "del_list opennds.@opennds[0].users_to_router='allow tcp port 22'" in payload
+    assert "del_list opennds.@opennds[0].users_to_router='allow tcp port 443'" in payload
+    assert "add_list opennds.@opennds[0].users_to_router='allow udp port 67'" in payload
+    assert "add_list opennds.@opennds[0].users_to_router='allow udp port 53'" not in payload
+
+
+def test_bootstrap_loads_the_guest_guard_table():
+    runner = _guest_opennds_runner()
+    _apply_guest_opennds(runner)
+
+    written = [text for command, text in runner.calls if command[0] == "tee"]
+    assert len(written) == 1
+    table = written[0]
+    assert "delete table inet openomada_guest_guard" in table
+    assert 'iifname != "br-guest" accept' in table
+    assert "udp dport { 53, 67, 547 } accept" in table
+    assert "tcp dport { 53, 2050, 2080 } accept" in table
+    assert "drop" in table
+    assert (
+        ("nft", "-f", "/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft"),
+        None,
+    ) in runner.calls
+
+
+def test_bootstrap_does_not_rewrite_an_unchanged_guest_guard_file():
+    first = _guest_opennds_runner()
+    _apply_guest_opennds(first)
+    table = next(text for command, text in first.calls if command[0] == "tee")
+
+    runner = _guest_opennds_runner(
+        {
+            ("cat", "/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft"): CommandResult(
+                returncode=0, stdout=table
+            )
+        }
+    )
+    _apply_guest_opennds(runner)
+
+    assert not [command for command, _ in runner.calls if command[0] == "tee"]
+    assert any(command[0] == "nft" for command, _ in runner.calls)
+
+
+def test_bootstrap_adds_no_guest_guard_when_opennds_guards_the_lan_bridge():
+    runner = _guest_opennds_runner(
+        {
+            ("ip", "-4", "route", "show", "default"): CommandResult(
+                returncode=0, stdout="default via 198.51.100.1 dev wan\n"
+            )
+        }
+    )
+    OpenWrtStartupBootstrap(runner, config=OpenWrtBootstrapConfig(ensure_lan=False)).apply(
+        _caps(has_opennds=True)
+    )
+
+    assert not [command for command, _ in runner.calls if command[0] in ("tee", "nft")]

@@ -1548,19 +1548,19 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
 1. L3 accessibility (`l3Access`): list the component and, when it is off, answer the logout page only for the AP's own subnets (est. 1 h). See [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
-2. Guests can reach the AP's SSH (TCP 22) and HTTPS (TCP 443). openNDS's default `users_to_router`, which the agent writes when the list is empty, allows them. Keep only DNS, DHCP and the logout port (est. 1 h). See [Guest logout](#guest-logout-portal-logout-domain).
-3. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap) (est. 1 to 2 h).
-4. [Full sync reloads Wi-Fi with no change](#full-sync-reloads-wi-fi-with-no-change) (est. 2 h with tests).
-5. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
-6. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
-7. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
-8. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
+2. [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap) (est. 1 to 2 h).
+3. [Full sync reloads Wi-Fi with no change](#full-sync-reloads-wi-fi-with-no-change) (est. 2 h with tests).
+4. [Other client keys](#other-client-keys) (est. 1 to 2 h each), [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras) and [Other `connRec` records](#other-connrec-records). Some need a driver counter the Jio does not have.
+5. [Disable Hardware Reset](#disable-hardware-reset) (est. 1 h research, then 2 h).
+6. [Band steering records (`bSteerRec`)](#band-steering-records-bsteerrec): turn Band Steering on for the EAP225 and watch for a non-empty list (est. 30 min, then 1 h).
+7. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: capture its connectivity checks (est. 20 min, plus 30 min for the change).
 
 Lab with a phone:
 
-1. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
-2. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
-3. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+1. Guest guard: on a portal SSID, check the login page loads and SSH and HTTPS to the AP fail (est. 15 min). See [Guest logout](#guest-logout-portal-logout-domain).
+2. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
+3. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
+4. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1803,7 +1803,7 @@ What the agent does (`portal_logout.py`, `OMADA_CAP_PORTAL_LOGOUT`, on by defaul
 
 - It keeps the `token` and `ssid` of each guest from the controller's login message (type 128 `authedUsers`, `rst` 1). It forgets them when the guest is logged out (`rst` 0 or `clientOperation` 3). They are kept in memory only.
 - dnsmasq answers the logout domain with the guest gateway address (uci `dhcp.openomada_logout`, a `domain` section). The domain comes from `controllerSetting.logoutDomain` in a SET, and is `portal.tplink.net` until one arrives.
-- A firewall redirect (`firewall.openomada_guest_logout_dnat`) sends guest TCP port 80 for the gateway address to port 2080. A rule (`openomada_guest_logout`) lets guests reach port 2080. openNDS gets `allow tcp port 2080` in `users_to_router`. When that list was empty, the agent also writes openNDS 10.3.1's defaults (UDP 53 and 67, TCP 22 and 443), so nothing else changes. openNDS restarts once, when the rule is first added. That logs guests out (Inferred).
+- A firewall redirect (`firewall.openomada_guest_logout_dnat`) sends guest TCP port 80 for the gateway address to port 2080. A rule (`openomada_guest_logout`) lets guests reach port 2080. openNDS gets `allow tcp port 2080` in `users_to_router`, next to UDP 53 and 67 (see "What guests can reach on the AP" below). openNDS restarts once, when the list changes. That logs guests out (Inferred).
 - A small HTTP listener on the gateway address, port 2080, answers `/portal/logout`. It finds the guest's MAC in the ARP table and redirects to `http://<controller>:<portal port>/portal/logout` with `clientMac`, `apMac`, `ssid` and `cliToken`.
 - It does not send `vid`. The controller compares `vid` with the guest's login record, which has none for an AP guest, so even `vid=0` failed with "Failed to verify logout info and client info" (Observed: home Jio, 6.3.0.112). A guest it has no token for gets a 503 page that says to log in again.
 - The query names are the ones the controller's logout page reads (Inferred: controller 6.3.0.112 web code). The page posts them to `/portal/doLogout`, where `cliToken` is checked.
@@ -1815,6 +1815,13 @@ Known limits:
 - HTTPS to the logout domain is not answered.
 - Turning `OMADA_CAP_PORTAL_LOGOUT` off later does not remove the DNS record, the firewall sections or the openNDS rule.
 - With Android Private DNS on, the phone does not ask the AP for the logout domain (Observed with a real EAP too).
+
+What guests can reach on the AP:
+
+- openNDS adds an accept for all guest traffic at the top of fw4's guest input chain, so the zone's REJECT no longer applies. While it runs, its `users_to_router` list decides what guests reach on the AP. openNDS 10.3.1's default list allows SSH (TCP 22) and HTTPS (TCP 443). When openNDS stops, its accept stays, so guests could reach every service on the AP (Observed: lab Jio, 2026-12-13).
+- The agent now keeps `users_to_router` to UDP 53 (DNS), UDP 67 (DHCP) and the logout port. It removes TCP 22 and 443 from a list it wrote before.
+- It also loads its own nftables table, `inet openomada_guest_guard`. The table drops guest traffic to the AP except ICMP, DNS, DHCP, DHCPv6 and the openNDS and logout ports. A drop in any nftables chain is final, so this holds even when openNDS stops. The file is `/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft`, so fw4 loads it again on each reload and at boot.
+- Tested (lab Jio, 2026-12-13): the table loads, fw4 reports "Automatically including" the file on reload, and the agent kept reporting. Not tested: a guest phone trying SSH, HTTPS and the login page through it. The Jio has no network namespaces to fake a guest. Next lab visit with a phone (est. 15 min): join a portal SSID, check the login page loads, and check that SSH and HTTPS to the guest gateway fail.
 
 Background:
 
