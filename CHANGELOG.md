@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Forget in the controller now resets the AP to factory state, as an EAP does: open `Omada_2.4GHz_...` and `Omada_5GHz_...` SSIDs, LAN on DHCP with the fallback 192.168.0.254, controller settings removed, then a reboot. The root password, SSH and the agent stay. `OMADA_CAP_FACTORY_RESET=false` turns it off.
 - Disable Hardware Reset (Config → General). The agent reports component `gpiod`, and the controller then shows the option. When it is on, the reset button does nothing. The original handler is kept and put back when the option is turned off. `OMADA_CAP_DISABLE_HARDWARE_RESET=false` turns this off.
 - Guest Log Out. A guest on the portal network who opens the controller's
   logout domain (default `http://portal.tplink.net/portal/logout`) is sent

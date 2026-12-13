@@ -15,6 +15,7 @@ from .inform_watchdog import InformWatchdog
 from .adapters.inbound.ecsp.crypto import calculate_md5_hash_auth, upper_md5
 
 from .adapters.inbound.ecsp.tls import open_ecsp_tls
+from .adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from .adapters.inbound.ecsp.protocol import (
     CipherType,
     MessageType,
@@ -354,6 +355,19 @@ class _SeqCounter:
 
 
 SESSION_SEQ = _SeqCounter()
+
+
+def _reset_after_forget(msg_type: int, services: Any) -> bool:
+    """Start the factory reset after a resetting Forget; True when started.
+
+    ``FORGET_REQUEST_NO_RESET`` leaves the AP as it is, as its name says.
+    """
+    factory_reset = getattr(services, "factory_reset", None)
+    if msg_type != int(MessageType.FORGET_REQUEST) or factory_reset is None:
+        return False
+    return factory_reset.request(
+        lambda body: services.configuration.execute(parse_config_body(body)).applied
+    )
 
 
 def run_v2_adoption(
@@ -924,6 +938,7 @@ def run_v2_adoption(
                     services=services,
                 )
                 cleared = services.state_repository.clear()
+                _reset_after_forget(msg_type, services)
                 log.warning(
                     "Controller sent %s; replied with %s, cleared managed state=%s and ending session",
                     message_type_name(msg_type),

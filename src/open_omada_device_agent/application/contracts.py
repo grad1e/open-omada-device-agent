@@ -40,6 +40,8 @@ class PlatformCapabilities:
     supports_dynamic_vlan: bool = False
     supports_ppsk: bool = False
     supports_reboot: bool = False
+    # Reset to factory state after a resetting Forget, as an EAP does.
+    supports_factory_reset: bool = False
     supports_management_vlan: bool = False
     supports_portal: bool = False
     # Guest Log Out at the controller's logout domain (portal_logout.py).

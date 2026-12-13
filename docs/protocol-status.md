@@ -762,7 +762,26 @@ Status: 🟡
 
 Status: ✅
 
-- `FORGET_REQUEST` and its no-reset variant are ACKed, and both clear the local reconnect state. Neither undoes the configuration: after a Forget the AP keeps its SSIDs and other settings. See [Reset on Forget](#reset-on-forget).
+- `FORGET_REQUEST` and its no-reset variant are ACKed, and both clear the local reconnect state.
+- `FORGET_REQUEST` (the resetting kind) also resets the AP to factory state, as an EAP does (`OMADA_CAP_FACTORY_RESET`, on with OpenWrt, `factory_reset.py`). A few seconds after the answer, the agent:
+  1. Applies a factory SET through the normal SET path: a full sync with one open SSID per band, `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`, bridged to the LAN. Every SSID the controller made is removed, with its PPSK, portal, VLAN, schedule and MAC filter settings.
+  2. Sets the LAN to DHCP with the EAP's fallback 192.168.0.254/24, and turns the management VLAN off. This skips the IP Settings rollback, because there is no controller to confirm against. The reboot applies it.
+  3. Deletes the files that keep controller settings: ACL, URL filter, client blocks, client and SSID rate limits, PPSK, roaming, Wi-Fi country and the Device Account. The Device Account goes back to the one in `.env`.
+  4. Reboots. Rules loaded at run time (ACL, URL filter, rate limits) are gone after it.
+- It keeps the OpenWrt root password, SSH, the agent, its `.env` and other OpenWrt interfaces (Rule 5).
+- `FORGET_REQUEST_NO_RESET` keeps everything, as its name says.
+- After the reboot the agent sends discovery with `isFactory` true, as before.
+- Validated (lab Jio, Controller 6.3.0.112, 2026-12-13): Forget at 21:09. The Jio rebooted and was back at the same address about 2 minutes later. Only `Omada_2.4GHz_876DC0` and `Omada_5GHz_876DC0` were on air, open. The LAN was on DHCP with the fallback, and only the wireless state and the device MAC files were left. The controller listed it as Pending, and Adopt with admin / admin brought back the site's SSIDs. No errors on the Jio or the controller.
+- Not done: radio settings (channel, width, power) stay as the controller left them (an EAP likely resets them too, Inferred). The time zone, LED, SNMP and LLDP settings also stay until the controller sends them again. The factory controller id (MD5 of `default`) is not sent; the agent's discovery with empty ids already shows as Pending.
+- What a real EAP225 does after a Forget:
+  - A Forget click sends `FORGET_REQUEST` (type 16384), the resetting kind. A real EAP then resets to factory defaults. The lab EAP225 came back with two open SSIDs, `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`, with no encryption (Observed: lab, Controller 6.3.0.112, EAP225 5.3.2, 2026-12-12).
+  - Second Forget, 2026-12-13 (Observed: lab EAP225, Controller 6.3.0.112, captured from the lab Jio on the same LAN):
+    - The controller sent `FORGET_REQUEST` and logged `isResetConfig=true`. The EAP's managed SSIDs were gone 30 to 50 s later, and it was back on the LAN after about 25 s.
+    - It asked for an address with a fresh DHCP Discover, not a renew, and got its old lease back. The request asks for option 43 and option 138 (the controller address), sends option 60 `Omada Wireless EAP225-Outdoor`, and sends the host name `<model>-<MAC>`.
+    - About 85 s after the Forget it began UDP discovery to 255.255.255.255 port 29810, every 10 s. The body has `isFactory` true, its IP address and netmask, the name `<model>-<MAC>`, and the factory controller id `c21f969b5f03d33d43e04f8f136e7682` (the MD5 of `default`) in `dest` and `controllerSetting`.
+    - At the same time it started the open `Omada_5GHz_<...>` SSID again.
+    - So a reset EAP takes DHCP, and its discovery tells the controller which subnet it is on. If no DHCP server answers, an EAP falls back to 192.168.0.254 (the default shown in its IP settings, Inferred: not tested).
+    - It did not show as Pending on the lab controller, because Docker on the Mac does not pass LAN broadcasts on. A small relay on the lab Jio sent its discovery to the controller as unicast with the EAP's own source address. The controller then listed it as Pending, and Adopt worked with no password typed.
 
 ### GET
 
@@ -1549,6 +1568,10 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-13).
 
+Lab, with Daryl there (a cable to the Mac in case the Jio drops off):
+
+1. [FORGET](#forget): a fresh install goes straight to factory state, so the setup wizard needs no network questions (est. half a day, then 1 h on a freshly reset Jio).
+
 Lab with a phone:
 
 1. Guest guard: on a portal SSID, check the login page loads and SSH and HTTPS to the AP fail (est. 15 min). See [Guest logout](#guest-logout-portal-logout-domain).
@@ -1566,10 +1589,9 @@ Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 Needs the owner's decision first:
 
 1. [Remote terminal](#remote-terminal): build it or not.
-2. [Reset on Forget](#reset-on-forget): reset to defaults as an EAP does (est. 1 day with a lab test).
-3. Non-Stick changes: back off after a client refuses, and try the client's own pick first (est. 1 to 1.5 h each).
-4. [Ping-Pong Suppression](#ping-pong-suppression) and [AI Roaming](#ai-roaming): what to build is Unknown.
-5. [Switch and other device profiles](#switch-and-other-device-profiles) (est. 1 day, needs a switch).
+2. Non-Stick changes: back off after a client refuses, and try the client's own pick first (est. 1 to 1.5 h each).
+3. [Ping-Pong Suppression](#ping-pong-suppression) and [AI Roaming](#ai-roaming): what to build is Unknown.
+4. [Switch and other device profiles](#switch-and-other-device-profiles) (est. 1 day, needs a switch).
 
 Needs other gear, or waits on someone else:
 
@@ -1720,27 +1742,6 @@ Status: done.
 - Not done: the agent does not send the empty type 352 after a type 128 that has no `seq`, as the EAP does. The controller has not been seen to need it.
 - Validated (home Jio, Controller 6.3.0.112, 2026-12-12, one phone already logged in at the controller): the phone's openNDS session on the Jio was cleared by hand, then the phone turned Wi-Fi off and on. It joined at 15:07:34 and openNDS held it at the portal at 15:07:35. The agent sent type 64 at 15:07:36.087 and the controller answered `rst` 1 15 ms later. openNDS let the phone through at 15:07:36, with no login.
 - Observed: after `ndsctl deauth` by hand, a phone that stays connected is not picked up by openNDS again until it rejoins. That only happens with a manual logout.
-
-### Reset on Forget
-
-Why it is parked:
-
-- A Forget click sends `FORGET_REQUEST` (type 16384), the resetting kind. A real EAP then resets to factory defaults. The lab EAP225 came back with two open SSIDs, `Omada_2.4GHz_<last 6 of MAC>` and `Omada_5GHz_<...>`, with no encryption (Observed: lab, Controller 6.3.0.112, EAP225 5.3.2, 2026-12-12).
-- Second Forget, 2026-12-13 (Observed: lab EAP225, Controller 6.3.0.112, captured from the lab Jio on the same LAN):
-  - The controller sent `FORGET_REQUEST` and logged `isResetConfig=true`. The EAP's managed SSIDs were gone 30 to 50 s later, and it was back on the LAN after about 25 s.
-  - It asked for an address with a fresh DHCP Discover, not a renew, and got its old lease back. The request asks for option 43 and option 138 (the controller address), sends option 60 `Omada Wireless EAP225-Outdoor`, and sends the host name `<model>-<MAC>`.
-  - About 85 s after the Forget it began UDP discovery to 255.255.255.255 port 29810, every 10 s. The body has `isFactory` true, its IP address and netmask, the name `<model>-<MAC>`, and the factory controller id `c21f969b5f03d33d43e04f8f136e7682` (the MD5 of `default`) in `dest` and `controllerSetting`.
-  - At the same time it started the open `Omada_5GHz_<...>` SSID again.
-  - So a reset EAP takes DHCP, and its discovery tells the controller which subnet it is on. If no DHCP server answers, an EAP falls back to 192.168.0.254 (the default shown in its IP settings, Inferred: not tested).
-  - It did not show as Pending on the lab controller, because Docker on the Mac does not pass LAN broadcasts on. A small relay on the lab Jio sent its discovery to the controller as unicast with the EAP's own source address. The controller then listed it as Pending, and Adopt worked with no password typed.
-- The agent only clears its reconnect state and starts discovery again. The SSIDs and every other setting the controller made stay on the AP (Observed: lab Jio, same day).
-- Parked by Daryl (2026-12-12) until there is time. One open choice: after the reset, broadcast no SSIDs, or open `Omada_...` SSIDs bridged to the LAN as an EAP does.
-
-What would unblock it (est. 1 day with a lab test):
-
-1. Daryl picks the Wi-Fi behaviour above. Also: put LAN back to DHCP, and send `isFactory` true after the reset. Sending the factory id (MD5 of `default`) as the EAP does may not be needed: the agent's discovery with empty ids already shows as Pending (Unknown whether the controller treats them differently).
-2. On `FORGET_REQUEST` only (not the no-reset variant), undo what the controller set: SSIDs, PPSK, portal, ACL, rate limits, URL filter, client blocks, Option 82, management VLAN, IP settings (back to DHCP), the device account, and the agent's state files. Keep the OpenWrt root password, SSH, the agent and its `.env` (Rule 5).
-3. Add an `OMADA_CAP_*` switch to turn the reset off.
 
 ### Non-Stick removal after an accepted roam
 
