@@ -1548,6 +1548,8 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
 1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) on the EAP225: a capture with the internet up showed no probes. Next, cut the lab internet while capturing (est. 30 min).
+2. `lanMCastStat`: stop counting STP and LLDP frames as `other_mcast` (est. 30 min). See [Inferred INFORM and sync details](#inferred-inform-and-sync-details-check-on-an-eap650).
+3. Failed SET reply on the EAP225: send a SET it refuses and read the reply (est. 15 min). Same section.
 
 Lab with a phone:
 
@@ -1562,7 +1564,6 @@ Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 1. [Controller in another subnet](#controller-in-another-subnet): the gateway sends DHCP option 138 (est. 30 min).
 2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk test first.
 3. [SSID VLAN pools](#ssid-vlan-pools) and [DHCP Option 82](#dhcp-option-82) on a real EAP (est. 20 min each).
-4. [Inferred INFORM and sync details](#inferred-inform-and-sync-details-check-on-an-eap650): read the home EAP650's INFORMs in the controller log. No one needs to be at home.
 
 Needs the owner's decision first:
 
@@ -2333,13 +2334,16 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Inferred INFORM and sync details: check on an EAP650
 
-These are built from the lab EAP225 and the controller code, and labelled Inferred. A second EAP (the home EAP650) would confirm them. Read its INFORMs in the controller log as in [lab testing](lab-testing.md). Each check takes 5 to 15 minutes.
+These are built from the lab EAP225 and the controller code. The home controller log (6.3.0.112, 2026-12-12 and 2026-12-13, about 33,000 INFORMs from two EAP650s, an EAP225-Outdoor and three Jios) settled some of them. Read the INFORMs as in [lab testing](lab-testing.md).
 
-- `deviceInfo.temp` order (CPU, 2.4 GHz, 5 GHz): see which entries the EAP650 fills. If its CPU and both radios have sensors, warm one radio with traffic and see which entry rises.
-- `deviceInfo.txRate`/`rxRate` unit (bytes per second): compare them with the change in its `radioTraffic` byte counters between two INFORMs while a client downloads at a steady rate.
-- `cfgResults`: when the EAP sends it besides after a lost SET reply. The EAP225 also sent one entry with no `sequenceId` and all sections. Inferred: that was a rebuild result, as the EAP650 sends one after a rebuild with config (see [Session rebuild](#session-rebuild)).
-- SET reply on a failed SET: the error code per section and whether failed and good sections can mix. Send a SET the EAP refuses (for example a channel it does not have) and read the reply.
-- `lanMCastStat`: which frames it counts. Send a known number of mDNS and SSDP packets on the LAN and compare the counts.
+- Open: `deviceInfo.temp` order (CPU, 2.4 GHz, 5 GHz). The EAP650 sends no `temp` key at all, and the EAP225-Outdoor fills only the third entry (Observed: home). So the order needs a model that fills all three. Wait for one.
+- Open: SET reply on a failed SET: the error code per section and whether failed and good sections can mix. The home controller is read only, so do it on the lab EAP225: send a SET it refuses (for example a channel it does not have) and read the reply (est. 15 min).
+- Done: `deviceInfo.txRate`/`rxRate` are bytes per second. Over 1,320 pairs of EAP650 INFORMs, the average `txRate` was 0.77 times the byte rate from the change in its `radioTraffic` counters, and `rxRate` 0.34 times. On the EAP225-Outdoor the ratios were 1.68 and 1.01. Bits per second would give about 8 (Observed: home). `txRate` follows the Wi-Fi send direction (to clients). The rates are a short snapshot, so single INFORMs vary a lot.
+- Done: `cfgResults`. The EAP650s sent it only at the start of a session: 5 times, each right after a reconnect, never after a plain SET (Observed: home). It holds the last 3 SET results (`sequenceId`, the sections, `configVersion`, `errcode`), even ones the controller had already answered. After a rebuild one of the 3 entries held every section, which confirms the rebuild result. The EAP225-Outdoor and the switch do the same. The agent sends only the results the controller has not answered (see `set_results.py`). Whether the controller needs the answered ones is Unknown.
+- Done: `lanMCastStat`. Over 8 hours with no restarts, the three Jios matched the EAPs within a few percent for ARP, IGMP, IPv4 DHCP, NS/NA and RS/RA (Observed: home). No device counted MLD or SSDP in that time. Two differences:
+  1. `other_mcast`: each Jio counted about 14,400, the EAPs 8 to 178. A capture on Jio .8's uplink showed the switch sends an STP frame (to `01:80:c2:00:00:00`) every 2 seconds, which is 14,400 in 8 hours, and LLDP about every 30 seconds. So an EAP does not count these link-local frames, and the agent does (Observed). Fix: skip destinations `01:80:c2:00:00:00` to `01:80:c2:00:00:0f` before the `other_mcast` rule (est. 30 min with a lab check).
+  2. `other_bcast`: the EAPs counted about 87,000, each Jio about 58,000. The gap is usteerd's peer broadcasts (UDP 16720, one per second from each Jio). An EAP hears all three Jios, and a Jio hears only the other two, because the agent counts frames coming in. Not a bug.
+  - mDNS counts differ between the EAPs too, so they cannot be compared.
 - Done: `wSettings.region`. The EAP650 also sends 841 (Observed: home, 2026-12-12), so it is not tied to the EAP225's US model.
 - Done: `radioTraffic` on Wi-Fi 6, see [INFORM differences from the EAP225](#inform-differences-from-the-eap225) item 2.
 - Done: `wSettings.txR` on Wi-Fi 6 at 80 MHz (5 GHz) matches the agent. Other widths not seen yet.
