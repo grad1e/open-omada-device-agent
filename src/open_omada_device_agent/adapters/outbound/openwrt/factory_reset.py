@@ -64,7 +64,7 @@ START_DELAY_SECONDS = 3.0
 
 
 def factory_ssid_name(prefix: str, mac: str) -> str:
-    """``Omada_5GHz_1F34BD``: the prefix and the last six hex digits of the MAC.
+    """``Omada_5GHz_CCDD01``: the prefix and the last six hex digits of the MAC.
 
     The EAP225 used its radio's MAC. The agent uses the AP MAC it reports
     (Inferred: close enough to tell APs apart).
