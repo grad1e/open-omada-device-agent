@@ -1578,46 +1578,7 @@ Needs other gear, or waits on someone else:
 4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
 5. Driver counters the Jio's mt76 driver does not give: `txFP`/`txRP` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
 
-Parity order. These can be closed with the lab controller's `server.log` and the lab EAP225 alone, with no phone and no extra gear. Do them first, one PR each:
-
-1. Done 2026-12-11: [INFORM differences from the EAP225](#inform-differences-from-the-eap225). `txR` and the `radioTraffic` retry and drop counters are done. `lanTraffic` `rxRP`/`txRP` are done. The `roaming` key is parked with AI Roaming. `connRec` `wpaMode`/`8021XMethod` need nothing. The INFORM list is done. Next in the parity order: GET and NOTIFY.
-2. Done 2026-12-11: [GET and NOTIFY from the controller](#get-and-notify-from-the-controller). Nothing to change for GET and NOTIFY. It found three messages an EAP sends that the agent does not: the portal query, the config request and the link-state REPORT (Parked below).
-3. Done 2026-12-12: WLAN schedule while the controller is down. The EAP225 keeps its schedule, and now the agent does too (see [WLAN schedule](#wlan-schedule)).
-4. Done 2026-12-12: EAP ACL IPv6 rules and port groups, sent by the controller and loaded on the Jio (see [EAP ACL](#eap-acl)).
-
-5. Done 2026-12-12: the six never-captured SET keys an EAP683 UR can get (see [SET keys not seen yet](#set-keys-not-seen-yet)). Packet capture is now built (see [Packet Capture](#packet-capture)). The remote terminal and mesh are parked below.
-
-Items that need a phone, a VLAN uplink or a switch come next.
-
-- [GET and NOTIFY from the controller](#get-and-notify-from-the-controller)
-- [Reset on Forget](#reset-on-forget)
-- [Remote terminal](#remote-terminal)
-- [Mesh](#mesh)
-
-- [Guest logout (portal logout domain)](#guest-logout-portal-logout-domain)
-- [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance)
-- [Switch and other device profiles](#switch-and-other-device-profiles)
-- [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in)
-- [Periodic rogue AP scan](#periodic-rogue-ap-scan)
-- [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode)
-- [Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare)
-- [SET keys not seen yet](#set-keys-not-seen-yet)
-- [Speed test and L3 accessibility](#speed-test-and-l3-accessibility)
-- [SSID multicast phone test](#ssid-multicast-phone-test)
-- [RADIUS MAC authentication formats](#radius-mac-authentication-formats)
-- [RadSec](#radsec)
-- [DHCP Option 82](#dhcp-option-82)
-- [SSID VLAN pools](#ssid-vlan-pools)
-- [Controller in another subnet](#controller-in-another-subnet)
-- [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam)
-- [Other `connRec` records](#other-connrec-records)
-- [Other client keys](#other-client-keys)
-- [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras)
-- [INFORM timing and shape (match the EAP225)](#inform-timing-and-shape-match-the-eap225)
-- [INFORM differences from the EAP225](#inform-differences-from-the-eap225)
-- [Ping-Pong Suppression](#ping-pong-suppression)
-- [AI Roaming](#ai-roaming)
-- [SSID options the controller does not send](#ssid-options-the-controller-does-not-send)
+Parity order: all five items that needed only the lab controller and the lab EAP225 are done (2026-12-11 to 2026-12-12): [INFORM differences from the EAP225](#inform-differences-from-the-eap225), [GET and NOTIFY from the controller](#get-and-notify-from-the-controller), the WLAN schedule while the controller is down, EAP ACL IPv6 rules and port groups, and the [SET keys not seen yet](#set-keys-not-seen-yet). The Pick-up list above links every open item.
 
 ### Controller in another subnet
 
