@@ -912,7 +912,7 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
 - Wire format (Observed: lab, 6.3.0.112, 2026-12-10): the SSID item carries `ssidCondCtrl: {ssidCtrlEnable, uplinkTrackType, upDelayTime, downDelayTime}`. Off is sent as `{"ssidCtrlEnable": false}` alone. `uplinkTrackType` 0 is Uplink and 1 is Internet. The delays are in seconds (UI: 10 to 300, default 30).
 - UI tooltips: the AP "pauses SSID broadcast" after connectivity to the uplink gateway or the internet fails, and resumes it after it recovers. Up Delay: "Resume SSID broadcast once a link remains stable for the set duration."
 - What the agent does:
-  - Every 5 s it checks the link. Uplink pings the default IPv4 gateway (Inferred: not tested on an EAP). Internet counts as up while the controller session is up, and otherwise pings 1.1.1.1 and then 8.8.8.8, where one answer is enough. This matches the EAP225, which turned an Internet-tracked SSID off only when it had lost both its controller and the internet (Observed, see [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) in Waiting for a real EAP). The session counts as up from the first INFORM_RESPONSE until it ends.
+  - Every 5 s it checks the link. Uplink pings the default IPv4 gateway and ignores the controller. That differs from the EAP225, which also counts its controller for Uplink (Observed 2026-12-13, see Waiting for a real EAP). Internet counts as up while the controller session is up, and otherwise pings 1.1.1.1 and then 8.8.8.8, where one answer is enough. This matches the EAP225, which turned an Internet-tracked SSID off only when it had lost both its controller and the internet (Observed, see [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) in Waiting for a real EAP). The session counts as up from the first INFORM_RESPONSE until it ends.
   - Once the link has failed for the Down Delay, the SSID gets `disabled` 1 and the marker `openomada_cond_off`, then `wifi reload`. Once the link has answered for the Up Delay, both are removed. The WLAN schedule and this check each keep their own marker, so the SSID comes back only when neither holds it off.
   - The SSID is fully off while paused. Its clients are disconnected, so they can move to another AP.
   - The check runs on its own thread, also while the controller is unreachable. A lock keeps it from writing UCI during a SET or the schedule tick. The pings run with the lock released, so a SET does not wait for them. A SET that rebuilds a paused SSID keeps it paused (unit tests only).
@@ -2289,7 +2289,9 @@ carries VLANs. Run them on a lab controller, never a production one.
   | up | down | on (4 min) |
   | down | down | off within about a minute |
 
-- Done 2026-12-13: the agent now counts the controller session as up for Internet tracking (see the Conditional SSID section above). Uplink tracking (type 0) is not tested on an EAP yet.
+- Done 2026-12-13: the agent now counts the controller session as up for Internet tracking (see the Conditional SSID section above).
+- Uplink test, 2026-12-13 (Observed: lab EAP225, same SSID switched to Uplink, Up Delay 41 s, Down Delay 50 s, SSID checked by BSSID every 13 to 17 s): the EAP225 was given a static address with a gateway that does not exist. With the controller reachable, the SSID stayed on for 6 minutes. The lab controller was stopped at 20:19:44 to 20:20:44, and the SSID was off at the first check after (20:20:47). The controller was started at 20:23:57, and the SSID was back at 20:24:28 with the gateway still dead.
+- So with Uplink too, a dead gateway alone does not turn the SSID off on the EAP225 while it reaches its controller. Gateway up with the controller stopped was not tested for Uplink (Inferred: SSID stays on, as with Internet). The agent still pings only the gateway for Uplink. Fix (est. 20 min): count the controller session as up for Uplink too.
 
 ### Radio mapping on other boards
 
