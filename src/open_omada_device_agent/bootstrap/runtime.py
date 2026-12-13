@@ -54,6 +54,7 @@ from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
+from ..controller_link import CONTROLLER_LINK
 from ..adapters.outbound.openwrt.uci_schedule import WlanScheduleWatch
 from ..adapters.outbound.openwrt.coa_relay import CoaRelay
 from ..adapters.outbound.openwrt.dhcp_option82 import DhcpOption82Relay
@@ -272,7 +273,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         WlanScheduleWatch(wireless.tick).start()
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
-        SsidConditionWatch(wireless.condition_tick).start()
+        SsidConditionWatch(wireless.condition_tick, controller_up=CONTROLLER_LINK.up).start()
     if capabilities.supports_radius_coa:
         # hostapd listens for CoA per SSID on local ports; the relay takes
         # requests on port 3799, also while the controller is away.

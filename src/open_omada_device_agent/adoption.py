@@ -34,6 +34,7 @@ from .inform_interval import (
     send_nothing_due,
 )
 from .rebuild import apply_rebuild, rebuild_allowed, request_rebuild
+from .controller_link import CONTROLLER_LINK
 from .set_results import SET_RESULTS
 from .adoption_messages import (
     CONFIG_OK,
@@ -775,6 +776,7 @@ def run_v2_adoption(
             if msg_type == int(MessageType.INFORM_RESPONSE):
                 inform_answered = True
                 watchdog.answered()
+                CONTROLLER_LINK.answered()
                 try:
                     SET_RESULTS.confirm(int(header.get("seq")))
                 except (TypeError, ValueError):
@@ -934,6 +936,7 @@ def run_v2_adoption(
         log.warning("ECSP TCP session ended: %s", exc)
         return AdoptionResult(managed_ready, controller_id, locals().get("username", ""), inform_answered)
     finally:
+        CONTROLLER_LINK.ended()
         SESSION_SEQ.end(seq)
         try:
             sock.close()

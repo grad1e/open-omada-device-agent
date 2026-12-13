@@ -255,3 +255,82 @@ def test_condition_tick_writes_and_reloads():
     runner.calls.clear()
     assert adapter.condition_tick(lambda section, options: None) is False
     assert ("wifi", "reload") not in runner.calls
+
+
+def _internet_watch(link, controller):
+    clock = _Clock()
+    decisions = []
+    pings = []
+
+    def apply(decide):
+        result = decide("openomada_2g_1", _section(openomada_cond_track="1"))
+        if decide.__name__ == "_decide":
+            decisions.append(result)
+        return False
+
+    watch = SsidConditionWatch(apply, clock=clock, controller_up=lambda: controller[0])
+
+    class Probe:
+        def up(self, track):
+            pings.append(track)
+            return link[0]
+
+    watch._probe = Probe()
+    return watch, clock, decisions, pings
+
+
+def test_internet_tracking_stays_up_while_the_controller_answers():
+    # EAP225: internet cut but controller reachable, SSID stayed on (Observed).
+    link, controller = [False], [True]
+    watch, clock, decisions, pings = _internet_watch(link, controller)
+    for t in (0, 30, 60, 120):
+        clock.now = t
+        watch.check()
+    assert decisions == [False, False, False, False]
+    assert pings == []  # no ping while the controller answers
+
+
+def test_internet_tracking_stays_up_on_internet_alone():
+    # EAP225: controller stopped but internet up, SSID stayed on (Observed).
+    link, controller = [True], [False]
+    watch, clock, decisions, _pings = _internet_watch(link, controller)
+    for t in (0, 30, 60, 120):
+        clock.now = t
+        watch.check()
+    assert decisions == [False, False, False, False]
+
+
+def test_internet_tracking_pauses_with_neither():
+    link, controller = [False], [True]
+    watch, clock, decisions, _pings = _internet_watch(link, controller)
+    watch.check()
+    controller[0] = False
+    clock.now = 1
+    watch.check()
+    clock.now = 51
+    watch.check()
+    assert decisions[-1] is True
+    controller[0] = True  # the controller is back: resume after the Up Delay
+    clock.now = 60
+    watch.check()
+    clock.now = 100
+    watch.check()
+    assert decisions[-1] is False
+
+
+def test_uplink_tracking_ignores_the_controller():
+    clock = _Clock()
+    decisions = []
+
+    def apply(decide):
+        result = decide("openomada_2g_1", _section())
+        if decide.__name__ == "_decide":
+            decisions.append(result)
+        return False
+
+    watch = SsidConditionWatch(apply, clock=clock, controller_up=lambda: True)
+    watch._probe = type("Probe", (), {"up": lambda self, track: False})()
+    watch.check()
+    clock.now = 60
+    watch.check()
+    assert decisions[-1] is True

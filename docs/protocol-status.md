@@ -912,7 +912,7 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
 - Wire format (Observed: lab, 6.3.0.112, 2026-12-10): the SSID item carries `ssidCondCtrl: {ssidCtrlEnable, uplinkTrackType, upDelayTime, downDelayTime}`. Off is sent as `{"ssidCtrlEnable": false}` alone. `uplinkTrackType` 0 is Uplink and 1 is Internet. The delays are in seconds (UI: 10 to 300, default 30).
 - UI tooltips: the AP "pauses SSID broadcast" after connectivity to the uplink gateway or the internet fails, and resumes it after it recovers. Up Delay: "Resume SSID broadcast once a link remains stable for the set duration."
 - What the agent does:
-  - Every 5 s it checks the link. Uplink pings the default IPv4 gateway. Internet pings 1.1.1.1 and then 8.8.8.8, and one answer is enough. Both checks are Inferred: what an EAP checks is Unknown.
+  - Every 5 s it checks the link. Uplink pings the default IPv4 gateway (Inferred: not tested on an EAP). Internet counts as up while the controller session is up, and otherwise pings 1.1.1.1 and then 8.8.8.8, where one answer is enough. This matches the EAP225, which turned an Internet-tracked SSID off only when it had lost both its controller and the internet (Observed, see [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) in Waiting for a real EAP). The session counts as up from the first INFORM_RESPONSE until it ends.
   - Once the link has failed for the Down Delay, the SSID gets `disabled` 1 and the marker `openomada_cond_off`, then `wifi reload`. Once the link has answered for the Up Delay, both are removed. The WLAN schedule and this check each keep their own marker, so the SSID comes back only when neither holds it off.
   - The SSID is fully off while paused. Its clients are disconnected, so they can move to another AP.
   - The check runs on its own thread, also while the controller is unreachable. A lock keeps it from writing UCI during a SET or the schedule tick. The pings run with the lock released, so a SET does not wait for them. A SET that rebuilds a paused SSID keeps it paused (unit tests only).
@@ -920,6 +920,7 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
 - Tested:
   - Unit tests: parsing, the checks on values, UCI lines, the delays, the schedule interplay, the probes and the UCI apply.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with Internet, Up Delay 40 s and Down Delay 50 s, the Jio's pings to 1.1.1.1 and 8.8.8.8 were blocked with nftables. The SSID went off on both bands 52 s later. After the block was lifted it came back 41 s later, with `disabled` and the marker removed. The other SSID on the radio stayed up. The controller logged no errors.
+  - Validated (lab Jio, 2026-12-13, controller session): with the Jio's pings to 1.1.1.1 and 8.8.8.8 blocked, the SSID stayed on for 90 s while the controller was connected. The lab controller was stopped, the session ended at 19:46:46, and the SSID paused 54 s later. With the pings still blocked, the controller was started again: the first INFORM_RESPONSE came at 19:48:17 and the SSID resumed 48 s later (Up Delay 41 s).
   - Validated (lab Jio, 2026-12-10, SET while paused): PpskTest paused 56 s after its pings were blocked. Changing its Up Delay in the controller sent a SET that rebuilt the SSID, and it stayed off air on both bands with the marker kept. It came back 51 s after the block was lifted.
 - Not tested: a real gateway or internet outage, and how an EAP behaves (see Waiting for a real EAP).
 - Known limits:
@@ -1545,9 +1546,7 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225):
-
-1. [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control): count the controller session as up for Internet tracking, as the EAP225 does (est. 1 h).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-13).
 
 Lab with a phone:
 
@@ -2319,7 +2318,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - So an EAP with Internet tracking does not turn the SSID off while it still reaches its controller, at least for 6.5 minutes (Observed). It may treat the controller link as its uplink check (Inferred). The agent pings 1.1.1.1 and 8.8.8.8 every 5 s, so in the same case it turns the SSID off after the Down Delay. This differs from the EAP.
 - Controller-loss test 2026-12-13, same setup with the internet still cut (Observed: lab EAP225, SSID checked by its BSSID every 12 to 15 s from the lab Jio): the lab controller was stopped at 19:11 to 19:12, and at the first check after the stop (19:12:16) the SSID was already off. The controller was started at 19:17:15, and the SSID was back at 19:18:04, about 30 s after the controller answered again, with the internet still cut. The capture was lost: a controller restart drops a capture that was not downloaded yet.
 - So the EAP225's "Internet" tracking follows its controller connection, not the internet itself (Observed for this model and firmware). It turned the SSID off within about a minute of losing the controller (Down Delay 50 s), and back on soon after the controller returned. The up delay could not be timed well with checks 12 to 15 s apart.
-- The agent differs: it pings 1.1.1.1 and 8.8.8.8 every 5 s and ignores the controller. Third test, 2026-12-13 (Observed: lab EAP225 back on DHCP with working internet): the lab controller was stopped at 19:34, and the SSID stayed on for the 4 minutes checked (every 17 s, by BSSID).
+- Third test, 2026-12-13 (Observed: lab EAP225 back on DHCP with working internet): the lab controller was stopped at 19:34, and the SSID stayed on for the 4 minutes checked (every 17 s, by BSSID).
 - Together, the three tests show the EAP225 keeps an Internet-tracked SSID on while it has its controller or the internet, and turns it off only when it has neither (Observed):
 
   | Internet | Controller | SSID |
@@ -2329,7 +2328,7 @@ carries VLANs. Run them on a lab controller, never a production one.
   | up | down | on (4 min) |
   | down | down | off within about a minute |
 
-- Fix (est. 1 h): for Internet tracking, count the AP as up while the ECSP session is up or a ping answers. Uplink tracking (type 0) is not tested on an EAP yet.
+- Done 2026-12-13: the agent now counts the controller session as up for Internet tracking (see the Conditional SSID section above). Uplink tracking (type 0) is not tested on an EAP yet.
 
 ### Radio mapping on other boards
 
