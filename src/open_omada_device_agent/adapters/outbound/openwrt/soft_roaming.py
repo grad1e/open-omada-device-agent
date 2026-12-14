@@ -81,8 +81,15 @@ UNANSWERED_REQUESTS = 3
 UNANSWERED_BACKOFF_SECONDS = 600.0
 UNANSWERED_BACKOFF_MAX_SECONDS = 3600.0
 # Forget a client's count after this long without a request, or when it
-# leaves this AP.
+# has been away from this AP for ROAMED_AWAY_SECONDS.
 UNANSWERED_FORGET_SECONDS = 7200.0
+# A client gone for less than this keeps its count. At home one phone refused
+# every request and re-joined the same AP within seconds each time, so the
+# old rule (forget on leaving) gave it 46 requests in a day (Observed: home
+# Jios, 2026-12-11). A real EAP650 on the same site sent no roam request in
+# three days, and an EAP225-Outdoor sent two (Observed: home controller,
+# `roamRec`, 2026-12-12 to 2026-12-14).
+ROAMED_AWAY_SECONDS = 600.0
 # Both in beacon intervals (about 100 ms each), as usteer sends them.
 VALIDITY_PERIOD = 100
 DISASSOC_TIMER = 100
@@ -153,6 +160,7 @@ class _Unanswered:
     count: int = 0
     last_request: float = 0.0
     wait_until: float = 0.0
+    left_at: float | None = None
 
 
 @dataclass
@@ -212,10 +220,19 @@ class NonStickPolicy:
                 requests.append(RoamRequest(iface, mac, signal, disassociate))
         for key in set(self._clients) - seen:
             del self._clients[key]
-        # A client that left this AP did roam (each AP runs its own agent),
-        # so it starts with a clean count if it comes back.
+        # A client away from this AP for ROAMED_AWAY_SECONDS did roam (each AP
+        # runs its own agent), so it starts with a clean count if it comes
+        # back. One that re-joins sooner keeps its count and its wait.
         here = {mac for _iface, mac in seen}
-        self._unanswered = {mac: entry for mac, entry in self._unanswered.items() if mac in here}
+        for mac, entry in list(self._unanswered.items()):
+            if mac not in here:
+                if entry.left_at is None:
+                    entry.left_at = now
+            elif entry.left_at is not None:
+                if now - entry.left_at >= ROAMED_AWAY_SECONDS:
+                    del self._unanswered[mac]
+                else:
+                    entry.left_at = None
         return requests
 
     def forget_clients(self) -> None:

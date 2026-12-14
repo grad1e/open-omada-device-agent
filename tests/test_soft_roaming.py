@@ -104,11 +104,23 @@ def test_the_count_follows_the_client_to_another_band():
     assert _run(policy, [-80] * 20, start=200.0, iface="phy0-ap0") == []
 
 
-def test_a_client_that_left_this_ap_starts_with_a_clean_count():
+def test_a_client_that_was_away_ten_minutes_starts_with_a_clean_count():
     policy = NonStickPolicy()
     assert _ask_times(policy, 200) == [60, 120, 180]
-    # It left (it roamed), then came back weak: asked at the usual pace.
-    assert len(_run(policy, [None] + [-80] * 14, start=300.0)) == 1
+    # Gone at 200 s (it roamed), back weak at 800 s: asked at the usual pace.
+    _run(policy, [None], start=200.0)
+    assert len(_run(policy, [-80] * 14, start=800.0)) == 1
+
+
+def test_a_client_that_rejoins_soon_keeps_its_wait():
+    policy = NonStickPolicy()
+    assert _ask_times(policy, 200) == [60, 120, 180]
+    # Gone for 10 s, then back weak (seen at home): still waiting out its
+    # 10 minutes from the third request.
+    _run(policy, [None, None], start=200.0)
+    assert _run(policy, [-80] * 60, start=210.0) == []
+    times = [t for t in range(510, 1200, 5) if policy.step(float(t), {"phy1-ap0": {MAC: _client(-80)}}, force=False)]
+    assert times == [780]
 
 
 def test_a_refused_request_does_not_count():
