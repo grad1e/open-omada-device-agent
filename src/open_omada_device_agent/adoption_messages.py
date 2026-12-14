@@ -247,7 +247,7 @@ def _section_results(
 
 
 # Keys of a REBUILD_RESPONSE that get no result of their own.
-_REBUILD_META_KEYS = frozenset({"configVersion", "errorCode", "reset"})
+_REBUILD_META_KEYS = frozenset({"configVersion", "errorCode", "errCode", "reset", "resetConfig"})
 
 
 def rebuild_result_body(
