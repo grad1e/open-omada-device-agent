@@ -1581,13 +1581,14 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-15).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225):
+
+1. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare): build TTL 1 on the SSID's IPv4 downlink, as the EAP225 does (est. 1 to 2 h). The phone check after it needs a phone hotspot and a second device (20 min).
 
 Lab with a phone:
 
-1. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
-2. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
-3. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
+1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+2. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1883,11 +1884,15 @@ Why it is parked:
 - SSID editor → Advanced → Prohibit Wi-Fi Sharing: stops connected clients from sharing the Wi-Fi onward to other devices.
 - The SSID item carries `prohibitWifiShare`. Observed: `true` when the option is on (lab, 2026-12-11), and the controller sends it to the agent too.
   - Observed (lab, 2026-12-11): turning it on sent `prohibitWifiShare: true` to the agent, which applied the SET with no error, so the controller showed it as working. The agent now refuses a SET with it on ("Prohibit Wi-Fi Sharing is not implemented"), so the controller shows the SSID as failed instead.
-- How an EAP enforces it (for example by dropping traffic whose TTL shows it was forwarded by a client) is Unknown. The EAP225's command line showed no change (see [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) under Waiting).
+- How an EAP enforces it (Validated: lab EAP225-Outdoor v3, controller 6.3.0.112, 2026-12-15): the EAP sets the TTL of every IPv4 packet it sends to clients on that SSID to 1. A client gets its own packets. A client that shares the Wi-Fi as a hotspot must lower the TTL to pass a packet on, so the packet dies there.
+  - Test: an open SSID on the EAP225 only. Phone A (mobile data off) joined it and ran a hotspot, and device B joined the hotspot. With the option off, B loaded sites and a speed test. With it on, A kept working and B loaded nothing.
+  - Packet capture on the EAP225 (Packet Capture tool, 5 GHz, option on): 2062 of 2062 IPv4 packets to phone A and 74 of 74 broadcast and multicast packets had TTL 1. Phone A sent 529 ICMP "time exceeded" messages, one for each packet it could not pass on to B. Packets from the clients were not changed (A sent TTL 64, B through A's hotspot TTL 63).
+  - Same capture with the option off: TTLs as they arrive (56 to 123, mDNS 255), and 1 "time exceeded".
+  - IPv6 hop limits were not changed (58, 59, 64 with the option on). A hotspot that passes IPv6 on may still work (Inferred, not tested).
 
 What would unblock it:
 
-- Test it on a real EAP (see below), then build the same on OpenWrt (est. 1–2 h if it is TTL-based). Until then the agent refuses it.
+- Build the same on OpenWrt: an nftables rule that sets `ip ttl` to 1 on IPv4 packets going out the SSID's Wi-Fi interfaces (bridged traffic and the AP's own), only while `prohibitWifiShare` is on. Then repeat the phone test on the Jio (est. 1 to 2 h, then 20 min in the lab). Until then the agent refuses it.
 
 ### SSID multicast phone test
 
@@ -2217,7 +2222,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [LLDP neighbours](#lldp-neighbours)
 - [Site country change](#site-country-change)
 - [802.11 Rate Control on the air](#80211-rate-control-on-the-air)
-- [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing)
 - [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
 - [Radio mapping on other boards](#radio-mapping-on-other-boards)
 - [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh)
@@ -2275,12 +2279,6 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - The agent's mapping of "require clients" and the management rate to basic rates is Inferred.
 - With a Wi-Fi sniffer (monitor mode), check that beacons and data stay at or above the minimum rate, that "Send Beacons at 1 Mbps" (2.4 GHz) and "Send Beacons at 6 Mbps" (5 GHz) send beacons at that rate, and compare the basic rates with a real EAP using the same settings (est. 30 min).
-
-### Prohibit Wi-Fi Sharing
-
-- Done (Observed: lab EAP225-Outdoor v3, Controller 6.3.0.112, 2026-12-11 21:30): with SSH Login on for the site, the EAP gives a TP-Link command line (`EAP>`, then `enable`), not a Linux shell. Its `show modules` and `show nat-rules` were the same before and after the option was turned on, apart from packet counters. No TTL match module is loaded, and `show syslog` has nothing about it. How the EAP enforces the option is still Unknown: the filter and bridge tables, and the Wi-Fi driver, cannot be read from that command line.
-- The controller sent `prohibitWifiShare: true` in the SSID items to both APs, the agent too. The agent applied the SET with no error then. It now refuses it.
-- Left: let a client share its connection as a hotspot and check whether a second device behind it gets internet, with the option on and off (est. 20 min, needs a phone with hotspot and a second device).
 
 ### Conditional SSID Broadcast Control
 
