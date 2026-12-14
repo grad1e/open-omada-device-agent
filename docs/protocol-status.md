@@ -1580,15 +1580,16 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-13).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225):
+
+1. LAN drop when a guest SSID is added or removed (Observed 2026-12-15, see [Guest logout](#guest-logout-portal-logout-domain)): find why `lan` loses its connection during that Wi-Fi reload and why the Jio cannot reach the controller for up to 2 minutes after. Steps: add and remove a guest SSID while `ip monitor`, `logread -f` and `ping` run on the Jio; check whether the wired port or only ARP drops. Then fix or keep the link up (est. 1 to 2 h).
 
 Lab with a phone:
 
-1. Guest guard: on a portal SSID, check the login page loads and SSH and HTTPS to the AP fail (est. 15 min). See [Guest logout](#guest-logout-portal-logout-domain).
-2. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
-3. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
-4. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
-5. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
+1. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
+2. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
+3. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+4. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1791,7 +1792,9 @@ What guests can reach on the AP:
 - openNDS adds an accept for all guest traffic at the top of fw4's guest input chain, so the zone's REJECT no longer applies. While it runs, its `users_to_router` list decides what guests reach on the AP. openNDS 10.3.1's default list allows SSH (TCP 22) and HTTPS (TCP 443). When openNDS stops, its accept stays, so guests could reach every service on the AP (Observed: lab Jio, 2026-12-13).
 - The agent now keeps `users_to_router` to UDP 53 (DNS), UDP 67 (DHCP) and the logout port. It removes TCP 22 and 443 from a list it wrote before.
 - It also loads its own nftables table, `inet openomada_guest_guard`. The table drops guest traffic to the AP except ICMP, DNS, DHCP, DHCPv6 and the openNDS and logout ports. A drop in any nftables chain is final, so this holds even when openNDS stops. The file is `/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft`, so fw4 loads it again on each reload and at boot.
-- Tested (lab Jio, 2026-12-13): the table loads, fw4 reports "Automatically including" the file on reload, and the agent kept reporting. Not tested: a guest phone trying SSH, HTTPS and the login page through it. The Jio has no network namespaces to fake a guest. Next lab visit with a phone (est. 15 min): join a portal SSID, check the login page loads, and check that SSH and HTTPS to the guest gateway fail.
+- Tested (lab Jio, 2026-12-13): the table loads, fw4 reports "Automatically including" the file on reload, and the agent kept reporting.
+- Validated (lab Jio, 6.3.0.112, 2026-12-15): a phone joined an open SSID with a No Authentication portal. The login page opened. Before and after login, `https://10.77.0.1` and `https://192.168.220.39` (the Jio's guest and LAN addresses) did not load, and the guard table counted 60 dropped packets. After login the phone reached the internet. SSH was not tried (no SSH app); port 22 is covered by the same drop rule.
+- Observed (same test): adding and removing the portal SSID each cut the Jio off its LAN. OpenWrt logged `Interface 'lan' has lost the connection` during the Wi-Fi reload, and the agent got `Host is unreachable` to the controller for about 40 s after adding and 1 min 45 s after removing. It then reconnected by itself. The cause is not known yet. See [Parked work](#parked-work).
 
 Background:
 
