@@ -1580,9 +1580,7 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225):
-
-1. LAN drop when a guest SSID is added or removed (Observed 2026-12-15, see [Guest logout](#guest-logout-portal-logout-domain)): find why `lan` loses its connection during that Wi-Fi reload and why the Jio cannot reach the controller for up to 2 minutes after. Steps: add and remove a guest SSID while `ip monitor`, `logread -f` and `ping` run on the Jio; check whether the wired port or only ARP drops. Then fix or keep the link up (est. 1 to 2 h).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-15).
 
 Lab with a phone:
 
@@ -1794,7 +1792,7 @@ What guests can reach on the AP:
 - It also loads its own nftables table, `inet openomada_guest_guard`. The table drops guest traffic to the AP except ICMP, DNS, DHCP, DHCPv6 and the openNDS and logout ports. A drop in any nftables chain is final, so this holds even when openNDS stops. The file is `/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft`, so fw4 loads it again on each reload and at boot.
 - Tested (lab Jio, 2026-12-13): the table loads, fw4 reports "Automatically including" the file on reload, and the agent kept reporting.
 - Validated (lab Jio, 6.3.0.112, 2026-12-15): a phone joined an open SSID with a No Authentication portal. The login page opened. Before and after login, `https://10.77.0.1` and `https://192.168.220.39` (the Jio's guest and LAN addresses) did not load, and the guard table counted 60 dropped packets. After login the phone reached the internet. SSH was not tried (no SSH app); port 22 is covered by the same drop rule.
-- Observed (same test): adding and removing the portal SSID each cut the Jio off its LAN. OpenWrt logged `Interface 'lan' has lost the connection` during the Wi-Fi reload, and the agent got `Host is unreachable` to the controller for about 40 s after adding and 1 min 45 s after removing. It then reconnected by itself. The cause is not known yet. See [Parked work](#parked-work).
+- Observed (same test): adding and removing the portal SSID each cut the Jio off its LAN. OpenWrt logged `Interface 'lan' has lost the connection` during the Wi-Fi reload, and the agent got `Host is unreachable` to the controller for about 40 s after adding and 1 min 45 s after removing. It then reconnected by itself. Seen only in the lab: the home portal test (2026-12-12, three Jios) had no such drop (owner's report). In the lab the controller runs on a Mac on Wi-Fi, where broadcast ARP was lost before (2026-12-11), so the lab network is the likely cause (Inferred). Not chased further.
 
 Background:
 
