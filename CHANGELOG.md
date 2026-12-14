@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The installer now also installs `tcpdump`, so Tools → Packet Capture shows for the AP, as it does for an EAP. Before, a fresh install had no `tcpdump` and the controller offered only Network Check.
 - New AP setup is shorter. The setup wizard (or `deploy-openwrt.sh --factory-reset`) installs the agent and puts the AP in factory state as a new EAP: open `Omada_` SSIDs, LAN on DHCP with fallback 192.168.0.254, no DHCP server. Plug it into your network and adopt it. The wizard no longer asks for an address.
 - If the AP has no internet during the install, your computer downloads its packages and copies them over (OpenWrt 25.12 and later).
 - Factory state (after Forget, or a new install) also puts the radios back to defaults (Auto channel, default width, full power) and turns off the LAN's DHCP server.
