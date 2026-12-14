@@ -187,6 +187,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A controller that has just restarted can answer a reconnect with only `errCode` and `resetConfig`. The agent no longer logs this as a failed config. A non-zero `errCode` now counts as a refused rebuild, so the next reconnect does a full sync.
+- `lanInfo` now goes in the first three INFORMs of a session, not only the first. The home controller still logged "Missing lan info for wired ap" for a few minutes after the Jios re-adopted.
 - An AP on its fallback address (no DHCP answer) now still sends discovery, to the LAN's subnet broadcast. Before, every discovery failed with `Network unreachable`.
 - Conditional SSID Broadcast with Uplink tracking now also keeps the SSID on while the controller is connected, even if the gateway does not answer pings, as an EAP does.
 - Conditional SSID Broadcast with Internet tracking now keeps the SSID on while the controller is connected, even if the agent's pings fail, as an EAP does. It turns the SSID off only when both the controller and the internet are gone.

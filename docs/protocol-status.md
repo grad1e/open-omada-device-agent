@@ -237,7 +237,8 @@ Status: 🟡
   - `reset`: Unknown. The Jio got `reset` 1 with no config (agent restart, version current) and 0 with the full config (Force Provision). The controller's own log line "reset=" is a different flag. It picks whether the controller waits for a config result (Inferred: controller 6.3.0.112 code). No controller error was logged after either reply, but the full config reply was later marked as timed out on the Configuration Result page (see above).
   - `controllerInfo`: the controller's IP, ports, ID and `rollback`. Not used: the agent already follows a controller that moves, through discovery and `/api/info`.
   - `dhcpSrvChanged`: whether the controller's DHCP server changed. Not used: it is for a gateway, not an AP.
-- The agent drops `errorCode`, `reset`, `controllerInfo` and `dhcpSrvChanged` before it applies the config. The SET parser does not know them and would fail the whole config.
+- Just after the lab controller restarted, it answered with only `errCode` and `resetConfig` (Observed: lab Jio, 6.3.0.112, 2026-12-14). Their values were not logged; Unknown. The controller closed the session right after, and the next reconnect did a full sync within a second. The agent now treats them like `errorCode` and `reset`: a non-zero `errCode` is a refused rebuild, and the values are logged.
+- The agent drops `errorCode`, `errCode`, `reset`, `resetConfig`, `controllerInfo` and `dhcpSrvChanged` before it applies the config. The SET parser does not know them and would fail the whole config.
 - Validated (home Jio .5, Controller 6.3.0.112, 2026-12-12):
   - After an agent restart at the current version, the reply held only `errorCode` and `reset`. The controller logged "handle v2 rebuild request" and "status to CONNECTED", with no errors.
   - After Force Provision, the reply held the full config at `configVersion` 20. The open device panel kept Mode "802.11b/g/n/ax mixed" and Channel Width 20MHz.
@@ -256,7 +257,7 @@ Status: 🟡
   - Wire format (Observed: lab, 6.3.0.112): `informInterval` is a map of steps per INFORM key, for example `{"base": 3, "wSettings_2G": 15, "chanRec": 6, "bSteerRec": 30, ...}`.
   - One step is 10 s (Inferred: the EAP225, given that map, sends about every 30 s, `chanRec` about every 60 s, `wSettings_*` about every 150 s and `bSteerRec` about every 300 s).
   - Without a usable `base` the agent uses 30 s. `OMADA_INFORM_INTERVAL` overrides it.
-  - Per key: each key goes out only as often as its value in the map asks, as on the EAP225. With the 6.3 map, `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess` and `lanMCastStat` go in every INFORM (30 s). `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic` and `connRec` go about every 150 s. `lanInfo` goes in the first INFORM of a session and again every 10 minutes (see [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)). `lldp` goes once per session and again when it changes, because `lldpd` may not answer or know the uplink switch at first. A key the map does not name (`rogueApList`) goes in every INFORM. Without a map, every key goes in every INFORM.
+  - Per key: each key goes out only as often as its value in the map asks, as on the EAP225. With the 6.3 map, `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess` and `lanMCastStat` go in every INFORM (30 s). `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic` and `connRec` go about every 150 s. `lanInfo` goes in the first three INFORMs of a session and again every 10 minutes (see [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)). `lldp` goes once per session and again when it changes, because `lldpd` may not answer or know the uplink switch at first. A key the map does not name (`rogueApList`) goes in every INFORM. Without a map, every key goes in every INFORM.
   - A collector whose key is not due is not run. So counts kept since the last read (`badfcs`, channel use, `connRec`) cover the whole 150 s, like the EAP225's `badfcs`. `deviceInfo` keeps the last `nf`, `temp`, `txRate` and `rxRate` from the wireless read in between.
   - After a SET that changes SSIDs, `ssidStats_*` can be up to 150 s old until the next radio read. Unknown whether an EAP sends them sooner.
   - Not tested: whether the controller's charts and SSID client counts look the same with 150 s `wSettings`, `ssidStats` and `radioTraffic`. The EAP225 sends them at the same pace. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
@@ -2182,10 +2183,13 @@ What the controller does (Observed: controller 6.3.0.112 code, notes kept outsid
 - From `lanInfo` it uses `rate` (Mbps: 0, 10, 100, 1000, 2500 or 10000), `duplex` and `port` for the wired uplink's speed and duplex in the topology.
 - The agent and the EAP225 both send `lanInfo` only in the first INFORM of a session. Inferred: after a session rebuild (for example after the controller restarts) the controller loses that first value, so a Jio that never reconnects with a full adopt is never filled again. Why the EAPs are not affected is Unknown.
 
-What the agent does now: it sends `lanInfo` in the first INFORM and again every 10 minutes. The EAP225 does not resend it, so this is a small difference from an EAP, and harmless because the controller only keeps the last value.
+- The warning still came in the minutes after the home Jios re-adopted, although the first INFORM carried `lanInfo`, and stopped once the agent sent it again (Observed: home controller, 2026-12-13 16:22 to 16:25, then none for 15 hours). Inferred: the controller drops the value it gets while the session is still being set up.
+- With the Omada switch upstream, the controller also logged `wire info of ap <MAC> is null, but inEdge is OswApEdge` in the same minutes, for each Jio (Observed: home controller, 2026-12-13).
+
+What the agent does now: it sends `lanInfo` in the first three INFORMs of a session (30 s apart) and again every 10 minutes. The EAP225 does not resend it, so this is a small difference from an EAP, and harmless because the controller only keeps the last value.
 
 
-The second warning, `wire info of ap <MAC> is null`, needs an Omada switch upstream of the AP (Observed: code). No log from 2026-11-25 to 2026-12-13 has it.
+The second warning, `wire info of ap <MAC> is null`, needs an Omada switch upstream of the AP (Observed: code). It first showed on 2026-12-13, after the home switch learned the Jios through LLDP, and only in the same minutes as the first warning.
 
 ### Disable Hardware Reset
 
