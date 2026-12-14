@@ -53,6 +53,7 @@ from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
 from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
 from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
 from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
+from ..adapters.outbound.openwrt.wifi_sharing import WifiSharingBlock
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
 from ..adapters.outbound.openwrt.factory_reset import FactoryReset
 from ..controller_link import CONTROLLER_LINK
@@ -210,6 +211,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_mcast_mgmt:
         # Multicast filter table and conversion limit; follows Wi-Fi reloads.
         MulticastFilter().start()
+    if capabilities.supports_prohibit_wifi_share:
+        # TTL 1 on the IPv4 downlink of SSIDs that prohibit sharing; follows
+        # Wi-Fi reloads, and removes a table a previous run left.
+        WifiSharingBlock().start()
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
     url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE, bridge=settings.openwrt_lan_bridge or "br-lan")
     if capabilities.supports_url_filter:

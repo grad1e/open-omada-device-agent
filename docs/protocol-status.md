@@ -959,6 +959,22 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
   - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
   - With Uplink, an AP with no IPv4 default gateway counts as down, so the SSID stays paused. Set a gateway or use Internet.
 
+### Prohibit Wi-Fi Sharing
+
+SSID item `prohibitWifiShare` (SSID editor → Advanced → Prohibit Wi-Fi Sharing). It stops a client from sharing the Wi-Fi onward, for example as a phone hotspot.
+
+- Wire format (Observed: lab, 6.3.0.112, 2026-12-11): `prohibitWifiShare: true` in the SSID item when the option is on, `false` when off. The controller sends it to the agent too.
+- How an EAP enforces it (Validated: lab EAP225-Outdoor v3, controller 6.3.0.112, 2026-12-15): the EAP sets the TTL of every IPv4 packet it sends to clients on that SSID to 1. A client gets its own packets. A client that shares the Wi-Fi as a hotspot must lower the TTL to pass a packet on, so the packet dies there.
+  - Test: an open SSID on the EAP225 only. Phone A (mobile data off) joined it and ran a hotspot, and device B joined the hotspot. With the option off, B loaded sites and a speed test. With it on, A kept working and B loaded nothing.
+  - Packet capture on the EAP225 (Packet Capture tool, 5 GHz, option on): 2062 of 2062 IPv4 packets to phone A and 74 of 74 broadcast and multicast packets had TTL 1. Phone A sent 529 ICMP "time exceeded" messages, one for each packet it could not pass on to B. Packets from the clients were not changed (A sent TTL 64, B through A's hotspot TTL 63).
+  - Same capture with the option off: TTLs as they arrive (56 to 123, mDNS 255), and 1 "time exceeded".
+  - IPv6 hop limits were not changed (58, 59, 64 with the option on). A hotspot that passes IPv6 on may still work (Inferred, not tested).
+- What the agent does: the SSID's `wifi-iface` section gets `openomada_no_share '1'`. A background thread (`wifi_sharing.py`) reads the marks every 10 s and loads the nftables table `netdev openomada_noshare`, with one egress chain per marked Wi-Fi interface that sets `ip ttl` to 1. IPv6 is left alone, as on the EAP. The table follows Wi-Fi reloads and is removed when no SSID has the option on.
+- `OMADA_CAP_PROHIBIT_WIFI_SHARE` (auto: on with `uci`, `nft` and `ubus`). Off: a SET with the option on is refused.
+- Tested: unit tests (`tests/test_wifi_sharing.py`). Validated on the lab Jio (2026-12-15): turning the option on for a WPA-Personal SSID on both bands loaded the table with chains on `phy0-ap1` and `phy1-ap1`, and turning it off removed it. The first load failed while the Wi-Fi reload was still recreating the interfaces, and the next check 10 s later succeeded. The controller logged no errors.
+- Not tested: a phone hotspot behind the Jio (est. 20 min, needs a phone with hotspot and a second device).
+- Known limits: clients on a Dynamic VLAN or PPSK VLAN interface (`AP_VLAN`) are not covered, as with the multicast filter (Unknown on an EAP).
+
 ### SSID multicast options
 
 Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and `nft`.
@@ -1583,7 +1599,7 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225):
 
-1. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing-ssid-item-prohibitwifishare): build TTL 1 on the SSID's IPv4 downlink, as the EAP225 does (est. 1 to 2 h). The phone check after it needs a phone hotspot and a second device (20 min).
+1. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the Jio: a phone hotspot on an SSID with the option on, and a second device behind it, should get nothing (20 min).
 
 Lab with a phone:
 
@@ -1876,23 +1892,6 @@ Why it is parked:
 What would unblock it (est. 2 to 3 days of research first):
 
 1. Turn Adaptive on in the lab and watch what the AP receives.
-
-### Prohibit Wi-Fi Sharing (SSID item `prohibitWifiShare`)
-
-Why it is parked:
-
-- SSID editor → Advanced → Prohibit Wi-Fi Sharing: stops connected clients from sharing the Wi-Fi onward to other devices.
-- The SSID item carries `prohibitWifiShare`. Observed: `true` when the option is on (lab, 2026-12-11), and the controller sends it to the agent too.
-  - Observed (lab, 2026-12-11): turning it on sent `prohibitWifiShare: true` to the agent, which applied the SET with no error, so the controller showed it as working. The agent now refuses a SET with it on ("Prohibit Wi-Fi Sharing is not implemented"), so the controller shows the SSID as failed instead.
-- How an EAP enforces it (Validated: lab EAP225-Outdoor v3, controller 6.3.0.112, 2026-12-15): the EAP sets the TTL of every IPv4 packet it sends to clients on that SSID to 1. A client gets its own packets. A client that shares the Wi-Fi as a hotspot must lower the TTL to pass a packet on, so the packet dies there.
-  - Test: an open SSID on the EAP225 only. Phone A (mobile data off) joined it and ran a hotspot, and device B joined the hotspot. With the option off, B loaded sites and a speed test. With it on, A kept working and B loaded nothing.
-  - Packet capture on the EAP225 (Packet Capture tool, 5 GHz, option on): 2062 of 2062 IPv4 packets to phone A and 74 of 74 broadcast and multicast packets had TTL 1. Phone A sent 529 ICMP "time exceeded" messages, one for each packet it could not pass on to B. Packets from the clients were not changed (A sent TTL 64, B through A's hotspot TTL 63).
-  - Same capture with the option off: TTLs as they arrive (56 to 123, mDNS 255), and 1 "time exceeded".
-  - IPv6 hop limits were not changed (58, 59, 64 with the option on). A hotspot that passes IPv6 on may still work (Inferred, not tested).
-
-What would unblock it:
-
-- Build the same on OpenWrt: an nftables rule that sets `ip ttl` to 1 on IPv4 packets going out the SSID's Wi-Fi interfaces (bridged traffic and the AP's own), only while `prohibitWifiShare` is on. Then repeat the phone test on the Jio (est. 1 to 2 h, then 20 min in the lab). Until then the agent refuses it.
 
 ### SSID multicast phone test
 

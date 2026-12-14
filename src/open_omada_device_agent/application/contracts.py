@@ -48,6 +48,8 @@ class PlatformCapabilities:
     supports_portal_logout: bool = False
     supports_dhcp_tracking: bool = False
     supports_option82: bool = False
+    # Prohibit Wi-Fi Sharing: TTL 1 on the SSID's IPv4 downlink (wifi_sharing.py).
+    supports_prohibit_wifi_share: bool = False
     supports_led_control: bool = False
     supports_client_operations: bool = False
     supports_client_rate_limits: bool = False

@@ -77,6 +77,7 @@ from .uci_rates import (
 from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
 from .dhcp_option82 import option82_errors, option82_lines
 from .uci_multicast import multicast_exception_lines, multicast_lines
+from .wifi_sharing import NO_SHARE_OPTION
 from .ssid_condition import COND_OFF_OPTION, condition_pause_lines, ssid_condition_errors, ssid_condition_lines
 from .uci_schedule import SCHEDULE_OFF_OPTION, _schedule_errors, _schedule_lines
 
@@ -568,10 +569,8 @@ def validate_update(
                 )
         if wlan.iot_enhanced:
             errors.append("Enhanced IoT Connectivity is not implemented")
-        if wlan.prohibit_wifi_share:
-            # How an EAP enforces it is Unknown (lab EAP225, 2026-12-11), so
-            # refuse it rather than report a setting the agent ignores.
-            errors.append("Prohibit Wi-Fi Sharing is not implemented")
+        if wlan.prohibit_wifi_share and not capabilities.supports_prohibit_wifi_share:
+            errors.append("Prohibit Wi-Fi Sharing is off on this AP (OMADA_CAP_PROHIBIT_WIFI_SHARE=false)")
         errors.extend(ssid_condition_errors(wlan.condition, capabilities))
         if wlan.portal.enabled and not capabilities.supports_portal:
             errors.append("portal WLAN requested but platform capability is disabled")
@@ -1065,6 +1064,9 @@ def _wlan_lines(
         lines.extend(ssid_condition_lines(section, wlan.condition))
     if capabilities.supports_option82:
         lines.extend(option82_lines(section, wlan.vlan.dhcp_option82, wlan.vlan.vlan_id))
+    if capabilities.supports_prohibit_wifi_share and wlan.prohibit_wifi_share:
+        # WifiSharingBlock sets TTL 1 on this SSID's IPv4 downlink.
+        lines.append(_set("wireless", section, NO_SHARE_OPTION, "1"))
     if wlan.client_isolation and capabilities.supports_guest_network and not wlan.portal.enabled:
         # Guest Network: a fixed interface name lets GuestNetworkFilter keep
         # these clients off the LAN. A portal SSID is on its own routed
