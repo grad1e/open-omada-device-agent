@@ -1155,7 +1155,8 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - Any other answer is logged with its status and, when the client sends one, its own candidate list (`candidate-list` in the notification, Neighbor Report elements in hex; the field name is in the `wpad` 25.12 binary). The request log also names the candidates sent, as BSSID, channel and preference. This shows where a client wants to go without moving it.
     - Observed (lab Jio, 2026-12-11): `ubus subscribe` prints `status-code` as `true` or `false`, not a number, because it is an 8-bit field. So the agent knows only accepted or refused; the exact code is in the system log line `BSS-TM-RESP ... status_code=`. A lab phone's two refusals carried no candidate list.
   - With `status-code` 0 (accepted), the agent notes the client's `packets.rx` at the next 5 s read. If the count has not changed at the read after that, the client has left: the agent calls `del_client` with reason 12 (BSS Transition), `deauth` false and `ban_time` 0. A client that keeps sending is left alone, and is watched for at most a minute. This runs only while Non-Stick is on.
-    - Validated (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): a client accepted a request at 11:31:53 and the agent logged "left phy1-ap0 after accepting a roam request; removed it" at 11:32:03, 10 s later, as designed. Two other accepts (06:36:02 and 06:43:05, same client) logged no removal: the client kept sending to the Jio, once from the Jio's other band. Not checked: when the controller showed the client on its new AP.
+    - Validated (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): a client accepted a request at 11:31:53 and the agent logged "left phy1-ap0 after accepting a roam request; removed it" at 11:32:03, 10 s later, as designed. Two other accepts (06:36:02 and 06:43:05, same client) logged no removal: the client kept sending to the Jio, once from the Jio's other band. Not checked then: when the controller showed the client on its new AP.
+    - Validated (lab, Jio and EAP225, controller 6.3.0.112, 2026-12-15, trigger raised to -45 dBm for the test): a phone on the Jio was asked at 00:38:17 (-55 dBm), accepted in under 1 s with the EAP225's 5 GHz as target, and the agent removed it at 00:38:27. The Jio's next INFORM (00:39:05) carried `roamRec` with one success to that BSSID, and the controller's Clients page showed the phone on the EAP225 by 00:39:07, at most 40 s after the removal. On a first try (00:34:25) the same phone did not answer the request at all, then left on its own 38 s later and joined the first candidate.
     - Observed (same home logs): one client never answered. It got a request every 60 s for 20 minutes on one Jio (06:03 to 06:24, at -74 to -79 dBm), 24 requests in 16 hours there, and more from the other two Jios. Whether an EAP backs off from such a client is Unknown. See [Ping-Pong Suppression](#ping-pong-suppression).
     - Back-off: after 3 requests in a row that a client does not act on, the agent waits 10 minutes before the next one, then 20 and 40 minutes, then at most an hour. An accepted roam starts the count again. The count follows the client's MAC across this AP's radios. It is dropped when the client has been away from this AP for 10 minutes, because each AP runs its own agent and that means it roamed, and after 2 hours without a request. A client that re-joins sooner keeps its count and its wait. Before 2026-12-14 the count was dropped as soon as the client left, so a phone that refused and re-joined the same Jio within seconds was asked again and again: 46 requests to one phone on one Jio (Observed: home, 2026-12-11). The values are a guess (Inferred).
     - What real EAPs do (Observed: home controller 6.3.0.112, `roamRec` in INFORMs, 2026-12-12 to 2026-12-14, Non-Stick on): the two EAP650s reported no roam request, and the EAP225-Outdoor reported two (one accepted). The three Jios reported about 50 in the same days. So a real EAP asks far less often. Its trigger is Unknown.
@@ -1584,10 +1585,9 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-15)
 
 Lab with a phone:
 
-1. [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam): check the controller moves the phone to its new AP within seconds (est. 30 min).
-2. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
-3. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
-4. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
+1. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the EAP225: a phone hotspot and a second device behind it (est. 20 min).
+2. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+3. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1751,18 +1751,6 @@ Status: done.
 - Not done: the agent does not send the empty type 352 after a type 128 that has no `seq`, as the EAP does. The controller has not been seen to need it.
 - Validated (home Jio, Controller 6.3.0.112, 2026-12-12, one phone already logged in at the controller): the phone's openNDS session on the Jio was cleared by hand, then the phone turned Wi-Fi off and on. It joined at 15:07:34 and openNDS held it at the portal at 15:07:35. The agent sent type 64 at 15:07:36.087 and the controller answered `rst` 1 15 ms later. openNDS let the phone through at 15:07:36, with no login.
 - Observed: after `ndsctl deauth` by hand, a phone that stays connected is not picked up by openNDS again until it rejoins. That only happens with a manual logout.
-
-### Non-Stick removal after an accepted roam
-
-Why it is parked:
-
-- The removal ran on a home Jio on 2026-12-09: a client that accepted was removed 10 s later (Validated, see [Site roaming settings](#site-roaming-settings-wireless-features)). What is left: check that the controller shows the client on its new AP within seconds, as with a real EAP.
-
-What would unblock it (est. 30 min in the lab with a phone that accepts 802.11v requests):
-
-1. Put the phone on the agent AP at a weak signal, so Non-Stick asks it to roam.
-2. Note the time of `removed it` in `logread -e open_omada`.
-3. Check when the controller shows the phone on its new AP (Clients page or API).
 
 ### Guest logout (portal logout domain)
 
@@ -2251,7 +2239,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Done once (home test, no usteer, Load Balance not checked): the phone ignored a request without a candidate list. See [Site roaming settings](#site-roaming-settings-wireless-features).
 - Done: with candidates, a phone on the Jio accepted a request (status 0) and moved to the EAP. See [Site roaming settings](#site-roaming-settings-wireless-features). Only one phone was tested, at a test level of -60 dBm, not the default -72 dBm.
 - The Force Disassociation path has never run. The controller UI has no control for it, so it needs a SET with `forceDisassoc` 1 from the API.
-- Removal after an accepted roam: see [Non-Stick removal after an accepted roam](#non-stick-removal-after-an-accepted-roam) under Parked.
+- Removal after an accepted roam: see [Non-Stick removal after an accepted roam](#site-roaming-settings-wireless-features) under Parked.
 - Done: a real EAP as the old AP. Observed (lab, 6.3.0.112, 2026-12-06): with the phone on the EAP225, walking to the Jio made the phone join the Jio at 13:52:21. The controller had it on the Jio by 13:52:30 (its `server.log` names the Jio for the phone at that second). The other way round (Jio to EAP) took about 10 minutes. The controller sent the old AP no message during the roam. So an EAP stops listing a client that left by itself within seconds (how is Unknown), and the agent should too. See "Known limit" in [Site roaming settings](#site-roaming-settings-wireless-features).
 - Done: Wi-Fi-off baseline. The controller keeps a client about 5 minutes after the AP drops it, for the EAP225 and the Jio alike.
 - Clients at home seldom accept a request (Observed: 3 Jios, Dec 8 to 11, Non-Stick on, AI Roaming off). One Jio got 7 accepts for 57 requests, one 1 for 18, and one none for 46. All 46 on the one Jio went to the same phone, which also bounces between the Jios. It answered status 6 (it has its own candidate list), 7 (no suitable candidate) or 1, at -73 to -84 dBm. It still left by itself within 1 to 5 minutes each time, so it was not stuck. hostapd's log line does not show the phone's own list.
