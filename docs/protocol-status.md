@@ -1294,6 +1294,7 @@ Status: 🟡
 Status: 🟡
 
 - Network Tools → Packet Capture, wireless only. `OMADA_CAP_PACKET_CAPTURE` (on when `tcpdump` is installed) reports components `packageCapture` and `transferChannel` (`1.0`, as an EAP683 UR template lists).
+- The installer installs `tcpdump` (since 2026-12-14). Before, a fresh install had none, so the controller's tools menu for the Jio showed only Network Check, while the EAP225's showed Network Check, Packet Capture and Terminal (Observed: lab, 6.3.0.112, 2026-12-14). Terminal is not offered for the Jio; see [Remote terminal](#remote-terminal). Validated (lab Jio, same day): after a deploy that installed `tcpdump`, the Jio's menu showed Network Check and Packet Capture.
 - SET `packageCapture` {`nid`, `captureInfo` {`duration`, `totalSize`, `packageSize`, `interface`, `channel`}, `operation` "start" or "stop"}. For a wireless capture `interface` is the SSID name and `channel` is the radio (0 = 2.4 GHz, 1 = 5 GHz) (Observed: lab Jio, Controller 6.3.0.112). A wired capture sends `captureMode` and "LAN Port" instead (Observed: EAP225).
 - The agent runs `tcpdump -i <interface> -s <packageSize> -U -w ...` on each interface with that SSID on that radio, for `duration` seconds or until `totalSize` bytes, then trims the pcap to `totalSize` at a packet boundary.
 - GET `pktCapStatus` {`getStatus`: 1} is answered `{"status": 1}` while capturing and 0 after (Observed: EAP225).

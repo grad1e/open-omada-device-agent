@@ -42,7 +42,8 @@ Options:
                         then reboot. Plug it into your network after that
   --no-packages         Do not install OpenWrt packages (python3,
                         python3-dotenv, python3-psutil, snmpd, lldpd,
-                        opennds, dnsmasq-full, conntrack) with apk or opkg
+                        opennds, dnsmasq-full, conntrack, tcpdump) with
+                        apk or opkg
                         and keep wpad-basic
   --keep-wpad-basic     Do not replace wpad-basic with the full wpad and
                         usteer. Without them the controller cannot turn on
@@ -164,7 +165,7 @@ offline_packages() {
     # shellcheck disable=SC2086
     names=$(ssh $SSH_OPTS "$OPENWRT_HOST" "PATH='$OFFLINE_DIR/bin':\$PATH /bin/ash -s" <<'SIMULATE'
 basic=$(apk info 2>/dev/null | grep -E '^wpad-basic(-[a-z0-9]+)?$' | head -n 1)
-for pkg in python3 python3-dotenv python3-psutil snmpd-ssl lldpd conntrack dnsmasq-full opennds usteer; do
+for pkg in python3 python3-dotenv python3-psutil snmpd-ssl lldpd conntrack tcpdump dnsmasq-full opennds usteer; do
     apk add --simulate "$pkg" 2>/dev/null
 done
 [ -n "$basic" ] && apk add --simulate "wpad${basic#wpad-basic}" "!$basic" 2>/dev/null
@@ -223,6 +224,7 @@ set -eu
 # controller enables SNMP; the agent then starts it.
 # lldpd: Device Config -> Services -> LLDP, likewise started by the agent.
 # opennds, dnsmasq-full, conntrack: captive portal.
+# tcpdump: Tools -> Packet Capture, which an EAP always offers.
 if command -v apk >/dev/null 2>&1; then
     PM=apk
     SNMPD=snmpd-ssl   # the SSL build supports SNMPv3 privacy (DES/AES)
@@ -230,7 +232,7 @@ elif command -v opkg >/dev/null 2>&1; then
     PM=opkg
     SNMPD=snmpd
 else
-    echo "Warning: neither apk nor opkg found; install python3, python3-dotenv, python3-psutil, snmpd, lldpd, opennds, dnsmasq-full and conntrack by hand" >&2
+    echo "Warning: neither apk nor opkg found; install python3, python3-dotenv, python3-psutil, snmpd, lldpd, opennds, dnsmasq-full, conntrack and tcpdump by hand" >&2
     exit 0
 fi
 
@@ -254,7 +256,7 @@ else
 fi
 
 missing=""
-for pkg in python3 python3-dotenv python3-psutil "$SNMPD" lldpd conntrack; do
+for pkg in python3 python3-dotenv python3-psutil "$SNMPD" lldpd conntrack tcpdump; do
     pm_installed "$pkg" || missing="$missing $pkg"
 done
 # A package that provides /usr/sbin/snmpd (e.g. snmpd-nossl) is enough.
@@ -341,7 +343,7 @@ if [ "$had_lldpd" -eq 0 ] && [ -x /etc/init.d/lldpd ]; then
     /etc/init.d/lldpd disable >/dev/null 2>&1 || true
     echo "lldpd installed; it starts when LLDP is enabled in the controller"
 fi
-echo "Packages ready: python3 python3-dotenv python3-psutil $SNMPD lldpd opennds dnsmasq-full conntrack"
+echo "Packages ready: python3 python3-dotenv python3-psutil $SNMPD lldpd opennds dnsmasq-full conntrack tcpdump"
 PACKAGES
     # shellcheck disable=SC2086
     if ! ssh $SSH_OPTS "$OPENWRT_HOST" "${REMOTE_PATH}/bin/ash -s" <<<"$PACKAGES_SCRIPT"; then
