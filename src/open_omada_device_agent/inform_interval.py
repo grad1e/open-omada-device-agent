@@ -64,6 +64,12 @@ ONCE_PER_SESSION = frozenset({"lanInfo", "lldp"})
 # it drew the topology (Observed: home controller, 6.3.0.112, 2026-12-13,
 # every Jio; Inferred cause). A resend fills it again.
 RESEND_SECONDS = {"lanInfo": 600.0}
+# Also sent in this many INFORMs in a row at the start of a session. The
+# warning still came in the first minutes after the Jios re-adopted, though
+# the first INFORM carried lanInfo, and stopped after the resend (Observed:
+# home controller, 2026-12-13 16:22 to 16:25). Inferred: the controller
+# drops the value it gets while the session is still being set up.
+FIRST_SENDS = {"lanInfo": 3}
 # INFORM times drift by a second or so; a key due within this is sent now.
 DUE_TOLERANCE_SECONDS = STEP_SECONDS / 2
 
@@ -85,6 +91,7 @@ class InformSchedule:
                     self._steps[key] = steps
         self._clock = clock
         self._last: dict[str, float] = {}
+        self._sends: dict[str, int] = {}
 
     @property
     def active(self) -> bool:
@@ -109,12 +116,17 @@ class InformSchedule:
         last = self._last.get(key)
         if key in ONCE_PER_SESSION:
             resend = RESEND_SECONDS.get(key)
-            due = last is None or (resend is not None and now - last >= resend - DUE_TOLERANCE_SECONDS)
+            due = (
+                last is None
+                or self._sends.get(key, 0) < FIRST_SENDS.get(key, 1)
+                or (resend is not None and now - last >= resend - DUE_TOLERANCE_SECONDS)
+            )
         else:
             period = self.period(key)
             due = period is None or last is None or now - last >= period - DUE_TOLERANCE_SECONDS
         if due:
             self._last[key] = now
+            self._sends[key] = self._sends.get(key, 0) + 1
         return due
 
 

@@ -72,10 +72,15 @@ def test_a_late_inform_still_counts_as_on_time():
     assert _sent_at(schedule, clock, "connRec", [0, 30.2, 60.4, 89.9, 119.7, 149.5]) == [0, 149.5]
 
 
-def test_lan_info_and_lldp_go_once_per_session():
+def test_lldp_goes_once_per_session():
     schedule, clock = _schedule()
-    assert _sent_at(schedule, clock, "lanInfo", EVERY_30_S) == [0]
     assert _sent_at(schedule, clock, "lldp", EVERY_30_S) == [0]
+
+
+def test_lan_info_goes_in_the_first_three_informs():
+    # The controller can drop the value it gets while the session is being set up.
+    schedule, clock = _schedule()
+    assert _sent_at(schedule, clock, "lanInfo", EVERY_30_S) == [0, 30, 60]
 
 
 def test_lan_info_goes_again_every_10_minutes():
@@ -83,7 +88,7 @@ def test_lan_info_goes_again_every_10_minutes():
     # "Missing lan info for wired ap"; a resend fills it again.
     schedule, clock = _schedule()
     times = list(range(0, 1830, 30))
-    assert _sent_at(schedule, clock, "lanInfo", times) == [0, 600, 1200, 1800]
+    assert _sent_at(schedule, clock, "lanInfo", times) == [0, 30, 60, 660, 1260]
 
 
 def test_a_key_the_map_does_not_name_goes_every_time():
@@ -141,7 +146,7 @@ def test_collectors_whose_keys_are_not_due_are_not_called():
     second = assembler.build(need_reply=False, uptime=31, take=schedule.take)
 
     assert {"lanInfo", "lldp", "lanTraffic", "connRec", "wSettings_2G"} <= first.keys()
-    assert not {"lanInfo", "lldp", "lanTraffic", "connRec", "wSettings_2G"} & second.keys()
+    assert not {"lldp", "lanTraffic", "connRec", "wSettings_2G"} & second.keys()
     # Counts kept since the last read are not used up by INFORMs that leave them out.
     assert (wireless.calls, traffic.calls, records.calls) == (1, 1, 1)
     # deviceInfo goes in every INFORM, with the last wireless values.
@@ -151,7 +156,7 @@ def test_collectors_whose_keys_are_not_due_are_not_called():
     clock.now += 120
     third = assembler.build(need_reply=False, uptime=151, take=schedule.take)
     assert {"lanTraffic", "connRec", "wSettings_2G"} <= third.keys()
-    assert "lanInfo" not in third
+    assert "lldp" not in third
     assert (wireless.calls, traffic.calls, records.calls) == (2, 2, 2)
 
 
