@@ -37,14 +37,15 @@ from .device_account import remember_user_account
 
 log = logging.getLogger("open_omada.adoption")
 
-# Keys of REBUILD_RESPONSE that are not SET keys.
 # Keys only a REBUILD_RESPONSE has. The SET parser does not know them and
 # fails the whole config on them (Observed: home Jio, 2026-12-12,
-# "unsupported keys: errorCode,reset").
-REPLY_ONLY_KEYS = frozenset({"errorCode", "reset", "controllerInfo", "dhcpSrvChanged"})
-SESSION_KEYS = frozenset(
-    {"configVersion", "errorCode", "reset", "timeSetting", "dst", "userAccount", "controllerInfo", "dhcpSrvChanged"}
+# "unsupported keys: errorCode,reset"). The lab controller answered with
+# only `errCode` and `resetConfig` just after it restarted (Observed: lab
+# Jio, 6.3.0.112, 2026-12-14); their values are Unknown.
+REPLY_ONLY_KEYS = frozenset(
+    {"errorCode", "errCode", "reset", "resetConfig", "controllerInfo", "dhcpSrvChanged"}
 )
+SESSION_KEYS = REPLY_ONLY_KEYS | {"configVersion", "timeSetting", "dst", "userAccount"}
 # After a failed rebuild, negotiate for this long.
 BLOCK_SECONDS = 3600.0
 
@@ -111,7 +112,9 @@ def request_rebuild(
         raise
     header = reply.get("header") or {}
     body = reply.get("body")
-    error = _int(header.get("error")) or (_int(body.get("errorCode")) if isinstance(body, Mapping) else 0)
+    error = _int(header.get("error"))
+    if isinstance(body, Mapping):
+        error = error or _int(body.get("errorCode")) or _int(body.get("errCode"))
     if error or not isinstance(body, Mapping):
         block_rebuild()
         raise RebuildFailed(f"controller rejected REBUILD_REQUEST: error={error}; negotiating for the next hour")
@@ -126,9 +129,10 @@ def apply_rebuild(body: Mapping[str, Any], *, services: ManagedSessionServices, 
     as an EAP650 sends it.
     """
     log.info(
-        "REBUILD_RESPONSE: configVersion=%r reset=%r keys=%s",
+        "REBUILD_RESPONSE: configVersion=%r reset=%r resetConfig=%r keys=%s",
         body.get("configVersion"),
         body.get("reset"),
+        body.get("resetConfig"),
         ",".join(sorted(body)),
     )
     _apply_site_time_zone(dict(body), services=services)

@@ -425,3 +425,20 @@ def test_rebuild_without_config_records_nothing(ledger):
     rebuild.apply_rebuild({"errorCode": 0, "reset": 1}, services=_services(), controller_id=CONTROLLER_ID)
 
     assert len(ledger) == 0
+
+
+def test_rebuild_reply_with_err_code_and_reset_config_changes_nothing(ledger):
+    """The lab controller's reply just after it restarted (Observed, 2026-12-14)."""
+    errcode = rebuild.apply_rebuild(
+        {"errCode": 0, "resetConfig": 0}, services=_services(), controller_id=CONTROLLER_ID
+    )
+
+    assert errcode == 0
+    assert len(ledger) == 0
+
+
+def test_rebuild_reply_with_an_err_code_negotiates_next_time(controller):
+    controller(rebuild_reply={"errCode": 1, "resetConfig": 1})
+    with pytest.raises(rebuild.RebuildFailed):
+        _run(_services())
+    assert not rebuild.rebuild_allowed(enabled=True, managed_reconnect=True, negotiation_config_version=11)
