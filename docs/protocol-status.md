@@ -2186,9 +2186,9 @@ What the controller does (Observed: controller 6.3.0.112 code, notes kept outsid
 - The warning still came in the minutes after the home Jios re-adopted, although the first INFORM carried `lanInfo`, and stopped once the agent sent it again (Observed: home controller, 2026-12-13 16:22 to 16:25, then none for 15 hours). Inferred: the controller drops the value it gets while the session is still being set up.
 - With the Omada switch upstream, the controller also logged `wire info of ap <MAC> is null, but inEdge is OswApEdge` in the same minutes, for each Jio (Observed: home controller, 2026-12-13).
 
-What the agent does now: it sends `lanInfo` in the first three INFORMs of a session (30 s apart) and again every 10 minutes.
+What the agent does now: it sends `lanInfo` in the first three INFORMs of a session (30 s apart) and again every 10 minutes. The EAP225 does not resend it, so this is a small difference from an EAP, and harmless because the controller only keeps the last value.
 
-The first three INFORMs: ✅ Validated (home controller, 6.3.0.112, 2026-12-14). The home Jios ran this from 08:02. The controller restarted at 08:35 and the Jios re-adopted by 08:38. It drew the topology at 11:08, 11:16, 12:40 and 12:44 and logged no `Missing lan info` warning that day. After the restart on 2026-12-13, without this change, it logged the warning for about 3 minutes. The EAP225 does not resend it, so this is a small difference from an EAP, and harmless because the controller only keeps the last value.
+The first three INFORMs: ✅ Validated (home controller, 6.3.0.112, 2026-12-14). The home Jios ran this from 08:02. The controller restarted at 08:35 and the Jios re-adopted by 08:38. It drew the topology at 11:08, 11:16, 12:40 and 12:44 and logged no `Missing lan info` warning that day. After the restart on 2026-12-13, without this change, it logged the warning for about 3 minutes.
 
 
 The second warning, `wire info of ap <MAC> is null`, needs an Omada switch upstream of the AP (Observed: code). It first showed on 2026-12-13, after the home switch learned the Jios through LLDP, and only in the same minutes as the first warning.
