@@ -213,6 +213,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_PORTAL_LOGOUT` | auto with OpenWrt + openNDS + uci | Guest Log Out: guests who open the controller's logout domain (default `portal.tplink.net/portal/logout`) are sent to the controller's Log Out page. Needs a guest network. Adds a DNS record, a firewall rule and redirect, and port 2080 to openNDS `users_to_router`. `false` turns it off |
 | `OMADA_CAP_DHCP_TRACKING` | auto on OpenWrt with `ubus` | Include observed DHCP lease clients |
 | `OMADA_CAP_OPTION82` | auto | Adds DHCP Option 82 to client DHCP requests on SSIDs that ask for it. On when the AP has `uci` and `nft`. Off: such SSIDs are refused |
+| `OMADA_CAP_PROHIBIT_WIFI_SHARE` | auto | Prohibit Wi-Fi Sharing: sets the TTL of IPv4 packets sent to the SSID's clients to 1, as an EAP does, so a client cannot share the Wi-Fi as a hotspot. On when the AP has `uci`, `nft` and `ubus`. Off: such SSIDs are refused |
 | `OMADA_CAP_LED` | path-based | Enable sysfs LED brightness/trigger writes |
 | `OMADA_CAP_CLIENT_OPERATIONS` | auto on OpenWrt with `ubus` | Enable supported client control commands |
 | `OMADA_CAP_CLIENT_RATE_LIMITS` | on when `nft -c` accepts the table | Per-client rate limits from the controller, in an nftables bridge table |

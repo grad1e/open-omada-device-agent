@@ -204,6 +204,11 @@ def detect_platform_capabilities(
         # DHCP Option 82: an nftables netdev drop plus a packet socket that
         # sends the request on with the option (dhcp_option82.py).
         supports_option82=_feature(values, "OMADA_CAP_OPTION82", openwrt and has_uci and has_nft),
+        # Prohibit Wi-Fi Sharing: an nftables netdev egress chain per SSID
+        # interface that sets TTL 1, as an EAP does (wifi_sharing.py).
+        supports_prohibit_wifi_share=_feature(
+            values, "OMADA_CAP_PROHIBIT_WIFI_SHARE", openwrt and has_uci and has_nft and has_ubus
+        ),
         supports_led_control=_feature(
             values,
             "OMADA_CAP_LED",
@@ -366,6 +371,7 @@ def capability_summary(capabilities: PlatformCapabilities) -> str:
         "supports_portal_logout",
         "supports_dhcp_tracking",
         "supports_option82",
+        "supports_prohibit_wifi_share",
         "supports_led_control",
         "supports_client_operations",
         "supports_client_rate_limits",
