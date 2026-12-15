@@ -4,6 +4,7 @@ import json
 import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt import url_filter as url_filter_module
 from open_omada_device_agent.adapters.outbound.openwrt.url_filter import (
@@ -102,6 +103,21 @@ def test_tables():
 def test_component_only_with_the_capability():
     assert ap_components_v2(CAPS_ON)["urlFiltering"] == "1.0"
     assert "urlFiltering" not in ap_components_v2(CAPS_OFF)
+
+
+def test_on_by_default_when_the_tools_are_there():
+    tools = {"uci", "ubus", "nft", "dnsmasq"}
+
+    def detect(env, missing=""):
+        have = tools - {missing}
+        return detect_platform_capabilities(
+            env=env, command_exists=lambda name: name if name in have else None
+        ).supports_url_filter
+
+    assert detect({})
+    assert not detect({"OMADA_CAP_URL_FILTER": "false"})
+    assert not detect({}, missing="nft")
+    assert not detect({}, missing="dnsmasq")
 
 
 STATUS = json.dumps({"radio0": {"interfaces": [{"section": "openomada_2g_1", "ifname": "phy0-ap0"}]}})

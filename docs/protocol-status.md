@@ -34,7 +34,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
 | Reboot | ✅ The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
 | EAP ACL | ✅ Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
-| EAP URL filtering | 🧪 Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries | [EAP URL filtering](#eap-url-filtering) |
+| EAP URL filtering | 🟡 Blocks domains by answering the SSID's DNS queries, IPv4 and IPv6. A phone that uses DNS over HTTPS gets past it | [EAP URL filtering](#eap-url-filtering) |
 | Network Check (Tools) | ✅ Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
 | Packet Capture (Tools) | ✅ Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused | [Packet Capture](#packet-capture) |
 | IP Settings | ✅ DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
@@ -1320,7 +1320,7 @@ Not tested:
 
 ### EAP URL filtering
 
-Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and `dnsmasq`.
+On by default since 2026-12-16. Turn it off with `OMADA_CAP_URL_FILTER=false`. It needs `nft` and `dnsmasq`. Nothing changes for clients until the controller sends a rule.
 
 - Wire format (Observed: lab, EAP225, 6.3.0.112): `urlFiltering: {"rules": [{"id", "index", "operation", "policy", "sources": [{"ssidId", "radioId"}], "urls": [...]}]}`. Changes arrive with `configVersionInc`, and the reply is `{"rules": [{"id", "errCode"}], "errCode"}`. `policy` 0 is Deny (Observed). 1 is Permit (Inferred, as for the EAP ACL). With the switch on, the agent reports the `urlFiltering` 1.0 component. The controller sends the key only to an AP with this component (Inferred: controller code).
 - An AP that only bridges cannot read HTTP or TLS host names with nftables, so the agent filters DNS:
@@ -1337,7 +1337,7 @@ Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and 
 - Validated (phone test, lab Jio, 2026-12-10): with `example.org` added to the rule, an Android phone on the SSID could not open it. Android had to have Private DNS set to Automatic, as a fixed Private DNS server failed on the SSID ("private DNS server cannot be accessed").
 - Observed (same test): an iPhone on the SSID still opened `example.org`. It had a DNS app and profile (removed for the test) and sent DNS to public resolvers on port 853, which was dropped, and port 53, which went to the filter. It never asked for `example.org` in plain DNS, so it most likely got the address over DNS over HTTPS or from a cache (Inferred). A phone that uses its own encrypted DNS gets past this filter.
 - Observed: `*.example.net` does not block `example.net` itself. Browsers asked only for `example.net` when `www.example.net` was typed, so the site opened. Add both names to block both.
-- Not tested: IPv6 DNS, and a phone on an SSID with both Permit and Deny rules.
+- Validated (lab Jio, OpenWrt 25.12.6, a virtual client and a test DNS server, 2026-12-16): Deny `example.com` and `*.example.net`, Permit `a.example.com`. Over IPv4 and over IPv6 DNS, `example.com` and `www.example.com` were blocked, `a.example.com` and `b.a.example.com` were not, `www.example.net` was blocked, and `example.net` and `example.org` were not. Port 853 was blocked. With the rules removed everything opened again.
 - Known limits:
   - Only SSIDs bridged into the LAN bridge (`OMADA_OPENWRT_LAN_BRIDGE`, default `br-lan`) are filtered. An SSID on a VLAN bridge is skipped with one warning.
   - If `/tmp/resolv.conf.d/resolv.conf.auto` has no `nameserver` (a static IP with no DNS server set), nothing is redirected and the SET reports an error, so client DNS keeps working.
