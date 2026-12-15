@@ -283,9 +283,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
         SsidConditionWatch(wireless.condition_tick, controller_up=CONTROLLER_LINK.up).start()
-    if capabilities.supports_vlan_pool:
-        # Gives clients of SSIDs with a VLAN pool their VLAN. Clients cannot
-        # join those SSIDs without it, so it runs while the controller is away.
+    if capabilities.supports_vlan_pool or capabilities.supports_radius_mac_auth:
+        # Answers or passes on RADIUS requests for SSIDs with a VLAN pool or
+        # with another MAC Address Format. Clients cannot join those SSIDs
+        # without it, so it runs while the controller is away.
         LocalRadiusServer().start()
     if capabilities.supports_radius_coa:
         # hostapd listens for CoA per SSID on local ports; the relay takes

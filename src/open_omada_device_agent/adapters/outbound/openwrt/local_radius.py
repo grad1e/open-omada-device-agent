@@ -1,4 +1,7 @@
-"""A small RADIUS server on loopback that gives each client a VLAN from a pool.
+"""A small RADIUS server on loopback, between hostapd and the real servers.
+
+It does two things hostapd has no setting for: VLAN pools, and the MAC Address
+Format and Empty Password of RADIUS MAC authentication.
 
 An SSID can use a VLAN pool: each client gets one of its VLANs. hostapd has
 no setting for that, but it takes a client's VLAN from a RADIUS server. So for
@@ -8,6 +11,9 @@ an SSID with a pool the agent names itself as the RADIUS server:
   (``macaddr_acl`` 2) and this server answers yes, with the VLAN.
 - With RADIUS on the SSID, this server passes each request on to the real
   server and adds the VLAN to its yes. The real server decides who joins.
+
+For MAC authentication hostapd always sends ``aabbccddeeff`` as name and
+password. This server writes both the way the controller asks.
 
 With more than one real server, this server also does the failover: when
 hostapd has to send a request again, it goes to the next server. With the first
@@ -31,6 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
+from ....contexts.wireless.domain import MAC_AUTH_FORMATS
 from . import radius_packet as radius
 from .command_runner import CommandRunner, SubprocessRunner
 from .uci_syntax import WirelessState, parse_uci_show
@@ -41,6 +48,8 @@ POOL_OPTION = "openomada_radius_pool"
 HOSTS_OPTION = "openomada_radius_hosts"
 PORT_OPTION = "openomada_radius_port"
 SERVER_VLAN_OPTION = "openomada_radius_vlan"
+MAC_FORMAT_OPTION = "openomada_radius_mac_format"
+EMPTY_PASSWORD_OPTION = "openomada_radius_empty_password"
 FIRST_PORT = 18120
 # hostapd needs a secret to talk to this server. It guards nothing: both ends
 # are on loopback and the answer is only a VLAN number.
@@ -78,19 +87,38 @@ class LocalRadiusSection:
     secret: bytes = field(default=b"", repr=False)
     # Keep a VLAN the real server names (VLAN Assignment in the profile).
     server_vlan: bool = False
+    # How a MAC check names the client (``MAC_AUTH_FORMATS``). None: as hostapd does.
+    mac_format: int | None = None
+    empty_password: bool = False
+
+
+def uses_local_radius(options: Mapping[str, str]) -> bool:
+    """Whether a wifi-iface section sends its requests to this server."""
+    return POOL_OPTION in options or HOSTS_OPTION in options
+
+
+def format_mac(mac: bytes, code: int) -> str:
+    """The MAC as ``macFmt`` asks, by the example of that format."""
+    example = MAC_AUTH_FORMATS[code]
+    separator = example[2] if len(example) == 17 else ""
+    text = separator.join(f"{byte:02x}" for byte in mac)
+    return text.upper() if example.isupper() else text
 
 
 def parse_local_radius(uci_show: str) -> dict[str, LocalRadiusSection]:
     """The SSID sections that use this server, from ``uci show wireless``."""
     found = {}
     for name, options in parse_uci_show(uci_show).items():
-        if options.get("openomada_managed") != "1" or POOL_OPTION not in options or options.get("disabled") == "1":
+        if options.get("openomada_managed") != "1" or not uses_local_radius(options) or options.get("disabled") == "1":
             continue
         try:
-            pool = tuple(sorted(expand_vlan_pool(tuple(options[POOL_OPTION].split()))))
+            pool = tuple(sorted(expand_vlan_pool(tuple(options.get(POOL_OPTION, "").split()))))
             port = int(options.get("auth_port", ""))
             hosts = options.get(HOSTS_OPTION, "").split()[:MAX_SERVERS]
             servers = tuple((host, int(options.get(PORT_OPTION, ""))) for host in hosts)
+            mac_format = int(options[MAC_FORMAT_OPTION]) if MAC_FORMAT_OPTION in options else None
+            if mac_format is not None and mac_format not in MAC_AUTH_FORMATS:
+                raise ValueError(mac_format)
         except (InvalidVlanId, ValueError):
             log.warning("wireless.%s has broken local RADIUS settings; clients cannot join it", name)
             continue
@@ -100,6 +128,8 @@ def parse_local_radius(uci_show: str) -> dict[str, LocalRadiusSection]:
             servers=servers,
             secret=options.get("auth_secret", "").replace("'\\''", "'").encode(),
             server_vlan=options.get(SERVER_VLAN_OPTION) == "1",
+            mac_format=mac_format,
+            empty_password=options.get(EMPTY_PASSWORD_OPTION) == "1",
         )
     return found
 
@@ -116,7 +146,7 @@ def local_radius_ports(wanted: set[str], wireless_state: WirelessState) -> dict[
     """A port for each section in ``wanted``. A section keeps the one it has."""
     taken = {}
     for name, options in wireless_state.items():
-        if POOL_OPTION in options and options.get("auth_port", "").isdigit():
+        if uses_local_radius(options) and options.get("auth_port", "").isdigit():
             taken[name] = int(options["auth_port"])
     ports = {name: taken[name] for name in sorted(wanted) if name in taken}
     used = set(taken.values())
@@ -169,6 +199,25 @@ def with_nas_ip(packet: bytes, address: str, secret: bytes) -> bytes:
         return packet
     attributes = [(kind, own if kind == radius.NAS_IP_ADDRESS else value) for kind, value in attributes]
     return radius.build_request(identifier, authenticator, attributes, secret)
+
+
+def with_mac_login(packet: bytes, section: LocalRadiusSection) -> bytes:
+    """The MAC check with the name and password the controller asks for.
+
+    The password is the same text as the name, or empty (Observed: EAP225,
+    all six formats). EAP requests are left alone.
+    """
+    if section.mac_format is None:
+        return packet
+    _, identifier, authenticator, attributes = radius.parse(packet)
+    mac = client_mac(attributes)
+    if mac is None or radius.first(attributes, radius.EAP_MESSAGE) is not None:
+        return packet
+    name = format_mac(mac, section.mac_format).encode()
+    password = radius.encrypt_password(b"" if section.empty_password else name, authenticator, section.secret)
+    new = {radius.USER_NAME: name, radius.USER_PASSWORD: password}
+    attributes = [(kind, new.get(kind, value)) for kind, value in attributes]
+    return radius.build_request(identifier, authenticator, attributes, section.secret)
 
 
 def with_pool_vlan(packet: bytes, request: bytes, section: LocalRadiusSection) -> bytes | None:
@@ -358,7 +407,8 @@ class LocalRadiusServer:
             listener.waiting.pop(next(iter(listener.waiting)))
         listener.waiting[name] = (packet, listener.active)
         upstream = self._upstream(listener, client)
-        request = with_nas_ip(packet, upstream.sock.getsockname()[0], listener.section.secret)
+        request = with_mac_login(packet, listener.section)
+        request = with_nas_ip(request, upstream.sock.getsockname()[0], listener.section.secret)
         try:
             upstream.sock.send(request)
         except OSError:

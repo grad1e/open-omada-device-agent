@@ -17,6 +17,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.local_radius import (
     local_radius_ports,
     parse_local_radius,
     pool_vlan,
+    with_mac_login,
     with_nas_ip,
     with_pool_vlan,
 )
@@ -132,6 +133,49 @@ def test_the_request_names_the_ap_and_stays_valid():
     again = radius.build_request(7, NONCE, [*plain, (radius.MESSAGE_AUTHENTICATOR, bytes(16))], SECRET)
     assert changed == again
     assert with_nas_ip(_request(), "2001:db8::5", SECRET) == _request()
+
+
+def _password(packet):
+    """User-Password in clear, as the server reads it (RFC 2865, 5.2)."""
+    _, _, previous, attributes = radius.parse(packet)
+    hidden, clear = radius.first(attributes, radius.USER_PASSWORD), b""
+    for at in range(0, len(hidden), 16):
+        mask = hashlib.md5(SECRET + previous).digest()
+        previous = hidden[at:at + 16]
+        clear += bytes(a ^ b for a, b in zip(previous, mask, strict=True))
+    return clear.rstrip(b"\0")
+
+
+def _mac_check():
+    name = b"02aabbccdd01"
+    password = radius.encrypt_password(name, NONCE, SECRET)
+    attributes = [(radius.USER_NAME, name), (radius.USER_PASSWORD, password), (radius.MESSAGE_AUTHENTICATOR, bytes(16))]
+    return radius.build_request(7, NONCE, attributes, SECRET)
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (0, b"02aabbccdd01"),
+        (1, b"02-aa-bb-cc-dd-01"),
+        (2, b"02:aa:bb:cc:dd:01"),
+        (3, b"02AABBCCDD01"),
+        (4, b"02-AA-BB-CC-DD-01"),
+        (5, b"02:AA:BB:CC:DD:01"),
+    ],
+)
+@pytest.mark.parametrize("empty", [False, True])
+def test_a_mac_check_uses_the_format_the_controller_asks_for(code, name, empty):
+    changed = with_mac_login(_mac_check(), _section(mac_format=code, empty_password=empty))
+
+    assert radius.first(radius.parse(changed)[3], radius.USER_NAME) == name
+    assert _password(changed) == (b"" if empty else name)
+
+
+def test_a_login_with_eap_keeps_its_name():
+    request = _request(7, (radius.EAP_MESSAGE, b"x"))
+
+    assert with_mac_login(request, _section(mac_format=5)) == request
 
 
 # --- settings and sockets -----------------------------------------------
@@ -351,6 +395,30 @@ def test_requests_for_the_real_server_go_through_the_agent(ssid):
     assert options["auth_secret"] == SECRET.decode()
     assert options["openomada_radius_hosts"].startswith("192.0.2.10")
     assert options["openomada_radius_port"] == "1812"
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        ({"macFmt": 0}, None),
+        ({"macFmt": 5}, (5, False)),
+        ({"macFmt": 0, "emptyPwd": True}, (0, True)),
+    ],
+)
+def test_only_another_mac_login_goes_through_the_agent(setting, expected):
+    options = _options(_update(vlanId=None, vlanPoolIds=None, macAuth={**MAC_AUTH, **setting}))
+    if expected is None:
+        assert options["auth_server"] == ["192.0.2.10"]
+        return
+    assert options["auth_server"] == ["127.0.0.1"]
+    show = "\n".join(
+        f"wireless.{SECTION}.{name}='{value if isinstance(value, str) else ' '.join(value)}'"
+        for name, value in {**options, "openomada_managed": "1"}.items()
+    )
+    section = parse_local_radius(show)[SECTION]
+    assert (section.mac_format, section.empty_password) == expected
+    assert section.servers == (("192.0.2.10", 1812),)
+    assert section.pool == ()
 
 
 def _mac_filter(action):

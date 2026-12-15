@@ -60,6 +60,7 @@ from .uci_security import (
     coa_wanted,
     mac_auth_errors,
     mac_auth_lines,
+    mac_login_differs,
     _fast_transition_lines,
     _owe_requested,
     _owe_transition,
@@ -784,7 +785,9 @@ def build_uci_batch(
             lines.extend(_schedule_lines(section, wireless_state[section], off))
     lines.extend(stale_ppsk_station_lines(wireless_state, rebuilt | omitted | set(removed)))
     coa_ports = _coa_ports(active_wlans, kept, wireless_state)
-    local_ports = local_radius_ports({_wlan_section(wlan) for wlan in active_wlans if _vlan_pool(wlan)}, wireless_state)
+    local_ports = local_radius_ports(
+        {_wlan_section(wlan) for wlan in active_wlans if _vlan_pool(wlan) or mac_login_differs(wlan)}, wireless_state
+    )
     for section in sorted(kept):
         lines.extend(_kept_coa_lines(section, wireless_state.get(section, {}), coa_ports.get(section)))
     for wlan in active_wlans:
@@ -1177,16 +1180,8 @@ def _dynamic_vlan_errors(wlan: WirelessNetwork, capabilities: PlatformCapabiliti
         return []
     if not capabilities.supports_dynamic_vlan:
         return ["dynamic VLAN requested but platform capability is disabled"]
-    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
-        if wlan.security.radius_mac_auth is not None:
-            # OpenWrt lets hostapd assign RADIUS VLANs on WPA-Personal SSIDs
-            # but not on open ones (Observed: OpenWrt 25.12 ap.uc
-            # vlan_possible). Not built or tested with MAC authentication.
-            return [
-                "RADIUS VLAN Assignment with MAC authentication is not supported; "
-                "turn off VLAN Assignment in the RADIUS profile"
-            ]
-        return ["dynamic VLAN is only supported with WPA-Enterprise or PPSK"]
+    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE and wlan.security.radius_mac_auth is None:
+        return ["dynamic VLAN is only supported with WPA-Enterprise, MAC authentication or PPSK"]
     return []
 
 

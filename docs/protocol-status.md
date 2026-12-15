@@ -67,7 +67,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Guest Network | ✅ Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests | [Guest Network SSIDs](#guest-network-ssids) |
 | OWE (Enhanced Open) | ✅ An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
 | WPA-Enterprise with RADIUS | 🧪 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
-| RADIUS MAC authentication | 🧪 Open and WPA-Personal SSIDs, MAC format `aabbccddeeff` with the MAC as password. Other formats, Empty Password and VLAN Assignment are refused. Tested with a phone | [WLAN/radio config](#wlanradio-config) |
+| RADIUS MAC authentication | 🟡 Open and WPA-Personal SSIDs, all six MAC formats, Empty Password and VLAN Assignment. Tested with a phone and virtual clients. Refused with LDAP, a portal, PPSK or WPA-Enterprise | [WLAN/radio config](#wlanradio-config) |
 | PPSK without RADIUS | ✅ One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
 | Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
 | Prohibit Wi-Fi Sharing | ✅ IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Tested with a phone hotspot on a Jio | [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) |
@@ -473,19 +473,23 @@ Status: 🟡
   - `enable`, `authType` (0 RADIUS; LDAP is another choice in the UI, Inferred 1).
   - `ip`, `port`, `pwd` and `radiusServer` [{`ip`, `port`, `pwd`}] from the RADIUS profile.
   - `acctEnable`, `acctIp`, `acctPort`, `acctPwd`, `radiusAcctServer` [...], `acctUpdateEnable`, `acctUpdateInterval` (seconds).
-  - `macFmt`: 0 `aabbccddeeff`, 1 `aa-bb-cc-dd-ee-ff`, 5 `AA:BB:CC:DD:EE:FF` (Observed). 2 `aa:bb:cc:dd:ee:ff` (the UI default), 3 `AABBCCDDEEFF` and 4 `AA-BB-CC-DD-EE-FF` are Inferred from the list order.
+  - `macFmt`: 0 `aabbccddeeff`, 1 `aa-bb-cc-dd-ee-ff`, 2 `aa:bb:cc:dd:ee:ff` (the UI default), 3 `AABBCCDDEEFF`, 4 `AA-BB-CC-DD-EE-FF`, 5 `AA:BB:CC:DD:EE:FF` (Observed).
   - `emptyPwd` (UI "Empty Password": on sends an empty password, off sends the MAC as password), `macFailOver` (UI "MAC-Based Authentication Fallback", for SSIDs with a portal), `requireMessageAuthenticator`.
   - `nasId` only when the NAS ID field is filled in.
 - The agent writes the servers as OpenWrt `auth_server`, `auth_port`, `auth_secret` (and `acct_*`, `acct_interval`, `nasid`) on the SSID. For an open or WPA-Personal SSID with a RADIUS server, OpenWrt then sets hostapd's `macaddr_acl 2`: hostapd asks the RADIUS server about each client before it may join (Observed: OpenWrt 25.12 `ap.uc` `iface_ppsk`).
 - Validated (lab, Jio AP, OpenWrt 25.12.6, `wpad-mbedtls`): the SET was applied with error 0, and `/var/run/hostapd-phy0.conf` had `macaddr_acl=2` and the lab RADIUS server. No controller errors.
 - Validated (lab, 2026-12-11, Android phone, open SSID, Jio AP, RADIUS through the controller's proxy): with the phone's MAC unknown to the lab RADIUS server, each attempt got an Access-Reject and the phone did not join. After the MAC was added as a user (password the same MAC), the phone got an Access-Accept and joined, and the accounting Start was answered.
-- Observed (lab EAP225, same settings): a real EAP sends the User-Name as twelve lower-case hex digits, as hostapd does. Its requests were also rejected.
+- Observed (lab EAP225-Outdoor v3, firmware 5.3.2, 2026-12-15): with each of the six formats the EAP sends the client's MAC in that format as User-Name, and the same text as User-Password. With Empty Password on, the password is one block of 16 zero bytes.
+- hostapd can only send `aabbccddeeff`, with the same text as password. For another format or Empty Password the SSID's requests go through the agent's own RADIUS server on loopback (the one [VLAN pools](#vlan-pools) use), which writes the name and password as the EAP does and passes the request on. New clients cannot join such an SSID while the agent is stopped. Format 0 with a password goes straight to the server.
+- With VLAN Assignment on in the RADIUS profile (`dyVlanMode` 1), a client gets the VLAN the server names. OpenWrt leaves the VLAN options out for open SSIDs, so the agent writes them as hostapd lines. See [Dynamic VLAN config](#dynamic-vlan-config).
+- Validated (lab Jio, OpenWrt 25.12.6, 2026-12-16, three virtual clients, with the hostapd settings OpenWrt wrote): format 5, format 0 with Empty Password and format 0 on open SSIDs, and format 1 on a WPA2 SSID, all with VLAN Assignment. The server got the right name and password. A client with a VLAN got an address on it, one without stayed on the SSID's network, and a rejected one did not join.
+- Validated (lab Jio, 6.3.0.112, 2026-12-16): an open SSID with Empty Password set in the controller was applied on both radios, and the agent answered with error 0.
 - hostapd does not log the ACL reject at its normal log level. Use the RADIUS server's log to see it.
 - It is refused, with a message naming the SSID, when:
-  - the format is not `aabbccddeeff` or Empty Password is on. hostapd sends the MAC as twelve lower-case hex digits with the same text as password, and has no setting for another format (Inferred: hostapd source).
+  - the format is not one of the six.
   - the type is LDAP, the SSID has a portal, or RadSec is on.
   - the SSID is WPA-Enterprise or PPSK.
-  - the RADIUS profile has VLAN Assignment on (the controller then sends `dyVlanMode` 1). OpenWrt allows RADIUS VLANs on WPA-Personal SSIDs but not on open ones (Observed: `ap.uc`). This is not built.
+  - VLAN Assignment is on and `OMADA_CAP_DYNAMIC_VLAN` is off.
   - the server, port or secret is bad, as for WPA-Enterprise.
 - When MAC authentication of an open SSID is refused, the agent removes that SSID from the AP, so it does not stay up open with no MAC check. A WPA-Personal SSID keeps its key.
 - Turn it off with `OMADA_CAP_RADIUS_MAC_AUTH=false`. It is on when hostapd has EAP (full `wpad`).
@@ -645,7 +649,7 @@ Status: 🟡
 - On by default on OpenWrt with `uci` and a hostapd with EAP. Set `OMADA_CAP_DYNAMIC_VLAN=false` to refuse it.
 - The agent sets `dynamic_vlan` 1, `vlan_tagged_interface` `br-lan`, `vlan_bridge` `br-ovlan` and `vlan_naming` 0 on the SSID. For a client the RADIUS server puts on VLAN `<id>` (`Tunnel-Private-Group-Id`), hostapd adds the client's interface `<ifname>.<id>` to bridge `br-ovlan<id>`, the bridge [SSID VLAN config](#ssid-vlan-config) uses. If there is none, hostapd creates it with port `vlan<id>` on `br-lan`, and removes both when the last client on that VLAN leaves.
 - A client the RADIUS server gives no VLAN stays on the SSID's own network (Inferred from hostapd's `dynamic_vlan` 1). Unknown whether a real EAP does the same or refuses the client.
-- Refused: `dyVlanMode` other than 0 or 1 (Unknown meaning), and VLAN Assignment on an SSID that is not WPA-Enterprise or PPSK. PPSK sends `dyVlanMode` 1 too, for keys with a VLAN.
+- Refused: `dyVlanMode` other than 0 or 1 (Unknown meaning), and VLAN Assignment on an SSID without WPA-Enterprise, RADIUS MAC authentication or PPSK. PPSK sends `dyVlanMode` 1 too, for keys with a VLAN.
 - Validated (lab Jio, OpenWrt 25.12, wpad-mbedtls 2025.08.26, 6.3.0.112, 2026-12-09): with VLAN Assignment on, the SET for a WPA-Enterprise SSID applied, and hostapd on both radios ran with `dynamic_vlan=1`, `vlan_bridge=br-ovlan` and `vlan_tagged_interface=br-lan`. 0 controller errors. The wpad build has full dynamic VLAN support.
 - Validated with a client (same lab, Android phone, FreeRADIUS 3.2.7 returning VLAN 20 for the test user over PEAP): hostapd logged `RADIUS: VLAN ID 20` and `AP-STA-CONNECTED ... vlanid=20`. It created `phy1-ap1.20`, `br-ovlan20` and `br-lan.20`, with both ports in `br-ovlan20`. The phone's frames left through `br-lan.20` (its transmit counter rose), so the uplink carries them tagged with VLAN 20. Turning the SSID off removed all three interfaces. 0 controller errors.
   - FreeRADIUS sends the VLAN in the outer Access-Accept only when the inner reply is copied out. With the default PEAP setup it is not, and hostapd puts the client on the SSID's own network. This is RADIUS server setup, not agent behaviour.
@@ -1654,9 +1658,7 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225):
-
-1. [RADIUS MAC authentication formats](#radius-mac-authentication-formats) (est. 2 h).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 
 Lab with a phone:
 
@@ -1680,7 +1682,7 @@ Needs other gear, or waits on someone else:
 
 1. [802.11 Rate Control on the air](#80211-rate-control-on-the-air): a Wi-Fi sniffer.
 2. [Radio mapping on other boards](#radio-mapping-on-other-boards) and [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh): other OpenWrt boards.
-3. [RADIUS MAC authentication formats](#radius-mac-authentication-formats) and [RadSec](#radsec).
+3. [RadSec](#radsec).
 4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
 5. Driver counters the Jio's mt76 driver does not give: `ps` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
 
@@ -2044,17 +2046,6 @@ Why it is parked:
 What would unblock it:
 
 - Two OpenWrt APs with an 802.11s backhaul (mesh11sd), and an EAP mesh pair to compare INFORMs (est. 2 days).
-
-### RADIUS MAC authentication formats
-
-Why it is parked:
-
-- Only the `aabbccddeeff` format with the MAC as password works. Other formats, Empty Password and VLAN Assignment are refused.
-
-What would unblock it:
-
-- Other formats: a small RADIUS proxy on the AP that rewrites User-Name and User-Password, or a hostapd patch (est. 1 day).
-- VLAN Assignment: write `dynamic_vlan` for WPA-Personal SSIDs with MAC authentication, then test with a VLAN from RADIUS (est. 2 h). Open SSIDs need an OpenWrt change.
 
 ### RadSec
 
