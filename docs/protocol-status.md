@@ -1617,6 +1617,7 @@ Needs the owner's decision first:
 2. Non-Stick: try the client's own pick first (est. 1.5 h). The back-off is done (2026-12-14).
 3. [Ping-Pong Suppression](#ping-pong-suppression) and [AI Roaming](#ai-roaming): what to build is Unknown.
 4. [Switch and other device profiles](#switch-and-other-device-profiles) (est. 1 day, needs a switch).
+5. `txFP`/`txRP` in [Other client keys](#other-client-keys): send the real counts, or leave them out because the EAP225 sends 0 (est. 1 to 2 hours).
 
 Needs other gear, or waits on someone else:
 
@@ -1624,7 +1625,7 @@ Needs other gear, or waits on someone else:
 2. [Radio mapping on other boards](#radio-mapping-on-other-boards) and [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh): other OpenWrt boards.
 3. [RADIUS MAC authentication formats](#radius-mac-authentication-formats) and [RadSec](#radsec).
 4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
-5. Driver counters the Jio's mt76 driver does not give: `txFP`/`txRP` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
+5. Driver counters the Jio's mt76 driver does not give: `ps` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
 
 Parity order: all five items that needed only the lab controller and the lab EAP225 are done (2026-12-11 to 2026-12-12): [INFORM differences from the EAP225](#inform-differences-from-the-eap225), [GET and NOTIFY from the controller](#get-and-notify-from-the-controller), the WLAN schedule while the controller is down, EAP ACL IPv6 rules and port groups, and the [SET keys not seen yet](#set-keys-not-seen-yet). The Pick-up list above links every open item.
 
@@ -1659,13 +1660,14 @@ What would unblock it (est. 30 min in the lab per case, then 1 to 2 hours to bui
 Why it is parked:
 
 - The EAP225 sends these client keys and the agent does not (Observed, 140 samples, 2026-12-09):
-  - `txFP` and `txRP`, failed and retried frames. The controller stores `txFP` as the client's failed download packets, and its anomaly checks read both. The lab Jio's driver (MediaTek mt798x) gives the same number for `tx failed` and `tx retries` in `iw station dump`, about 11% of sent frames, so the agent cannot trust them. The EAP sent 0 for both.
-  - `ps`, power save, 0 or 1 on the EAP. hostapd and `iw` do not report it.
+  - `txFP` and `txRP`, failed and retried frames. The controller stores `txFP` as the client's failed download packets, and its anomaly checks read both. The EAP225 always sent 0 for both (Observed: 5,732 client records, 2026-12-08 to 2026-12-12, up to 291,195 packets sent to one client).
+    - The lab Jio's driver (mt7915e) mostly gives the same number for `tx failed` and `tx retries` in `iw station dump`. The reason is in the mt76 source (commit 39c960c3, the one on the Jio): it adds the retries to `tx failed`. So the frames really lost are `tx failed` minus `tx retries` (Inferred from the source; one client had 227 and 224, so 3 lost). mt7996 counts the same way. mt7921 and mt7925 count only lost frames in `tx failed`. With WED offload on, mt7915e uses other counters.
+  - `ps`, power save, 0 or 1 on the EAP. hostapd and `iw` do not report it. The kernel's `PS_STA` flag (debugfs `stations/<mac>/flags`) does not help on the Jio: mt7915e handles sleeping clients in firmware and never sets it (mt76 source; Observed 0 for two clients over 24 s). Only mt7603 and mt76x02 set it.
   - `ccq` (the EAP sent 0), `type` (always `unknown`), `radiusUsername` (empty on a PSK SSID) and `ap` (the EAP's own MAC; the controller does not read it).
 
 What would unblock it (est. 1 to 2 hours each):
 
-1. `txFP` and `txRP`: check the counters on another driver, or read them from the driver's debugfs, and compare with an EAP's non-zero values on a busy client.
+1. `txFP` and `txRP`: can be built (est. 1 to 2 hours): send `tx retries`, and `tx failed` minus `tx retries` on mt7915e and mt7996. Decide first whether to: the EAP225 sends 0, and the controller's anomaly checks read both, so real values may raise anomalies an EAP225 would not.
 2. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
 ### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `wSettings` extras)
@@ -1673,7 +1675,7 @@ What would unblock it (est. 1 to 2 hours each):
 Why it is parked:
 
 - The EAP225 sends these and the agent does not (Observed, lab controller log, 2026-12-09):
-  - `cckphyerror` and `ofdmphyerror` in `radioTraffic_*`: counts per INFORM, real values on 2.4 GHz. The lab Jio's driver (mt76) has no PHY error counter in debugfs or `ethtool -S`.
+  - `cckphyerror` and `ofdmphyerror` in `radioTraffic_*`: counts per INFORM, real values on 2.4 GHz. The lab Jio's driver (mt76) has no PHY error counter in debugfs or `ethtool -S`. It does count frames with a bad checksum (`dot11FCSErrorCount` in debugfs), which is not the same thing.
   - `txMulP` and `txMulB` in `radioTraffic_*`: multicast sent per radio. The controller names them multicast packets and multicast traffic. The EAP225's values do not fit packets and bytes (fewer than 4 per packet), and its 2.4 GHz values fell to 0 mid-run, so the unit is Unknown. Checked again 2026-12-12 (Observed: EAP225, 30 minutes): on 2.4 GHz both rose by the same 210 to 300 every 150 s, with `txMulB` about 1,600 above `txMulP`. On 5 GHz both stayed 0 while `txP` rose. So `txMulB` is not bytes either; it may count multicast plus broadcast frames (Inferred, unconfirmed).
   - `chanRec`: the EAP sends it empty, and only the controller's anomaly checks read it.
   - In `wSettings_*`: `chanNf`, `interRxUti`, `region` and `aiRoamingOffset`. Over 420 EAP225 INFORMs (lab logs, 2026-11-25 to 2026-12-09): `chanNf` was -100 or -101 on 5 GHz (the same as that radio's `nf`) and always 0 on 2.4 GHz; `interRxUti` was 0 to 3, mostly on 5 GHz; `aiRoamingOffset` was always 0; `region` was always 841. The controller's INFORM classes have no field for `chanNf` or `interRxUti`, so it drops them (Observed: controller 6.3.0.112 code). It stores `region` and `aiRoamingOffset` with the device. `aiRoamingOffset` belongs to AI roaming, which the agent does not support. Done (2026-12-12): the controller keeps `region` in the same device field as `customizeRegion` from adoption (`customize_region`, 841 for both the EAP225 and the Jio), so the agent now sends `OMADA_CUSTOMIZE_REGION` (841 by default) as `region` in each `wSettings_*`. What 841 means is still Unknown.
