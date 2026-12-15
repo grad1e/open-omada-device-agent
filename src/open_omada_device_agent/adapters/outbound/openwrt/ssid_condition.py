@@ -12,8 +12,9 @@ every 5 seconds:
 An EAP225 kept the SSID on in both modes with the gateway or internet cut
 while it reached its controller, and turned it off once the controller
 stopped too. With Internet, it also kept the SSID on with the controller
-stopped while it had the internet (Observed: lab, 2026-12-13). What it
-pings, if anything, is Unknown.
+stopped while it had the internet (Observed: lab, 2026-12-13). But it does
+the same for SSIDs without this option, which it does not support (Observed:
+lab, 2026-12-16). How an EAP with this option behaves is Unknown.
 
 The SSID writer keeps the settings in the SSID's wifi-iface section. A
 paused SSID gets ``disabled`` 1 and the ``openomada_cond_off`` marker, as the

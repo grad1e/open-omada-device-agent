@@ -548,6 +548,31 @@ class OpenWrtUciAdapter:
         return htmodes
 
 
+def _enhanced_iot_errors(wlan: WirelessNetwork) -> list[str]:
+    """Check an SSID with Enhanced IoT Connectivity (``iotEnhancedEn``).
+
+    TP-Link documents it as a 2.4 GHz SSID with 802.11r, PMF, WPA3, Load
+    Balance and ARP-to-Unicast off. The controller sends each of those in its
+    own field, so there is nothing else to write. Refuse a SET that does not
+    match, so the option never claims more than the SSID does.
+    """
+    if not wlan.iot_enhanced:
+        return []
+    multicast = wlan.multicast
+    conflicts = [
+        name
+        for name, on in (
+            ("a band other than 2.4 GHz", wlan.band is not RadioBand.TWO_G),
+            ("802.11r", wlan.security.fast_roaming),
+            ("PMF", wlan.security.pmf_mode in (1, 2)),
+            ("Load Balance", wlan.load_balance),
+            ("ARP-to-Unicast", multicast is not None and multicast.arp_to_unicast),
+        )
+        if on
+    ]
+    return [f"Enhanced IoT Connectivity cannot be used with {name}" for name in conflicts]
+
+
 def validate_update(
     update: ApplyDeviceConfigurationCommand,
     capabilities: PlatformCapabilities,
@@ -578,8 +603,7 @@ def validate_update(
                 errors.extend(
                     option82_errors(True, option82.format, option82.circuit_id + option82.remote_id)
                 )
-        if wlan.iot_enhanced:
-            errors.append("Enhanced IoT Connectivity is not implemented")
+        errors.extend(_enhanced_iot_errors(wlan))
         if wlan.prohibit_wifi_share and not capabilities.supports_prohibit_wifi_share:
             errors.append("Prohibit Wi-Fi Sharing is off on this AP (OMADA_CAP_PROHIBIT_WIFI_SHARE=false)")
         errors.extend(ssid_condition_errors(wlan.condition, capabilities))
