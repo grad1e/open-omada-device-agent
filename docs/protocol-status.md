@@ -33,7 +33,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | `SET_REQUEST` acknowledgement | ✅ Applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
 | Reboot | ✅ The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
-| EAP ACL | 🟡 Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
+| EAP ACL | ✅ Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
 | EAP URL filtering | 🧪 Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries | [EAP URL filtering](#eap-url-filtering) |
 | Network Check (Tools) | ✅ Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
 | Packet Capture (Tools) | ✅ Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused | [Packet Capture](#packet-capture) |
@@ -55,25 +55,24 @@ see the [configuration reference](configuration.md#device-identity)).
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
 | Management VLAN configuration | 🟡 On by default, with the IP Settings rollback | [Management VLAN config](#management-vlan-config) |
 | Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges; names from DHCP only | [Client telemetry](#client-telemetry) |
-| OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
-| Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
+| OpenWrt radio/SSID telemetry | ✅ Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
+| Client operations and rate limits | ✅ `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
 | LED enable/disable/locate | ✅ Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
 | FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
 | Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest Log Out works (Validated: Jio, voucher portal) | [Captive portal](#captive-portal) |
-| Portal RADIUS authentication | 🟡 Library support; not wired to HTTP portal flow | — |
 | `GET_REQUEST` | ✅ Answers `pktCapStatus` (Packet Capture). Any other key gets an unsupported reply | [GET](#get) |
 | Notify families | ✅ Replies that the subject is unsupported. The controller sent none to an AP in four days of lab logs | [NOTIFY](#notify) |
 | Report family | 🚧 Envelope and protobuf DTOs identified; `reportData` serializer not implemented | [REPORT](#report) |
 | Configuration Result | ✅ Each section of a change shows as applied, failed or not supported, as on an EAP. Results lost in a disconnect are sent again after reconnect | [SET](#set) |
 | Guest Network | ✅ Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests | [Guest Network SSIDs](#guest-network-ssids) |
-| OWE (Enhanced Open) | 🧪 An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
+| OWE (Enhanced Open) | ✅ An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
 | WPA-Enterprise with RADIUS | 🧪 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
 | RADIUS MAC authentication | 🧪 Open and WPA-Personal SSIDs, MAC format `aabbccddeeff` with the MAC as password. Other formats, Empty Password and VLAN Assignment are refused. Tested with a phone | [WLAN/radio config](#wlanradio-config) |
 | PPSK without RADIUS | 🧪 One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
 | Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
 | Prohibit Wi-Fi Sharing | ✅ IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Tested with a phone hotspot on a Jio | [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) |
 | IPv6 | ✅ Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller | [IPv6 (`lanv6Setting` and `ipv6List`)](#ipv6-lanv6setting-and-ipv6list) |
-| Fixed-IP reservation | 🧪 Uses the LAN MAC, so the controller's reservation should match | [Fixed-IP reservation](#fixed-ip-reservation) |
+| Fixed-IP reservation | ✅ Uses the LAN MAC. A Jio on DHCP got its reserved address on the first lease | [Fixed-IP reservation](#fixed-ip-reservation) |
 | Disable Hardware Reset | ✅ Config → General. The reset button does nothing. Recovery mode at boot still works | [Disable Hardware Reset](#disable-hardware-reset) |
 | Mesh | 🚧 Not built | [Mesh](#mesh) |
 | Firmware upgrade | ⛔ Not planned. The agent never downloads or applies TP-Link firmware | [Upgrade](#upgrade) |
@@ -106,7 +105,7 @@ identifiers are known.
 | [WLAN/radio config](#wlanradio-config) | 🟡 |
 | [SSID VLAN config](#ssid-vlan-config) | 🟡 |
 | [Management VLAN config](#management-vlan-config) | 🟡 |
-| [Client operations](#client-operations) | 🟡 |
+| [Client operations](#client-operations) | ✅ |
 | [LED config](#led-config) | ✅ |
 | [FORGET](#forget) | ✅ |
 | [GET](#get) | ✅ |
@@ -115,8 +114,8 @@ identifiers are known.
 | [Upgrade](#upgrade) | 🚧 |
 | [File transfer](#file-transfer) | 🚧 |
 | [Remote terminal](#remote-terminal) | 🚧 |
-| [Radio telemetry](#radio-telemetry) | 🟡 |
-| [SSID telemetry](#ssid-telemetry) | 🟡 |
+| [Radio telemetry](#radio-telemetry) | ✅ |
+| [SSID telemetry](#ssid-telemetry) | ✅ |
 | [Client telemetry](#client-telemetry) | 🟡 |
 | [Captive portal](#captive-portal) | 🟡 |
 | [MAC filtering](#mac-filtering) | ✅ |
@@ -275,7 +274,7 @@ Status: 🟡
   - Per key: each key goes out only as often as its value in the map asks, as on the EAP225. With the 6.3 map, `deviceInfo`, `clients`, `portalAuthClients`, `radioAccess` and `lanMCastStat` go in every INFORM (30 s). `wSettings_*`, `ssidStats_*`, `radioTraffic_*`, `lanTraffic` and `connRec` go about every 150 s. `lanInfo` goes in the first three INFORMs of a session and again every 10 minutes (see [Missing lan info for a wired AP](#missing-lan-info-for-a-wired-ap)). `lldp` goes once per session and again when it changes, because `lldpd` may not answer or know the uplink switch at first. A key the map does not name (`rogueApList`) goes in every INFORM. Without a map, every key goes in every INFORM.
   - A collector whose key is not due is not run. So counts kept since the last read (`badfcs`, channel use, `connRec`) cover the whole 150 s, like the EAP225's `badfcs`. `deviceInfo` keeps the last `nf`, `temp`, `txRate` and `rxRate` from the wireless read in between.
   - After a SET that changes SSIDs, `ssidStats_*` can be up to 150 s old until the next radio read. Unknown whether an EAP sends them sooner.
-  - Not tested: whether the controller's charts and SSID client counts look the same with 150 s `wSettings`, `ssidStats` and `radioTraffic`. The EAP225 sends them at the same pace. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
+  - The 5-minute charts and the SSID client counts are right with 150 s `wSettings`, `ssidStats` and `radioTraffic` (Validated, see [Radio telemetry](#radio-telemetry)). The EAP225 sends them at the same pace. Unknown: whether a SET can change `informInterval` (the controller has an `InformIntervalConfig`); the agent reads it only at negotiation.
 - Observed before the interval change (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): about 18,800 INFORMs per Jio, a median 3 s apart, with no gap over 15 s. No agent `ERROR` or traceback. Each Jio reconnected 4 times, at the same minutes on all three, which were deploys.
 - Client fields for the controller's client health score (controller 6.3.0.112 health code read with `javap`, Observed):
   - `snr`: the controller scores it only when it is above 0. hostapd reports no SNR, so the agent sends signal minus the noise floor of the channel in use (`iw dev <iface> survey dump`, the `[in use]` entry). If the survey has no noise, `snr` is left out.
@@ -670,7 +669,7 @@ Status: 🟡
 - The agent saves the limits in `.omada-ssid-rates-<mac>.json`, because an SSID edit sends only that SSID. A full sync replaces them. A background check loads the table again when the interfaces change, as for PPSK v3.
 - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): with a Custom Client Rate Limit of 3000 Kbps down and 1600 up and a Custom SSID Rate Limit of 20000 Kbps down on PpskTest, the SET got error 0. The table had a per-client meter of 375000 and 200000 bytes/s and an SSID limit of 2500000 bytes/s on `phy0-ap1` and `phy1-ap1`. After the table was deleted and the agent restarted, it came back from the saved file. 0 controller errors.
 - Validated (phone test, lab Jio, 2026-12-10): with a Client Rate Limit of 3000 Kbps down and 1600 up, a phone measured 2.9 Mbps down and 1.6 Mbps up. With only an SSID Rate Limit of 5000 Kbps down, it measured 4.8 Mbps down, and upload was not limited.
-- Not tested: the SSID Rate Limit shared by two clients at once.
+- Validated (simulated clients, same setup as the [EAP ACL](#eap-acl) test, 2026-12-15): with an SSID Rate Limit of 10 Mbps down and 6 up, one client got 9.5 down and 5.8 up. Two clients at once got 9.5 down and 5.8 to 5.9 up together. A client on another SSID was not slowed. Not tested with two real Wi-Fi clients.
 
 ### Management VLAN config
 
@@ -693,7 +692,7 @@ Status: 🟡
 
 ### Client operations
 
-Status: 🟡
+Status: ✅
 
 #### Reconnect
 
@@ -850,18 +849,19 @@ Status: 🚧
 
 ### Radio telemetry
 
-Status: 🟡
+Status: ✅
 
 - `wSettings_*` with the operating `ch`/`bw` from `iw dev <if> info`, `rdMode` (e.g. `a/n/ac/ax mixed`), `txPower` as `"<n>dBm"`, `txR` (the radio's top PHY rate at that width, as text such as `"866.7Mbps"`), and `busyUti`/`txUti`/`rxUti`/`interUti` from `iw survey dump` between informs (Validated: lab UI shows mode/channel/width).
 - `radioTraffic_*` `txRP` (the clients' `tx retries`) and the client part of `rxDP` (`rx drop misc`) come from `iw station dump`, as running totals per radio.
-- `radioTraffic_*` byte, packet, drop and error counters are the kernel's interface counters (`/sys/class/net/<ifname>/statistics`), summed over the radio's AP interfaces. They only grow while an interface is up, as a counter should. Before, the agent summed the current clients' counters, which dropped each time a client left. Without sysfs it falls back to that sum. The counters start again from 0 when Wi-Fi reloads an interface. Validated (lab Jio, 2026-12-09, 6.3.0.112): the controller's debug log showed `radioTraffic_5G` tx 354,646,148, and sysfs read 354,686,653 a few seconds later. 0 controller errors. Not tested: whether the controller's charts change.
+- `radioTraffic_*` byte, packet, drop and error counters are the kernel's interface counters (`/sys/class/net/<ifname>/statistics`), summed over the radio's AP interfaces. They only grow while an interface is up, as a counter should. Before, the agent summed the current clients' counters, which dropped each time a client left. Without sysfs it falls back to that sum. The counters start again from 0 when Wi-Fi reloads an interface. Validated (lab Jio, 2026-12-09, 6.3.0.112): the controller's debug log showed `radioTraffic_5G` tx 354,646,148, and sysfs read 354,686,653 a few seconds later. 0 controller errors.
+- Validated (lab Jio and EAP225, 6.3.0.112, 2026-12-15, read from the controller's database and log): the controller stores the same chart fields for both APs, one point every 5 minutes. It splits a radio's packets into client packets and multicast. For 15 of the 16 points from 20:35 to 21:50 (the one at 21:20 had no retries to match it by) the two added up exactly to the difference between two of the Jio's `radioTraffic_5G` reports, and the retries matched exactly too. The traffic bytes in the chart are a little lower than the radio's, as they leave multicast out.
 
 ### SSID telemetry
 
-Status: 🟡
+Status: ✅
 
 - `ssidStats_*.id` is the controller SSID id (uci `openomada_ssid_id`), `-1` for SSIDs it does not manage (Validated: lab).
-- `ssidStats_*.bssid` is the SSID's MAC. netifd reports it only when `macaddr` is set, so the agent falls back to the interface's sysfs address, as an EAP225 always sends one (Observed). `clntNum` leaves out stations hostapd still lists with `assoc: false`. Unit tests only.
+- `ssidStats_*.bssid` is the SSID's MAC. netifd reports it only when `macaddr` is set, so the agent falls back to the interface's sysfs address, as an EAP225 always sends one (Observed). `clntNum` leaves out stations hostapd still lists with `assoc: false` (unit tests only). With two clients on the lab Jio the controller stored 1 on 2.4 GHz and 1 on 5 GHz, as `iw` listed (Validated, 2026-12-15).
 - Also sent: OpenWrt SSID and client counts, the BSSID in Omada MAC format, optional interface counters and hostapd traffic counters.
 
 ### Client telemetry
@@ -1238,7 +1238,7 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
 
 ### EAP ACL
 
-Status: 🟡
+Status: ✅
 
 - On by default on OpenWrt with `uci` and `nft`. Set `OMADA_CAP_ACL=false` to refuse ACL rules.
 - The agent reports component `acl` 2.1 and `ipGroup`, `ipPortGroup`, `ipv6Group` and `ipv6PortGroup` 1.0, as the EAP225 on 5.3.2 does. Without `acl` the controller does not send the rules ("all setting null"). With `acl` alone a full sync sent the rules but not the groups they name (Observed: lab, 6.3.0.112).
@@ -1266,10 +1266,14 @@ Status: 🟡
   - Deny from `IPGroup_Any` to an IP-Port group (`198.51.100.0/24`, port 8080): `ip daddr` with `dport 8080` on all 4 interfaces, with no source match.
   - The IPv6-Port group carries `"portType": 0` next to `portRanges`. The IPv4 IP-Port group has no `portType` (Observed). The UI offers only "IP-Port Range" for both, so the agent refuses any other `portType` as a port mask.
 - Validated (phone test, lab Jio, 2026-12-10): with the lab rule set to Deny, an Android phone on the SSID could not open an IPv4-only site. Set back to Permit, the site opened again.
+- Validated (simulated clients, Linux 7.2 container, nftables 1.1.6, 2026-12-15): the agent's own table was loaded on a bridge with three clients in network namespaces and a server with two IPv4 and two IPv6 addresses. All 27 checks passed, with TCP, UDP and ping:
+  - A Deny to an IPv6-Port group blocked only its address and ports, only from that SSID. A Deny to an IPv6 group blocked all traffic to it.
+  - A Deny to an IP-Port group blocked only that address and port. Two port groups in one rule did not mix addresses and ports.
+  - A Permit before a Deny let its port through. A TCP-only rule left UDP alone.
 
 Not tested:
 
-- Traffic through IPv6 and port-group rules. Only the table was checked, because the lab has no Wi-Fi client that can reach IPv6 or those ports.
+- IPv6 and port-group rules with a real Wi-Fi client. They were tested with simulated clients (above).
 - A full sync with no `acl` key clears all rules. That the controller leaves the key out when there are no rules is Inferred.
 - What a real EAP does with replies, and with traffic between two of its own clients.
 
