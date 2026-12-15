@@ -27,9 +27,8 @@ as ``AA-BB-CC-DD-EE-FF``, as the controller shows them (Inferred). SSID Type
 and the binary format are refused.
 
 Not covered (Unknown on an EAP): Option 82 in the server's replies is left
-in place, and dynamic VLAN interfaces get no Option 82. The relayed request
-leaves through the bridge device, so a broadcast also goes back out the
-SSID it came from. Portal SSIDs are refused: their DHCP server runs on the
+in place. The relayed request leaves through the bridge device, so a
+broadcast also goes back out the SSID it came from. Portal SSIDs are refused: their DHCP server runs on the
 AP, which a request sent out through the bridge never reaches.
 """
 from __future__ import annotations
@@ -42,14 +41,16 @@ import struct
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ....contexts.wireless.domain import WirelessDhcpOption82Intent
+from .acl import wifi_devices
 from .command_runner import CommandRunner, SubprocessRunner
 from .nftables import replace_table_script
 from .ppsk_profiles import section_ifnames
 from .uci_syntax import _set
+from .vlan_bridge import client_vlan_of, with_client_vlan_interfaces
 
 log = logging.getLogger("open_omada.option82")
 
@@ -345,9 +346,14 @@ class DhcpOption82Relay:
 
     def _run(self) -> None:
         next_sync = 0.0
+        devices: tuple[tuple[str, str], ...] = ()
         while True:
             now = time.monotonic()
-            if now >= next_sync:
+            # Look for new interfaces each second: a client that is the first
+            # on its VLAN asks for an address right after it joins.
+            current = wifi_devices(self._sys_net)
+            if now >= next_sync or current != devices:
+                devices = current
                 self.sync()
                 next_sync = now + CHECK_SECONDS
             self.poll(min(1.0, max(0.0, next_sync - time.monotonic())))
@@ -369,12 +375,16 @@ class DhcpOption82Relay:
         ifnames = section_ifnames(status.stdout)
         wanted: dict[str, tuple[str, bytes]] = {}
         for section, spec in specs.items():
-            for ifname in ifnames.get(section, ()):
+            names = ifnames.get(section, ())
+            for ifname in with_client_vlan_interfaces(names, self._sys_net):
                 bridge = self._bridge(ifname)
                 radio_mac = self._read(ifname, "address")
                 if not bridge or not radio_mac or not _SAFE_IFNAME.fullmatch(ifname):
                     continue
-                option = build_option82(spec, radio_mac=radio_mac, ethernet_mac=self._ethernet_mac)
+                # A client on its own VLAN sends that VLAN as Wireless VLAN ID.
+                vlans = [vlan for name in names if (vlan := client_vlan_of(name, ifname)) is not None]
+                client_spec = replace(spec, vlan=vlans[0]) if vlans else spec
+                option = build_option82(client_spec, radio_mac=radio_mac, ethernet_mac=self._ethernet_mac)
                 if option is not None:
                     wanted[ifname] = (bridge, option)
         self._update_taps(wanted)

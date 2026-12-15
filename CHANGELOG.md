@@ -191,6 +191,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- EAP ACL, SSID Multicast Filtering, Prohibit Wi-Fi Sharing and DHCP Option 82 now also cover clients on their own VLAN (a PPSK key with a VLAN, or RADIUS VLAN Assignment). Before, these clients were not filtered.
 - Non-Stick no longer starts asking a client again when it leaves and re-joins the same AP within 10 minutes. One phone at home refused every request and re-joined within seconds, so it was asked 46 times in a day. Real EAPs on the same site asked almost never.
 - A controller that has just restarted can answer a reconnect with only `errCode` and `resetConfig`. The agent no longer logs this as a failed config. A non-zero `errCode` now counts as a refused rebuild, so the next reconnect does a full sync.
 - `lanInfo` now goes in the first three INFORMs of a session, not only the first. The home controller still logged "Missing lan info for wired ap" for a few minutes after the Jios re-adopted.

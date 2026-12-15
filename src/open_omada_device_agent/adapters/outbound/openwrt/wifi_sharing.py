@@ -35,6 +35,7 @@ from .acl import wifi_devices
 from .command_runner import CommandRunner, SubprocessRunner
 from .nftables import replace_table_script
 from .ppsk_profiles import section_ifnames
+from .vlan_bridge import with_client_vlan_interfaces
 
 log = logging.getLogger("open_omada.wifi_sharing")
 
@@ -74,10 +75,16 @@ def wired_ports(sys_net: Path, ifnames: Iterable[str]) -> tuple[str, ...]:
             ports = [port.name for port in (sys_net / bridge / "brif").iterdir()]
         except OSError:
             continue
-        for port in ports:
-            name = port
+        while ports:
+            name: str | None = ports.pop()
             while name and name not in found and not (sys_net / name / "phy80211").exists():
                 found.add(name)
+                # A VLAN bridge's port is br-lan.<id>, on top of br-lan: go on
+                # to the ports of br-lan.
+                try:
+                    ports.extend(port.name for port in (sys_net / name / "brif").iterdir())
+                except OSError:
+                    pass
                 lower = _read(sys_net / name / "iflink")
                 name = by_index.get(lower) if lower and lower != _read(sys_net / name / "ifindex") else None
     return tuple(sorted(name for name in found if _SAFE_IFNAME.fullmatch(name)))
@@ -166,7 +173,9 @@ class WifiSharingBlock:
             return False
         ifnames = section_ifnames(status.stdout)
         marked = no_share_sections(uci.stdout)
-        marked_ifnames = [name for section in marked for name in ifnames.get(section, ())]
+        marked_ifnames = with_client_vlan_interfaces(
+            (name for section in marked for name in ifnames.get(section, ())), self._sys_net
+        )
         table = build_no_share_table(marked_ifnames)
         changed = self._load(table)
         if self._loaded == table:

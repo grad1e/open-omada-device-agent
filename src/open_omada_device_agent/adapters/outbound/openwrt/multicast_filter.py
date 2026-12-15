@@ -21,7 +21,7 @@ UI, Observed: lab, 6.3.0.112):
 
 It matches on the IP destination, so multicast the bridge already turned
 into unicast frames is still caught. Only SSIDs the agent manages are
-covered; dynamic VLAN interfaces are not (Unknown on an EAP).
+covered, with the VLAN interfaces of clients on their own VLAN.
 """
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ from .nftables import replace_table_script
 from .ppsk_profiles import section_ifnames
 from .telemetry import ChannelSurvey, channel_utilization, parse_in_use_survey
 from .uci_multicast import MCAST_ALLOW_OPTION, MCAST_FILTER_OPTION, MCAST_LIMIT_OPTION
+from .vlan_bridge import with_client_vlan_interfaces
 
 log = logging.getLogger("open_omada.multicast")
 
@@ -175,7 +176,7 @@ class MulticastFilter:
         filters: dict[str, tuple[int, tuple[str, ...]]] = {}
         limits: dict[str, int] = {}
         for section, ssid in settings.items():
-            for ifname in ifnames.get(section, ()):
+            for ifname in with_client_vlan_interfaces(ifnames.get(section, ()), self._sys_net):
                 if ssid.filter_mode:
                     filters[ifname] = (ssid.filter_mode, ssid.exceptions)
                 if ssid.channel_limit is not None:

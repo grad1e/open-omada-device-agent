@@ -250,3 +250,14 @@ def test_capability_needs_the_switch_and_egress(env, kernel, on):
         kernel_release=lambda: kernel,
     )
     assert caps.supports_mcast_mgmt is on
+
+
+def test_filter_covers_clients_on_their_own_vlan(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    (sys_net / "phy0-ap1.20" / "phy80211").mkdir(parents=True)
+    (sys_net / "phy0-ap1.20" / "ifindex").write_text("12\n")
+    runner = _Runner("wireless.openomada_2g_1.openomada_mcast_filter='8'", STATUS)
+    MulticastFilter(runner=runner, sys_net=sys_net).sync()
+
+    script = [text for args, text in runner.calls if args[0] == "nft"][-1]
+    assert 'hook egress device "phy0-ap1.20"' in script

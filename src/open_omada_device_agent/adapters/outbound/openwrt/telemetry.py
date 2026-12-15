@@ -19,7 +19,7 @@ from .guest_network import is_guest_ifname
 from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
 from .phy_rate import top_phy_rate
-from .vlan_bridge import network_vlan_id
+from .vlan_bridge import client_vlan_of, network_vlan_id
 from .station_counters import RadioCounterTotals, merge_station_dumps
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
@@ -458,14 +458,13 @@ def parse_stations(text: str) -> tuple[str, ...]:
 def _client_vlan_dumps(runner: CommandRunner, sys_net: Path, ifname: str) -> dict[int, str]:
     """``iw station dump`` of each client VLAN interface of an SSID, by VLAN.
 
-    hostapd puts a client with its own VLAN (a PPSK key or RADIUS) on
-    interface ``<ifname>.<vlan>``. The kernel lists it only there, not on the
-    SSID's own interface.
+    The kernel lists a client on its own VLAN only there, not on the SSID's
+    own interface.
     """
     dumps: dict[int, str] = {}
     for path in sorted(sys_net.glob(f"{ifname}.*")):
-        suffix = path.name.removeprefix(f"{ifname}.")
-        if not (suffix.isascii() and suffix.isdigit()):
+        vlan_id = client_vlan_of(ifname, path.name)
+        if vlan_id is None:
             continue
         try:
             result = runner.run(["iw", "dev", path.name, "station", "dump"])
@@ -473,7 +472,7 @@ def _client_vlan_dumps(runner: CommandRunner, sys_net: Path, ifname: str) -> dic
             continue
         # hostapd removes the interface when its last client leaves.
         if result.returncode == 0:
-            dumps[int(suffix)] = result.stdout
+            dumps[vlan_id] = result.stdout
     return dumps
 
 
