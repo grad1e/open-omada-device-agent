@@ -191,7 +191,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_WPA_ENTERPRISE` | auto when `hostapd -veap` succeeds (full `wpad`, not `wpad-basic`) and the running wpad is not an old build replaced on disk | Accept WPA-Enterprise SSIDs. When off, they are refused |
 | `OMADA_CAP_WPA3_ENTERPRISE_192` | auto when WPA-Enterprise is on and `hostapd -vsuiteb192` succeeds | Accept WPA3-Enterprise 192-bit SSIDs (`wpa3-192`) |
 | `OMADA_CAP_RADIUS_COA` | same as `OMADA_CAP_RADIUS` | Apply the RADIUS profile's CoA (Disconnect). Each SSID gets a hostapd listener on a local port from 3800 up, and the agent relays UDP 3799 to them. When off, an SSID whose profile has CoA on is refused |
-| `OMADA_CAP_RADIUS_MAC_AUTH` | same as `OMADA_CAP_RADIUS` | Apply RADIUS MAC authentication on open and WPA-Personal SSIDs: OpenWrt then sets hostapd's `macaddr_acl 2`. Only the `aabbccddeeff` format without Empty Password works. When off, those SSIDs are refused |
+| `OMADA_CAP_RADIUS_MAC_AUTH` | same as `OMADA_CAP_RADIUS` | Apply RADIUS MAC authentication on open and WPA-Personal SSIDs: OpenWrt then sets hostapd's `macaddr_acl 2`. Another MAC format than `aabbccddeeff`, or Empty Password, goes through the agent's own RADIUS server on loopback (UDP 18120 and up). When off, those SSIDs are refused |
 | `OMADA_CAP_RADIUS_PROXY` | same as `OMADA_CAP_RADIUS` | Apply a RADIUS profile's RADIUS Proxy: the AP sends RADIUS to the controller's RADIUS Proxy Server with a TP-Link attribute naming the real server. When off, those SSIDs are refused |
 | `OMADA_CAP_RADIUS` | same as `OMADA_CAP_WPA_ENTERPRISE` | Write the SSID's RADIUS authentication and accounting servers. When off, WPA-Enterprise SSIDs are refused |
 | `OMADA_CAP_80211R` | auto when `hostapd -v11r` succeeds | Accept 802.11r fast roaming (FT-PSK and FT-SAE) |
@@ -207,7 +207,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_PPSK` | on with `uci` | PPSK without RADIUS: one OpenWrt `wifi-station` per key |
 | `OMADA_CAP_PPSK_V3` | on with PPSK, `nft` and Linux 5.16 or newer | PPSK v3: keys from PPSK profiles, with the profile's rate limit per client and key expiry |
 | `OMADA_CAP_SSID_RATE_LIMITS` | on with `nft` and Linux 5.16 or newer | The SSID's Client Rate Limit (each client) and SSID Rate Limit (all its clients together) |
-| `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
+| `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs and SSIDs with RADIUS MAC authentication |
 | `OMADA_CAP_VLAN_POOL` | on with `uci` and a hostapd with EAP | SSID VLAN pools: the agent runs a small RADIUS server on loopback (UDP 18120 and up) that names each client's VLAN. New clients cannot join such an SSID while the agent is stopped. Off: SSIDs with a pool are refused |
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |

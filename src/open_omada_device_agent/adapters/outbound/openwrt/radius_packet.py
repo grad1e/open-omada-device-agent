@@ -9,10 +9,12 @@ ACCESS_REQUEST = 1
 ACCESS_ACCEPT = 2
 
 USER_NAME = 1
+USER_PASSWORD = 2
 NAS_IP_ADDRESS = 4
 CALLING_STATION_ID = 31
 TUNNEL_TYPE = 64
 TUNNEL_MEDIUM_TYPE = 65
+EAP_MESSAGE = 79
 MESSAGE_AUTHENTICATOR = 80
 TUNNEL_PRIVATE_GROUP_ID = 81
 VLAN_ATTRIBUTES = (TUNNEL_TYPE, TUNNEL_MEDIUM_TYPE, TUNNEL_PRIVATE_GROUP_ID)
@@ -68,6 +70,17 @@ def build_request(identifier: int, authenticator: bytes, attributes: Attributes,
     """An Access-Request. The authenticator stays the same, so encrypted attributes stay valid."""
     attributes = _with_message_authenticator(ACCESS_REQUEST, identifier, authenticator, attributes, secret)
     return _build(ACCESS_REQUEST, identifier, authenticator, attributes)
+
+
+def encrypt_password(password: bytes, authenticator: bytes, secret: bytes) -> bytes:
+    """User-Password (RFC 2865, 5.2). An empty password is one block of zeros."""
+    padded = password + bytes(-len(password) % 16) or bytes(16)
+    hidden, previous = b"", authenticator
+    for at in range(0, len(padded), 16):
+        mask = hashlib.md5(secret + previous).digest()
+        previous = bytes(a ^ b for a, b in zip(padded[at:at + 16], mask, strict=True))
+        hidden += previous
+    return hidden
 
 
 def build_reply(

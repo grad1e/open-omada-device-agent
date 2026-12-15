@@ -18,7 +18,14 @@ from ....contexts.wireless.domain import (
 )
 from ....shared.domain import SecretValue
 from .addresses import is_plain_ip
-from .local_radius import HOSTS_OPTION, LOOPBACK_HOST, MAX_SERVERS, PORT_OPTION
+from .local_radius import (
+    EMPTY_PASSWORD_OPTION,
+    HOSTS_OPTION,
+    LOOPBACK_HOST,
+    MAC_FORMAT_OPTION,
+    MAX_SERVERS,
+    PORT_OPTION,
+)
 from .uci_syntax import _normal_mac, _set, _truthy, uci_quote
 
 
@@ -451,13 +458,8 @@ def mac_auth_errors(
     errors = []
     if auth.auth_type not in (None, MAC_AUTH_RADIUS):
         errors.append("MAC authentication through LDAP is not supported")
-    if auth.mac_format not in (None, MAC_AUTH_HOSTAPD_FORMAT):
-        shown = MAC_AUTH_FORMATS.get(auth.mac_format, f"code {auth.mac_format}")
-        errors.append(
-            f"MAC Address Format {shown} is not supported: OpenWrt sends {MAC_AUTH_FORMATS[MAC_AUTH_HOSTAPD_FORMAT]}"
-        )
-    if auth.empty_password:
-        errors.append("MAC authentication with an empty password is not supported: OpenWrt sends the MAC as password")
+    if auth.mac_format is not None and auth.mac_format not in MAC_AUTH_FORMATS:
+        errors.append(f"unknown MAC Address Format code {auth.mac_format}")
     if portal:
         errors.append("MAC authentication together with a portal is not supported")
     errors.extend(_proxy_errors(auth.proxy, (*auth.servers, *auth.acct_servers), controller_host, capabilities))
@@ -476,6 +478,17 @@ def mac_auth_errors(
     return errors
 
 
+def mac_login_differs(wlan: WirelessNetwork) -> bool:
+    """Whether hostapd alone cannot send this SSID's MAC checks.
+
+    It sends the MAC as ``aabbccddeeff``, and the same text as password.
+    """
+    auth = wlan.security.radius_mac_auth
+    if auth is None or wlan.security.security_mode == SECURITY_WPA_ENTERPRISE:
+        return False
+    return auth.empty_password or auth.mac_format not in (None, MAC_AUTH_HOSTAPD_FORMAT)
+
+
 def mac_auth_lines(
     section: str, wlan: WirelessNetwork, controller_host: str = "", local_port: int | None = None
 ) -> tuple[str, ...]:
@@ -484,6 +497,10 @@ def mac_auth_lines(
     if auth is None or not auth.servers:
         return ()
     lines = _auth_lines(section, auth.servers, auth.proxy, controller_host, local_port)
+    if local_port is not None and mac_login_differs(wlan):
+        lines.append(_set("wireless", section, MAC_FORMAT_OPTION, str(auth.mac_format or MAC_AUTH_HOSTAPD_FORMAT)))
+        if auth.empty_password:
+            lines.append(_set("wireless", section, EMPTY_PASSWORD_OPTION, "1"))
     if auth.acct_servers:
         lines += _radius_lines(section, "acct", auth.acct_servers, auth.proxy, controller_host)
         if auth.acct_interim_seconds:

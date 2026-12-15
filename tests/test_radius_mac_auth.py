@@ -142,9 +142,7 @@ def test_secrets_stay_out_of_repr():
 @pytest.mark.parametrize(
     ("overrides", "message"),
     [
-        ({"macFmt": 2}, "MAC Address Format aa:bb:cc:dd:ee:ff is not supported"),
-        ({"macFmt": 5}, "MAC Address Format AA:BB:CC:DD:EE:FF is not supported"),
-        ({"emptyPwd": True}, "empty password is not supported"),
+        ({"macFmt": 6}, "unknown MAC Address Format code 6"),
         ({"authType": 1}, "LDAP is not supported"),
         ({"proxyId": "abc"}, "RADIUS Proxy"),
         ({"radiusServer": [], "ip": None}, "without a RADIUS server"),
@@ -180,10 +178,20 @@ def test_capability_off_refuses_it():
     assert any("OMADA_CAP_RADIUS_MAC_AUTH" in error for error in errors)
 
 
-def test_vlan_assignment_with_mac_authentication_is_refused():
-    errors = validate_update(_update(dyVlanMode=1), _caps(supports_dynamic_vlan=True))
+def test_vlan_assignment_on_an_open_ssid_is_written_as_hostapd_lines():
+    caps = _caps(supports_dynamic_vlan=True)
+    update = _update(dyVlanMode=1)
 
-    assert any("VLAN Assignment with MAC authentication is not supported" in error for error in errors)
+    assert validate_update(update, caps) == ()
+    batch = build_uci_batch(update, caps)
+    assert any("hostapd_bss_options='dynamic_vlan=1'" in line for line in batch)
+    assert any("auth_server='192.0.2.10'" in line for line in batch)
+
+
+def test_vlan_assignment_needs_dynamic_vlan():
+    errors = validate_update(_update(dyVlanMode=1), _caps(supports_dynamic_vlan=False))
+
+    assert any("dynamic VLAN requested" in error for error in errors)
 
 
 class _Runner:
@@ -199,15 +207,15 @@ class _Runner:
 
 
 def test_open_ssid_whose_mac_authentication_is_refused_is_removed():
-    # The SSID is up open from before; MAC authentication with a format
-    # OpenWrt cannot send must not leave it open with no MAC check.
+    # The SSID is up open from before; MAC authentication through LDAP,
+    # which is refused, must not leave it open with no MAC check.
     show = (
         f"wireless.{SECTION}=wifi-iface\n"
         f"wireless.{SECTION}.openomada_managed='1'\n"
         f"wireless.{SECTION}.encryption='none'\n"
     )
     runner = _Runner(show)
-    result = OpenWrtUciAdapter(runner).reconcile(_update(_mac_auth(macFmt=5)), _caps())
+    result = OpenWrtUciAdapter(runner).reconcile(_update(_mac_auth(authType=1)), _caps())
 
     assert not result.applied
     batches = [text for args, text in runner.calls if args == ("uci", "-q", "batch")]
