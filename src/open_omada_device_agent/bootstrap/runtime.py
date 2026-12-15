@@ -22,6 +22,7 @@ from ..adapters.outbound.openwrt.portal_logout import OpenWrtPortalLogout, firew
 from ..adapters.outbound.openwrt.command_runner import SubprocessRunner
 from ..adapters.outbound.openwrt.ppsk_profiles import PpskProfileStore, PpskRateLimits
 from ..adapters.outbound.openwrt.ssid_rates import OpenWrtSsidRateLimits
+from ..adapters.outbound.openwrt.local_radius import LocalRadiusServer
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
 from ..adapters.outbound.openwrt.device_commands import OpenWrtClientControlAdapter, SysfsLedAdapter
@@ -282,6 +283,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
         SsidConditionWatch(wireless.condition_tick, controller_up=CONTROLLER_LINK.up).start()
+    if capabilities.supports_vlan_pool:
+        # Gives clients of SSIDs with a VLAN pool their VLAN. Clients cannot
+        # join those SSIDs without it, so it runs while the controller is away.
+        LocalRadiusServer().start()
     if capabilities.supports_radius_coa:
         # hostapd listens for CoA per SSID on local ports; the relay takes
         # requests on port 3799, also while the controller is away.

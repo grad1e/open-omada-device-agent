@@ -38,6 +38,8 @@ class PlatformCapabilities:
     supports_radius_proxy: bool = False
     supports_ssid_vlan: bool = False
     supports_dynamic_vlan: bool = False
+    # An SSID's VLAN pool: the agent's own RADIUS server names each client's VLAN.
+    supports_vlan_pool: bool = False
     supports_ppsk: bool = False
     supports_reboot: bool = False
     # Reset to factory state after a resetting Forget, as an EAP does.
