@@ -103,26 +103,6 @@ you confirm.
 To do each step yourself, follow the full guide:
 **[Install on an OpenWrt access point](docs/install-openwrt.md)**.
 
-### Set it up with an AI agent
-
-If you use an AI coding agent that can run commands on your computer (Claude
-Code, Codex, Gemini CLI or similar), start it in an empty folder and paste
-this prompt. The agent runs the wizard with you and helps if a step fails.
-
-```text
-Help me install Open Omada Device Agent on my OpenWrt access point.
-
-1. Clone https://github.com/grad1e/open-omada-device-agent and read
-   README.md and docs/install-openwrt.md.
-2. Tell me to run scripts/setup-openwrt.sh myself in a terminal, from the
-   cloned folder. It asks questions and needs my passwords, so don't run it
-   for me.
-3. When I paste output or an error from the wizard, explain it in plain
-   words and suggest one fix at a time, using the install guide.
-4. Never ask me for a password, and don't change my Omada controller's
-   settings. Show me each command before you run it.
-```
-
 ## How it works
 
 Omada devices talk to the controller over TP-Link's ECSP protocol: UDP for
