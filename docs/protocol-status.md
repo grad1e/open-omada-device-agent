@@ -14,6 +14,8 @@ dual-band Wi-Fi 6 OpenWrt AP advertised as an EAP model of the same generation
 (`OMADA_DEVICE_MODEL`, or `auto` to pick the closest model from the radios;
 see the [configuration reference](configuration.md#device-identity)).
 
+✅ works · 🟡 works, with limits or tests left (see its section) · 🧪 built, not fully tested · 🚧 not built · ⛔ not planned
+
 | Area | Status | Details |
 | --- | --- | --- |
 | UDP discovery / site-scoped discovery | ✅ Working | [Discovery](#discovery) |
@@ -34,7 +36,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | EAP ACL | 🟡 Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
 | EAP URL filtering | 🧪 Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries | [EAP URL filtering](#eap-url-filtering) |
 | Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
-| Packet Capture (Tools) | 🟡 Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused |
+| Packet Capture (Tools) | 🟡 Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused | [Packet Capture](#packet-capture) |
 | IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
 | SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
 | Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
@@ -62,6 +64,19 @@ see the [configuration reference](configuration.md#device-identity)).
 | `GET_REQUEST` | 🟡 Defensive unsupported-key responses | [GET](#get) |
 | Notify families | 🟡 Defensive unsupported replies | [NOTIFY](#notify) |
 | Report family | 🚧 Envelope and protobuf DTOs identified; `reportData` serializer not implemented | [REPORT](#report) |
+| Configuration Result | ✅ Each section of a change shows as applied, failed or not supported, as on an EAP. Results lost in a disconnect are sent again after reconnect | [SET](#set) |
+| Guest Network | ✅ Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests | [Guest Network SSIDs](#guest-network-ssids) |
+| OWE (Enhanced Open) | 🧪 An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
+| WPA-Enterprise with RADIUS | 🧪 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
+| RADIUS MAC authentication | 🧪 Open and WPA-Personal SSIDs, MAC format `aabbccddeeff` with the MAC as password. Other formats, Empty Password and VLAN Assignment are refused. Tested with a phone | [WLAN/radio config](#wlanradio-config) |
+| PPSK without RADIUS | 🧪 One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
+| Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
+| Prohibit Wi-Fi Sharing | ✅ IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Tested with a phone hotspot on a Jio | [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) |
+| IPv6 | ✅ Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller | [IPv6 (`lanv6Setting` and `ipv6List`)](#ipv6-lanv6setting-and-ipv6list) |
+| Fixed-IP reservation | 🧪 Uses the LAN MAC, so the controller's reservation should match | [Fixed-IP reservation](#fixed-ip-reservation) |
+| Disable Hardware Reset | ✅ Config → General. The reset button does nothing. Recovery mode at boot still works | [Disable Hardware Reset](#disable-hardware-reset) |
+| Mesh | 🚧 Not built | [Mesh](#mesh) |
+| Firmware upgrade | ⛔ Not planned. The agent never downloads or applies TP-Link firmware | [Upgrade](#upgrade) |
 | Switch/gateway/OLT device profiles | 🚧 Planned | [Switch profile](#switch-profile) |
 
 The capability table is conservative on purpose. The agent advertises only

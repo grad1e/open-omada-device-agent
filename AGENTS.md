@@ -72,8 +72,8 @@ Add a SET key (see commit 8d7c991, IPv6):
    Report the component in `capabilities.py` only when the flag is on
    (Rule 3).
 4. Wire the adapter in `bootstrap/runtime.py`.
-5. Tests, then docs: protocol-status, README, `docs/configuration.md`,
-   `.env.example`, CHANGELOG.
+5. Tests, then docs: protocol-status (section and "Features at a glance"),
+   `docs/configuration.md`, `.env.example`, CHANGELOG.
 
 Add an INFORM field (see commit 8ce3bed):
 
@@ -147,8 +147,9 @@ Add an INFORM field (see commit 8ce3bed):
   - The "Parked work" and "Waiting for a real EAP or switch" lists: add or
     update open items with why, what would unblock them, the steps and an
     estimate. Remove items the pull request finishes.
-  - The README "What works" table, `docs/configuration.md` and
-    `.env.example` when they change.
+  - The "Features at a glance" table in `docs/protocol-status.md`,
+    `docs/configuration.md` and `.env.example` when they change. The README
+    has only a short summary: change it when a whole area is added or removed.
 - Stage files by name (`git add <file>`), not `git add .`, and read
   `git diff --cached` before committing.
 - Keep refactors, formatting and features in separate commits.
