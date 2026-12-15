@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Enhanced IoT Connectivity on an SSID is accepted instead of refused. It comes
+  with `OMADA_CAP_SSID_CONDITION=true`, so it is off by default. The agent
+  applies the options the controller turns off for it and changes nothing else.
 - RADIUS MAC authentication takes all six MAC Address Formats, Empty Password, and VLAN Assignment from the RADIUS profile. Before, the agent refused an SSID with any of them.
 - SSID VLAN pools (VLAN → Custom → By VLAN ID, for example `20,21-22`). Each client gets a VLAN from its MAC address, by the same rule as an EAP225. Works on open, WPA-Personal, PPSK and WPA-Enterprise SSIDs, and needs the full `wpad` package. New clients cannot join such an SSID while the agent is stopped. `OMADA_CAP_VLAN_POOL=false` turns it off.
 - The controller now gets each client's VLAN: the SSID's VLAN, or the client's own from a PPSK key or RADIUS, and 0 without one, as an EAP sends it. Clients on their own VLAN also report their connected time again.
@@ -83,8 +86,7 @@ All notable changes to this project are documented in this file.
 - Conditional SSID Broadcast Control, off by default. Turn it on with
   `OMADA_CAP_SSID_CONDITION=true`. The agent then pauses an SSID while its
   uplink gateway or the internet does not answer, and brings it back after
-  the SSID's delays. Enhanced IoT Connectivity, which the controller then
-  also offers, is refused.
+  the SSID's delays.
 - SSID Multicast/Broadcast Management, off by default. Turn it on with
   `OMADA_CAP_MCAST_MGMT=true`. The agent then applies the SSID's
   Multicast-to-Unicast channel limit, ARP-to-Unicast and Multicast

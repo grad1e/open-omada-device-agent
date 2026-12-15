@@ -47,7 +47,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`, or the site country) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | ✅ Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
-| Conditional SSID Broadcast | 🟡 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable, as an EAP225 does | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
+| Conditional SSID Broadcast | 🟡 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable. Only some Wi-Fi 7 EAPs have it, and it was not compared with one | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
 | SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
 | DHCP Option 82 | 🟡 Adds Option 82 to client DHCP requests on the SSID (ASCII fields), on by default; tested with a phone | [DHCP Option 82 config](#dhcp-option-82-config) |
 | WLAN schedule | ✅ Time ranges turn SSIDs off or on, checked once a minute, also while the controller is away | [WLAN schedule](#wlan-schedule) |
@@ -119,8 +119,8 @@ identifiers are known.
 | [Client telemetry](#client-telemetry) | 🟡 |
 | [Captive portal](#captive-portal) | 🟡 |
 | [MAC filtering](#mac-filtering) | ✅ |
-| [Per-AP SSID switch](#per-ap-ssid-switch) | 🟡 |
-| [SSID add, edit, delete](#ssid-add-edit-delete) | 🟡 |
+| [Per-AP SSID switch](#per-ap-ssid-switch) | ✅ |
+| [SSID add, edit, delete](#ssid-add-edit-delete) | ✅ |
 | [WLAN schedule](#wlan-schedule) | ✅ |
 | [802.11 Rate Control](#80211-rate-control) | 🟡 |
 | [Radio advanced](#radio-advanced) | 🟡 |
@@ -995,14 +995,14 @@ Status: ✅
 
 ### Conditional SSID Broadcast
 
-Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` and `ping`. It matches the EAP225 in the tests below. It stays off because the component version it needs (`ssid` 2.22) also offers Enhanced IoT Connectivity, which the agent refuses.
+Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` and `ping`. It stays off because most EAPs do not offer it, and how one that does behaves is Unknown.
 
-- The controller offers the option only to an AP whose `ssid` component is 2.22 or later. The EAP225 reports 2.22 (Observed). With the switch on, the agent reports 2.22 instead of 2.20. The controller then sent the SSID's settings at once (Observed: lab, 6.3.0.112).
-- 2.21 also offers Enhanced IoT Connectivity (`iotEnhancedEn`). The agent refuses a SET with it on, because it does not know what an EAP changes for it. The UI allows it only on a 2.4 GHz-only SSID without WPA3.
+- The controller offers the option only to an AP whose `ssid` component is 2.22 or later. In controller 6.3.0.112's model data only the EAP723, EAP770 and EAP775-Wall report 2.22 (Observed). An EAP225-Outdoor v3 on 5.3.2 reports 2.19 and an EAP650 on 1.3.13 reports 2.16, and the controller lists both this option and Enhanced IoT Connectivity as unsupported on the EAP225 (Observed: lab and home, 2026-12-16). Earlier versions of this page said the EAP225 reports 2.22, which was wrong. With the switch on, the agent reports 2.22 instead of 2.20. The controller then sent the SSID's settings at once (Observed: lab, 6.3.0.112).
+- 2.21 also offers [Enhanced IoT Connectivity](#enhanced-iot-connectivity), so it comes with the same switch.
 - Wire format (Observed: lab, 6.3.0.112, 2026-12-10): the SSID item carries `ssidCondCtrl: {ssidCtrlEnable, uplinkTrackType, upDelayTime, downDelayTime}`. Off is sent as `{"ssidCtrlEnable": false}` alone. `uplinkTrackType` 0 is Uplink and 1 is Internet. The delays are in seconds (UI: 10 to 300, default 30).
 - UI tooltips: the AP "pauses SSID broadcast" after connectivity to the uplink gateway or the internet fails, and resumes it after it recovers. Up Delay: "Resume SSID broadcast once a link remains stable for the set duration."
 - What the agent does:
-  - Every 5 s it checks the link. In both modes it counts as up while the controller session is up, with no ping. Otherwise Uplink pings the default IPv4 gateway, and Internet pings 1.1.1.1 and then 8.8.8.8, where one answer is enough. This matches the EAP225, which kept the SSID on in both modes while it reached its controller and turned it off once the controller stopped too (Observed, see [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) in Waiting for a real EAP). The session counts as up from the first INFORM_RESPONSE until it ends.
+  - Every 5 s it checks the link. In both modes it counts as up while the controller session is up, with no ping. Otherwise Uplink pings the default IPv4 gateway, and Internet pings 1.1.1.1 and then 8.8.8.8, where one answer is enough. The controller rule was copied from an EAP225, but that EAP does the same for SSIDs without this option (see [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control) in Waiting for a real EAP). Whether an EAP with this option does it is Unknown. The session counts as up from the first INFORM_RESPONSE until it ends.
   - Once the link has failed for the Down Delay, the SSID gets `disabled` 1 and the marker `openomada_cond_off`, then `wifi reload`. Once the link has answered for the Up Delay, both are removed. The WLAN schedule and this check each keep their own marker, so the SSID comes back only when neither holds it off.
   - The SSID is fully off while paused. Its clients are disconnected, so they can move to another AP.
   - The check runs on its own thread, also while the controller is unreachable. A lock keeps it from writing UCI during a SET or the schedule tick. The pings run with the lock released, so a SET does not wait for them. A SET that rebuilds a paused SSID keeps it paused (unit tests only).
@@ -1017,6 +1017,19 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
 - Known limits:
   - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
   - With Uplink, an AP with no IPv4 default gateway counts as down, so the SSID stays paused. Set a gateway or use Internet.
+
+### Enhanced IoT Connectivity
+
+SSID item `iotEnhancedEn` (SSID editor → Advanced → Enhanced IoT Connectivity). It is for a 2.4 GHz SSID for smart-home devices. It comes with `OMADA_CAP_SSID_CONDITION=true`, so it is off by default.
+
+- TP-Link's guide (document 127809, controller 6.3 or later) says it turns off and locks Hotspot, 5 and 6 GHz, WPA3, Band Steering, ARP-to-Unicast, Group Key Update Period, MLO, Load Balance, 802.11r and PMF. It does not say that the AP changes anything else.
+- The controller refuses to save it while Band Steering, ARP-to-Unicast or Load Balance is on for the SSID (Observed: lab, 6.3.0.112, 2026-12-16).
+- Wire format (Observed, same test): turning it on changes only `iotEnhancedEn` from `false` to `true`. The options it turns off are sent in their own fields.
+- What the agent does: it applies those fields as for any SSID. `iotEnhancedEn` itself changes nothing. A SET that has it on together with another band, 802.11r, PMF, Load Balance or ARP-to-Unicast is refused.
+- Validated (lab Jio, 6.3.0.112, 2026-12-16): the SET was applied with error 0 and the SSID was on air.
+- Observed (lab EAP225-Outdoor v3, 2026-12-16): it answers error 0, and its beacons and probe responses are the same with the option on and off. It does not support the option (it reports `ssid` 2.19), so this says nothing about an EAP that does.
+- Unknown: whether an EAP723, EAP770 or EAP775-Wall also changes its radio settings, for example Wi-Fi 6 off. The UI text says devices "adjust their wireless parameters". See [Enhanced IoT Connectivity on a real EAP](#enhanced-iot-connectivity-on-a-real-eap).
+- Not tested: a real smart-home device.
 
 ### Prohibit Wi-Fi Sharing
 
@@ -1064,7 +1077,7 @@ Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and 
 
 ### Per-AP SSID switch
 
-Status: 🟡
+Status: ✅
 
 - Devices → AP → Config → Wireless → WLANs → Enable.
   - Observed (lab, 6.3.0.111): an SSID switched off for one AP is sent with `operation` 2 (1 when on).
@@ -1075,7 +1088,7 @@ Status: 🟡
 
 ### SSID add, edit, delete
 
-Status: 🟡
+Status: ✅
 
 - Observed (lab, 6.3.0.112): adding, editing or deleting a WLAN in the AP's WLAN group sends an incremental SET (`configVersionInc` 1) that carries only that SSID, once per band.
 - Each item has every field, with `operation` 1 for add, 3 for edit (rename and SSID Broadcast off were tested) and 2 for delete (the same code as the per-AP switch above).
@@ -2185,13 +2198,13 @@ What would unblock it:
 
 Why it is parked:
 
-- These SSID options were saved in the lab controller, but no SET reached the agent (Observed: lab, 6.3.0.111, 2026-11-27): Wi-Fi Calling, EoGRE tunnels and Enhanced IoT Connectivity. MLO needs Wi-Fi 7 hardware.
+- These SSID options were saved in the lab controller, but no SET reached the agent (Observed: lab, 6.3.0.111, 2026-11-27): Wi-Fi Calling and EoGRE tunnels. MLO needs Wi-Fi 7 hardware.
 - The controller likely decides from what the agent reports it supports (Inferred). The Client and SSID Rate Limit profiles were in this list until the agent reported `ssidRateLimit` (see [SSID rate limits](#ssid-rate-limits)).
 
 What would unblock it (est. 2 h research per option, then 1 to 3 h to build):
 
 1. Find what makes the controller send each option, then capture the SET.
-2. Build on OpenWrt: rate limits with nftables (the client rate limiter exists), EoGRE with `gretap`, Wi-Fi Calling with DSCP marking. Enhanced IoT needs a real EAP to see what it changes.
+2. Build on OpenWrt: rate limits with nftables (the client rate limiter exists), EoGRE with `gretap`, Wi-Fi Calling with DSCP marking.
 
 ### Full sync reloads Wi-Fi with no change
 
@@ -2264,6 +2277,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 - [Site country change](#site-country-change)
 - [802.11 Rate Control on the air](#80211-rate-control-on-the-air)
 - [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control)
+- [Enhanced IoT Connectivity on a real EAP](#enhanced-iot-connectivity-on-a-real-eap)
 - [Radio mapping on other boards](#radio-mapping-on-other-boards)
 - [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh)
 - [Inferred INFORM and sync details: check on an EAP650](#inferred-inform-and-sync-details-check-on-an-eap650)
@@ -2323,12 +2337,18 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Conditional SSID Broadcast Control
 
-- The agent's version is built from the UI text (see [Conditional SSID Broadcast](#conditional-ssid-broadcast)). On a real EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
+- Correction, 2026-12-16: the EAP225 tests below do not show how this option works. The EAP225 does not support it, and it turns every SSID off when it has neither its gateway nor its controller, with the option or without it (Observed: lab EAP225-Outdoor v3 on 5.3.2, mesh on in the site, checked every 5 s from the lab Jio by BSSID).
+  - With a dead gateway and the controller's device ports blocked, all three SSIDs went off after 49 s. Only one had the option. They came back within a minute of the ports being opened.
+  - The same with the option off on every SSID: all off after 40 s, back after 41 s.
+  - With only the controller blocked, all stayed on (3 minutes checked).
+  - Inferred: this is how a mesh EAP acts when it has no uplink. The agent does not do it.
+- This needs an EAP723, EAP770 or EAP775-Wall.
+- The agent's version is built from the UI text (see [Conditional SSID Broadcast](#conditional-ssid-broadcast)). On such an EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
 - Capture what the EAP sends to check connectivity, and change the agent's checks to match.
 - Captured 2026-12-13 (Observed: lab EAP225-Outdoor v3, controller 6.3.0.112, Tools → Packet Capture on its wired port, 300 s, PpskTest with Conditional SSID Broadcast on, Internet, Up Delay 41 s, Down Delay 50 s, lab internet up): the EAP225 sent only its controller traffic (TCP 29814), LLDP, IPv6 multicast reports and one ARP reply. It sent no ping, DNS or HTTP, and nothing to its gateway.
 - So with the link up, an EAP's check does not send a probe at least every 300 s. It may watch its controller connection or its link state, or probe less often (Inferred). The agent's 5 s pings are more active than the EAP's, which is harmless.
 - Outage test 2026-12-13 (Observed: lab EAP225-Outdoor v3, same SSID settings, which the controller sent as `ssidCondCtrl` `{"ssidCtrlEnable": true, "uplinkTrackType": 1, "upDelayTime": 41, "downDelayTime": 50}`): the EAP225 was given a static IP with a gateway and DNS that do not exist (.254), so it had no internet but still reached the controller on the same subnet. Over 6.5 minutes it only asked ARP for the missing gateway, about every 34 s, and sent nothing else beside its controller traffic. Its SSID stayed on air the whole time (checked every 25 s from the lab Jio by its BSSID).
-- So an EAP with Internet tracking does not turn the SSID off while it still reaches its controller, at least for 6.5 minutes (Observed). It may treat the controller link as its uplink check (Inferred). The agent pings 1.1.1.1 and 8.8.8.8 every 5 s, so in the same case it turns the SSID off after the Down Delay. This differs from the EAP.
+- So this EAP225 does not turn the SSID off while it still reaches its controller, at least for 6.5 minutes (Observed). It may treat the controller link as its uplink check (Inferred). The agent pings 1.1.1.1 and 8.8.8.8 every 5 s, so in the same case it turns the SSID off after the Down Delay. This differs from the EAP.
 - Controller-loss test 2026-12-13, same setup with the internet still cut (Observed: lab EAP225, SSID checked by its BSSID every 12 to 15 s from the lab Jio): the lab controller was stopped at 19:11 to 19:12, and at the first check after the stop (19:12:16) the SSID was already off. The controller was started at 19:17:15, and the SSID was back at 19:18:04, about 30 s after the controller answered again, with the internet still cut. The capture was lost: a controller restart drops a capture that was not downloaded yet.
 - So the EAP225's "Internet" tracking follows its controller connection, not the internet itself (Observed for this model and firmware). It turned the SSID off within about a minute of losing the controller (Down Delay 50 s), and back on soon after the controller returned. The up delay could not be timed well with checks 12 to 15 s apart.
 - Third test, 2026-12-13 (Observed: lab EAP225 back on DHCP with working internet): the lab controller was stopped at 19:34, and the SSID stayed on for the 4 minutes checked (every 17 s, by BSSID).
@@ -2344,6 +2364,11 @@ carries VLANs. Run them on a lab controller, never a production one.
 - Done 2026-12-13: the agent now counts the controller session as up for Internet tracking (see the Conditional SSID section above).
 - Uplink test, 2026-12-13 (Observed: lab EAP225, same SSID switched to Uplink, Up Delay 41 s, Down Delay 50 s, SSID checked by BSSID every 13 to 17 s): the EAP225 was given a static address with a gateway that does not exist. With the controller reachable, the SSID stayed on for 6 minutes. The lab controller was stopped at 20:19:44 to 20:20:44, and the SSID was off at the first check after (20:20:47). The controller was started at 20:23:57, and the SSID was back at 20:24:28 with the gateway still dead.
 - So with Uplink too, a dead gateway alone does not turn the SSID off on the EAP225 while it reaches its controller. Gateway up with the controller stopped was not tested for Uplink (Inferred: SSID stays on, as with Internet). Done 2026-12-13: the agent now counts the controller session as up for Uplink too.
+
+### Enhanced IoT Connectivity on a real EAP
+
+- Needs an EAP723, EAP770 or EAP775-Wall. Make a 2.4 GHz WPA2 SSID with Band Steering, Load Balance and ARP-to-Unicast off.
+- From a second AP on the same channel, capture beacons, probe responses and association responses with the option off and on, and compare them (est. 30 min).
 
 ### Radio mapping on other boards
 

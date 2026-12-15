@@ -1,6 +1,8 @@
 """Conditional SSID Broadcast Control (SSID item ``ssidCondCtrl``)."""
 import threading
 
+import pytest
+
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt.ssid_condition import (
@@ -54,11 +56,35 @@ def test_refused_without_the_capability_and_for_bad_values():
     assert any("uplinkTrackType 2" in e for e in errors) and any("10 to 300" in e for e in errors)
 
 
-def test_enhanced_iot_is_refused():
-    update = parse_config_body(_body(iotEnhancedEn=True))
-    assert "Enhanced IoT Connectivity is not implemented" in validate_update(update, _caps())
-    assert validate_update(parse_config_body(_body(iotEnhancedEn=False)), _caps()) == ()
+def test_enhanced_iot_changes_nothing_else_in_the_ssid():
+    # The controller sends the options it turns off in their own fields.
+    sent = {"pmfMode": 3, "loadBalance": 0, "fastTransition": {"enable11r": False}}
+    on = parse_config_body(_body(iotEnhancedEn=True, **sent))
+    off = parse_config_body(_body(iotEnhancedEn=False, **sent))
+    assert on.wlans[0].iot_enhanced is True
+    assert validate_update(on, _caps()) == ()
+    assert build_uci_batch(on, _caps()) == build_uci_batch(off, _caps())
 
+
+@pytest.mark.parametrize(
+    "extra, name",
+    [
+        ({"pmfMode": 2}, "PMF"),
+        ({"loadBalance": 1}, "Load Balance"),
+        ({"fastTransition": {"enable11r": True}}, "802.11r"),
+        ({"multiCast": {"multiCastEn": True, "chUtil": 100, "arpCastEn": True, "ipv6CastEn": True, "mode": 0}},
+         "ARP-to-Unicast"),
+    ],
+)
+def test_enhanced_iot_refuses_the_options_it_turns_off(extra, name):
+    errors = validate_update(parse_config_body(_body(iotEnhancedEn=True, **extra)), _caps())
+    assert f"Enhanced IoT Connectivity cannot be used with {name}" in errors
+
+
+def test_enhanced_iot_is_for_2g_only():
+    body = {"ssid_5G": _body(iotEnhancedEn=True)["ssid_2G"]}
+    errors = validate_update(parse_config_body(body), _caps())
+    assert any("other than 2.4 GHz" in error for error in errors)
 
 
 
