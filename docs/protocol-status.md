@@ -68,7 +68,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | OWE (Enhanced Open) | ✅ An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
 | WPA-Enterprise with RADIUS | 🧪 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
 | RADIUS MAC authentication | 🧪 Open and WPA-Personal SSIDs, MAC format `aabbccddeeff` with the MAC as password. Other formats, Empty Password and VLAN Assignment are refused. Tested with a phone | [WLAN/radio config](#wlanradio-config) |
-| PPSK without RADIUS | 🧪 One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
+| PPSK without RADIUS | ✅ One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
 | Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
 | Prohibit Wi-Fi Sharing | ✅ IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Tested with a phone hotspot on a Jio | [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) |
 | IPv6 | ✅ Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller | [IPv6 (`lanv6Setting` and `ipv6List`)](#ipv6-lanv6setting-and-ipv6list) |
@@ -633,7 +633,7 @@ Status: 🟡
 
 ### PPSK config
 
-Status: 🟡
+Status: ✅
 
 - PPSK without RADIUS gives one SSID many Wi-Fi keys. Each key may be tied to one client MAC and may put its clients on a VLAN.
 - On by default on OpenWrt with `uci`. Set `OMADA_CAP_PPSK=false` to refuse it.
@@ -645,7 +645,11 @@ Status: 🟡
 - Refused: PPSK with RADIUS (`securityMode` 5), WPA3 (`pskVer` 4), 802.11r, 6 GHz (OpenWrt uses SAE there and skips the PSK file), no keys, more than 128 keys, a key OpenWrt would reject, a bad MAC, a VLAN outside 1-4094, and a key with a VLAN when the dynamic VLAN capability is off. Errors name the key's position, never the key.
 - Validated (lab Jio, OpenWrt 25.12, wpad-mbedtls 2025.08.26, 6.3.0.112, 2026-12-09): the PpskTest SSID with 2 keys applied on both bands. Each band's PSK file had 2 entries. An Android phone joined with the first key and the handshake completed. It rejoined by itself after a Wi-Fi reload. With VLAN 20 on the second key, joining with that key logged `Assigned VLAN ID 20 from wpa_psk_file` and `AP-STA-CONNECTED ... vlanid=20`, and created `phy1-ap1.20` and `br-ovlan20`. The phone got no address, because the lab has no DHCP on VLAN 20. 0 controller errors.
 - Force Provision with this SSID reloads Wi-Fi, and the lab Jio did not answer ping for about 25 seconds. It did not reboot.
-- Not tested: a key tied to a MAC, a client with the wrong key, DHCP and internet on a PPSK VLAN, and more than a few keys.
+- Validated (lab Jio, OpenWrt 25.12.6, 2026-12-15, six virtual clients from `mac80211-hwsim`, hostapd with the settings the agent wrote for PpskTest and a test key file of 128 keys):
+  - A key without a VLAN, a key on VLAN 20, a key tied to the client's MAC and the last of the 128 keys all joined.
+  - The tied key from another MAC, and a wrong key, were refused.
+  - The VLAN 20 client got its DHCP address over a tagged link from a server on VLAN 20. The others got theirs from the untagged network.
+- Not tested: internet on a PPSK VLAN through a real router.
 - Rate limits and expiry come only with PPSK v3, below.
 
 #### PPSK v3 (rate limits and expiry)
