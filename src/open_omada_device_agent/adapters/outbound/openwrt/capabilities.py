@@ -298,8 +298,8 @@ def detect_platform_capabilities(
         supports_acl=_feature(
             values, "OMADA_CAP_ACL", openwrt and has_uci and which("nft") is not None
         ),
-        # EAP URL filtering by DNS. Off by default: not tested with a client.
-        supports_url_filter=_feature(values, "OMADA_CAP_URL_FILTER", False)
+        # EAP URL filtering, by answering the SSID's DNS queries.
+        supports_url_filter=_feature(values, "OMADA_CAP_URL_FILTER", True)
         and openwrt
         and has_uci
         and which("nft") is not None
