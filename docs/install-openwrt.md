@@ -150,8 +150,8 @@ script checks first that the agent runs, and leaves the AP as it is if not.
 
 The script installs `python3`, `python3-dotenv` and `python3-psutil`, plus
 `snmpd-ssl` (`snmpd` on opkg systems), `lldpd`, `opennds`, `dnsmasq-full`,
-`conntrack` and `tcpdump` for SNMP, LLDP, the captive portal and Packet
-Capture. It copies the agent to
+`conntrack`, `tcpdump` and `ethtool` for SNMP, LLDP, the captive portal,
+Packet Capture and Prohibit Wi-Fi Sharing. It copies the agent to
 `/root/open-omada-device-agent`, copies `.env.ap` there as `.env`, installs
 the `open-omada-agent` boot service and starts it.
 openNDS stays off until the controller configures a portal.
@@ -254,7 +254,7 @@ scripts/deploy-openwrt.sh --host root@192.168.10.2
 
 It installs the packages the agent uses (`python3`, `python3-dotenv`,
 `python3-psutil`, `snmpd-ssl` with `apk` or `snmpd` with `opkg`, `lldpd`,
-`opennds`, `dnsmasq-full`, `conntrack`, `tcpdump`) and replaces `wpad-basic` with the
+`opennds`, `dnsmasq-full`, `conntrack`, `tcpdump`, `ethtool`) and replaces `wpad-basic` with the
 full `wpad` and `usteer`. Pass `--no-packages` to skip all of that, or
 `--keep-wpad-basic` to skip only the wpad swap.
 
