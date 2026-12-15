@@ -23,6 +23,18 @@ def vlan_bridge_name(vlan_id: int) -> str:
     return f"{VLAN_BRIDGE_PREFIX}{vlan_id}"
 
 
+def network_vlan_id(networks: object) -> int:
+    """The VLAN of an SSID from its ``network`` option, 0 without one."""
+    names = networks.split() if isinstance(networks, str) else networks
+    if not isinstance(names, (list, tuple)):
+        return 0
+    for name in names:
+        match = _VLAN_SECTION.match(str(name))
+        if match and not match.group(2):
+            return int(match.group(1))
+    return 0
+
+
 def vlan_bridge_lines(vlan_id: int) -> tuple[str, ...]:
     """``uci batch`` lines for the bridge of VLAN ``vlan_id`` and its interface."""
     interface = f"openomada_vlan{vlan_id}"

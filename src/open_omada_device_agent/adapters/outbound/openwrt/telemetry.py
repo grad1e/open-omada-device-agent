@@ -19,6 +19,7 @@ from .guest_network import is_guest_ifname
 from .device_profile import RADIO_ID_BY_BAND
 from .uci_radio import assign_radio_bands
 from .phy_rate import top_phy_rate
+from .vlan_bridge import network_vlan_id
 from .station_counters import RadioCounterTotals, merge_station_dumps
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
@@ -37,6 +38,8 @@ class OpenWrtWirelessInterface:
     ifname: str
     ssid: str | None
     band: RadioBand | None
+    # The SSID's own VLAN, 0 without one.
+    vlan_id: int = 0
 
 
 # Controller 6.3.0.111 reads ``SsidStats.id`` as a primitive long; a missing id
@@ -223,6 +226,7 @@ class OpenWrtWirelessTelemetry:
             if result.returncode != 0:
                 return self._station_counter_totals.last(radio_name)
             dumps.append(result.stdout)
+            dumps.extend(_client_vlan_dumps(self._runner, self._sys_net, ifname).values())
         if not dumps:
             return self._station_counter_totals.last(radio_name)
         return self._station_counter_totals.update(radio_name, merge_station_dumps(dumps))
@@ -332,8 +336,10 @@ class OpenWrtHostapdClientTelemetry:
         runner: CommandRunner | None = None,
         association_times: AssociationTimes | None = None,
         activity: ClientActivity | None = None,
+        sys_net: Path = Path("/sys/class/net"),
     ) -> None:
         self._runner = runner or SubprocessRunner()
+        self._sys_net = sys_net
         self._association_times = association_times
         self._activity = activity
 
@@ -378,9 +384,15 @@ class OpenWrtHostapdClientTelemetry:
             else:
                 states = hostapd_client_states(interface, hostapd_status)
                 if states:
-                    states = with_connected_seconds(
-                        states, self._station_connected_seconds(interface.ifname)
-                    )
+                    connected = self._station_connected_seconds(interface.ifname)
+                    vlans: dict[str, int] = {}
+                    for vlan_id, dump in _client_vlan_dumps(
+                        self._runner, self._sys_net, interface.ifname
+                    ).items():
+                        connected.update(parse_station_connected_seconds(dump))
+                        vlans.update((mac, vlan_id) for mac in parse_stations(dump))
+                    states = with_connected_seconds(states, connected)
+                    states = with_client_vlans(states, vlans)
                     states = with_snr(states, self._channel_noise(interface.ifname))
                 clients.extend(states)
         if self._association_times is not None:
@@ -434,6 +446,35 @@ def parse_station_connected_seconds(text: str) -> dict[str, int]:
         if match and station is not None:
             seconds[station] = int(match.group(1))
     return seconds
+
+
+def parse_stations(text: str) -> tuple[str, ...]:
+    """Station MACs in ``iw dev <if> station dump`` output."""
+    return tuple(
+        match.group(1).lower() for line in text.splitlines() if (match := _STATION_LINE.match(line))
+    )
+
+
+def _client_vlan_dumps(runner: CommandRunner, sys_net: Path, ifname: str) -> dict[int, str]:
+    """``iw station dump`` of each client VLAN interface of an SSID, by VLAN.
+
+    hostapd puts a client with its own VLAN (a PPSK key or RADIUS) on
+    interface ``<ifname>.<vlan>``. The kernel lists it only there, not on the
+    SSID's own interface.
+    """
+    dumps: dict[int, str] = {}
+    for path in sorted(sys_net.glob(f"{ifname}.*")):
+        suffix = path.name.removeprefix(f"{ifname}.")
+        if not (suffix.isascii() and suffix.isdigit()):
+            continue
+        try:
+            result = runner.run(["iw", "dev", path.name, "station", "dump"])
+        except OSError:
+            continue
+        # hostapd removes the interface when its last client leaves.
+        if result.returncode == 0:
+            dumps[int(suffix)] = result.stdout
+    return dumps
 
 
 _SURVEY_FREQUENCY_LINE = re.compile(r"^\s*frequency:\s*\d+")
@@ -494,6 +535,16 @@ def with_connected_seconds(
         replace(client, connected_seconds=connected[client.mac])
         if client.mac in connected
         else client
+        for client in clients
+    )
+
+
+def with_client_vlans(
+    clients: tuple[WirelessClientState, ...], vlans: Mapping[str, int]
+) -> tuple[WirelessClientState, ...]:
+    """Put clients that have their own VLAN on it, over the SSID's VLAN."""
+    return tuple(
+        replace(client, vlan_id=vlans[client.mac]) if client.mac in vlans else client
         for client in clients
     )
 
@@ -601,6 +652,7 @@ def openwrt_wireless_interfaces_from_status(
                     ifname=str(ifname),
                     ssid=str(ssid) if ssid else None,
                     band=band,
+                    vlan_id=network_vlan_id(config.get("network")),
                 )
             )
     return tuple(interfaces)
@@ -647,7 +699,7 @@ def hostapd_interfaces(
             # The same SSID on several radios: the twin is on the OWE one's phy.
             matches = [interface for interface in matches if _phy_prefix(interface.ifname) == _phy_prefix(ifname)]
         if len(matches) == 1:
-            twins.append(OpenWrtWirelessInterface(ifname=ifname, ssid=matches[0].ssid, band=matches[0].band))
+            twins.append(replace(matches[0], ifname=ifname))
     return (*interfaces, *twins)
 
 
@@ -704,6 +756,8 @@ def hostapd_client_states(
                 mac=mac,
                 ssid=interface.ssid,
                 radio=radio,
+                # An EAP225 sends 0 for a client without a VLAN.
+                vlan_id=interface.vlan_id,
                 guest=is_guest_ifname(interface.ifname),
                 wifi_mode=wifi_mode(raw_client, radio),
                 rssi=_optional_int(raw_client.get("signal"), raw_client.get("rssi")),

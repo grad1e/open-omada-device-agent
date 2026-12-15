@@ -296,7 +296,12 @@ Status: 🟡
     - The EAP225 sent `pm` 5 for an 11ac phone on 5 GHz (Observed, 140 samples). Its `txT` did not follow the 30-second average of its own byte counters, so it is likely a short-term rate (Inferred).
     - Validated (lab Jio, 2026-12-09, 6.3.0.112): four clients got `pm` 5, 6, 4 and 7 (11ac and 11ax on 5 GHz, an 11n smart plug and an 11ax phone on 2.4 GHz), `txT` was 0 to 54 bytes/s for idle clients, and the controller logged no errors.
     - Not tested: how the controller shows them.
-  - `vlan`: the client VLAN is now sent as `vlan`, the key the controller reads. It was sent as `vid`, which the controller ignores, but no source fills it yet (Observed: controller DTO; the EAP225 sent `vlan` 0). See [Other client keys](#other-client-keys) for the keys the agent does not send.
+  - `vlan`: the VLAN the client is on, or 0 without one. An EAP225 sends the same: 0, the VLAN of the client's PPSK key, or the VLAN it picked from a pool (Observed: lab, 6.3.0.112, 2026-12-15). The controller keeps it as the client's VLAN.
+    - The agent takes the SSID's VLAN. A client that hostapd put on its own VLAN (a PPSK key or RADIUS) is on interface `<ifname>.<vlan>`, and gets that VLAN. The kernel lists such a client only there, so before this its connected time and retries were missing too.
+    - Validated (lab Jio, OpenWrt 25.12.6, 2026-12-15): two virtual clients (`mac80211-hwsim`) on a hostapd with a key on VLAN 20 and one without. The agent's code read `vlan` 20 and 0, each with its connected time. After the deploy the controller stored VLAN 0 for the Jio's real clients, where it had stored none.
+    - Not tested: a real client on a VLAN of the agent's AP, shown in the controller.
+    - Known limit: the radio's byte and packet counters leave out clients on their own VLAN (Inferred: they are read from the SSID's interface only).
+    - See [Other client keys](#other-client-keys) for the keys the agent does not send.
   - `connRec`: one record per finished join, sent once in the next INFORM, as an EAP does (Observed: the EAP225-Outdoor's INFORMs read on the lab controller, 2026-12-08).
     - Shape: `{ssidTbl: [{index, ssid}], bssidTbl: [], record: [{mac, items: [{rid, ssidIndex, bssidIndex, step, totalDur, errItems}]}]}`. Each `errItems` entry is `{errCode, t, dur, srvDelay, rssi, srvIp}`, with `t` the step's start in epoch ms and `dur` in ms.
     - The top 4 bits of `errCode` name the step and the low bits the result, 1 for success (Observed: controller 6.3.0.112 anomaly code read with `javap`): `0x10000001` authentication, `0x20000001` association, `0x50000001` 4-way handshake.
@@ -566,7 +571,7 @@ Status: 🟡
 - On by default on OpenWrt with `uci`. Set `OMADA_CAP_SSID_VLAN=false` to refuse SSIDs with a VLAN.
 - The controller sends `vlanId` and `vlanPoolIds` in each SSID (Observed: lab, 6.3.0.112, VLAN 20 by VLAN ID sent `"vlanId": 20, "vlanPoolIds": ["20"]`). The agent uses `vlanId` only.
 - Picking a LAN network instead (VLAN → Custom → By Network) sends VLAN numbers too, not network IDs (Observed: lab, 6.3.0.112, network on VLAN 23 sent `"vlanId": 23, "vlanPoolIds": ["23"]`, applied).
-- A VLAN pool sends the IDs as typed, ranges included, and its first ID as `vlanId` (Observed: lab, 6.3.0.112, pool `20,21-22` sent `"vlanId": 20, "vlanPoolIds": ["20", "21-22"]`). The agent refuses an SSID whose pool holds more than one VLAN, and a pool entry that is not an ID or a range. Like other refused SSID settings, this fails the whole SET. Before, the SSID was put on the first VLAN only and the SET reported success.
+- A VLAN pool sends its IDs sorted, ranges included, and the lowest ID as `vlanId` (Observed: lab, 6.3.0.112, pool `20,21-22` sent `"vlanId": 20, "vlanPoolIds": ["20", "21-22"]`). The agent refuses an SSID whose pool holds more than one VLAN, and a pool entry that is not an ID or a range. Like other refused SSID settings, this fails the whole SET. Before, the SSID was put on the first VLAN only and the SET reported success.
   - Validated: lab, 6.3.0.112. Changing a test SSID to pool `20,21` failed the SET locally with a message naming the SSID, and nothing on the AP changed. Changing it to VLAN 21 alone applied and removed the unused VLAN 20 bridge. Deleting it removed VLAN 21. No controller `ERROR` lines.
 - For each VLAN the agent adds bridge `br-ovlan<id>` with one port, `br-lan.<id>`. netifd makes that port an 802.1Q device on top of br-lan, so frames from the SSID leave the LAN ports tagged. br-lan itself is not changed, so this cannot cut the AP off its network.
 - The agent reloads netifd before `wifi reload`, so the bridge exists when the SSID joins it.
@@ -603,6 +608,7 @@ Status: 🟡
   - Each of the phone's three DHCP Requests left the uplink with `Agent-Information (82)`: Circuit-ID the SSID name, Remote-ID the 5 GHz SSID interface's MAC (`AA-BB-CC-DD-EE-FF`). The lab DHCP server sent an ACK each time, and the phone answered ping.
   - The client's own request did not reach the uplink a second time, so the drop at the ingress hook worked.
   - A client on another SSID without Option 82 sent requests in the same window without the option.
+- An EAP225-Outdoor v3 (firmware 5.3.2) gets the same `dhcpOp82`, answers with no error, and adds nothing: a client's DHCP Discover and Request left it without Option 82 (Observed: lab, 6.3.0.112, 2026-12-15, two captures, fields `[4, 1]` and `[2, 5]`). It cannot show the format an EAP writes. A newer model may.
 - Not tested: more than one client at once, and a DHCP server that echoes Option 82 (the lab server sent none back).
 - Known limits:
   - The server's replies keep the Option 82 it echoes. An EAP may remove it (Unknown).
@@ -1617,7 +1623,9 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-15).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225):
+
+1. [SSID VLAN pools](#ssid-vlan-pools): the EAP's rule is known, so it can be built (est. half a day).
 
 Lab with a phone:
 
@@ -1628,7 +1636,7 @@ Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
 1. [Controller in another subnet](#controller-in-another-subnet): the gateway sends DHCP option 138 (est. 30 min).
 2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk test first.
-3. [SSID VLAN pools](#ssid-vlan-pools) and [DHCP Option 82](#dhcp-option-82) on a real EAP (est. 20 min each).
+3. [DHCP Option 82](#dhcp-option-82) on an EAP650 (est. 20 min).
 
 Needs the owner's decision first:
 
@@ -2054,20 +2062,28 @@ Why it is parked:
 
 What would unblock it:
 
-- Check how a real EAP writes MACs and VLAN 1 in the fields, and whether it removes Option 82 from the replies (est. 20 min with an EAP and a capture on its uplink).
+- Check how a real EAP writes MACs and VLAN 1 in the fields, and whether it removes Option 82 from the replies (est. 20 min with an EAP and a capture on its uplink). The lab EAP225-Outdoor v3 accepts the setting but adds no Option 82 (Observed), so this needs a newer model, such as an EAP650.
 
 ### SSID VLAN pools
 
 Why it is parked:
 
 - An SSID can use a VLAN pool (VLAN → Custom → By VLAN ID, for example `20,21-22`). The agent refuses a pool of more than one VLAN (see [SSID VLAN config](#ssid-vlan-config)).
-- How an EAP spreads clients over the pool's VLANs is Unknown.
 - hostapd has no setting that spreads clients over VLANs without RADIUS (Inferred: OpenWrt 25.12 wireless schema).
 
-What would unblock it:
+What an EAP does (Observed: EAP225-Outdoor v3 firmware 5.3.2, 6.3.0.112, 2026-12-15, 2.4 GHz, a PPSK SSID and a key without a VLAN):
 
-- Watch a real EAP with a pool: which VLAN does each client get, and does it stay the same after a reconnect? (est. 20 min).
-- Then build the same on OpenWrt, if hostapd or a helper can do it (Unknown effort).
+- The VLAN depends only on the client's MAC. Sort the pool and write out its ranges. Add the first 3 bytes of the MAC to the last 3 bytes, both read as numbers, and divide by the number of VLANs. The remainder is the position in the pool, from 0.
+- This matched all 30 results, from pools of 4 (`31-33,40`) and 7 (`50,31-35,40`) VLANs and 28 made-up MACs. Two clients that joined again got the same VLAN.
+- A key with its own VLAN keeps it (Inferred: not tried with a pool on).
+- The controller sends the pool sorted: `50,31-35,40` was sent as `"vlanId": 31, "vlanPoolIds": ["31-35", "40", "50"]`.
+- The VLANs are the ones the EAP reported in INFORM. Tagged frames were not seen, because the lab router drops them.
+
+What to build (est. half a day):
+
+1. A small RADIUS server in the agent, on loopback only, that answers hostapd's MAC check with the VLAN for that MAC. `dynamic_vlan` then puts the client on `br-ovlan<id>`, as for [Dynamic VLAN](#dynamic-vlan-config).
+2. Decide what happens when the SSID already uses RADIUS or PPSK keys.
+3. Stop refusing pools, and test with virtual clients (`mac80211-hwsim`).
 
 ### Band steering records (`bSteerRec`)
 
