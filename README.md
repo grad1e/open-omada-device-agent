@@ -69,7 +69,7 @@ welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 | RADIUS MAC authentication | 🧪 | Open and WPA-Personal SSIDs, MAC format `aabbccddeeff` with the MAC as password. Other formats, Empty Password and VLAN Assignment are refused. Tested with a phone |
 | PPSK without RADIUS | 🧪 | One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) |
 | Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 | WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names |
-| Prohibit Wi-Fi Sharing | 🧪 | IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Not yet tested with a hotspot on the AP |
+| Prohibit Wi-Fi Sharing | ✅ | IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Tested with a phone hotspot on a Jio |
 | Conditional SSID broadcast | ⏳ | |
 | Mesh | ⏳ | |
 | Switch or gateway devices | ⏳ | This agent is for access points |

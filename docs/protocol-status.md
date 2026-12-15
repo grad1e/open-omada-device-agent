@@ -972,8 +972,9 @@ SSID item `prohibitWifiShare` (SSID editor → Advanced → Prohibit Wi-Fi Shari
 - What the agent does: the SSID's `wifi-iface` section gets `openomada_no_share '1'`. A background thread (`wifi_sharing.py`) reads the marks every 10 s and loads the nftables table `netdev openomada_noshare`, with one egress chain per marked Wi-Fi interface that sets `ip ttl` to 1. IPv6 is left alone, as on the EAP. The table follows Wi-Fi reloads and is removed when no SSID has the option on.
 - `OMADA_CAP_PROHIBIT_WIFI_SHARE` (auto: on with `uci`, `nft` and `ubus`). Off: a SET with the option on is refused.
 - Tested: unit tests (`tests/test_wifi_sharing.py`). Validated on the lab Jio (2026-12-15): turning the option on for a WPA-Personal SSID on both bands loaded the table with chains on `phy0-ap1` and `phy1-ap1`, and turning it off removed it. The first load failed while the Wi-Fi reload was still recreating the interfaces, and the next check 10 s later succeeded. The controller logged no errors.
-- Not tested: a phone hotspot behind the Jio (est. 20 min, needs a phone with hotspot and a second device).
-- Known limits: clients on a Dynamic VLAN or PPSK VLAN interface (`AP_VLAN`) are not covered, as with the multicast filter (Unknown on an EAP).
+- Phone test on the Jio (Validated, 2026-12-15 20:30; option set with `uci` because the lab controller was signed out): phone A on the SSID with mobile data off ran a hotspot, and device B joined it. With the option off, B loaded sites. With it on, B loaded nothing and A kept working. Phone A sent 133 ICMP "time exceeded" in 40 s. A YouTube video on phone A ran over IPv6 (3745 IPv6 and 33 IPv4 packets in 30 s), which the option does not change, as on the EAP.
+- Fraglist GRO: in that test, 30 of 273 IPv4 packets to phone A kept their TTL (59). All were QUIC bursts, and `rx-gro-list` was on for `lan1` and `eth0` (Observed). The likely cause (Inferred) is fraglist GRO: it merges a burst into one packet list, and the egress rule changes only the first packet. A UDP burst sent from a Mac over Wi-Fi did not reproduce it (5000 of 5000 packets had TTL 1 with `rx-gro-list` on and off). With the change below, later captures had no leaks (77 of 77 and 87 of 87 IPv4 packets at TTL 1) but carried no QUIC bursts, so the fix is not proven. While the table is loaded, the agent turns `rx-gro-list` off with `ethtool` on the wired ports of the SSIDs' bridges and their DSA conduit (lab Jio: `lan1` to `lan4` and `eth0`), and back on when the table is removed. The installer now installs `ethtool`. Without it, the agent logs a warning and some packets keep their TTL.
+- Known limits: clients on a Dynamic VLAN or PPSK VLAN interface (`AP_VLAN`) are not covered, as with the multicast filter (Unknown on an EAP). Forwarding with `rx-gro-list` off may use a little more CPU, only while the option is on.
 
 ### SSID multicast options
 
@@ -1597,9 +1598,7 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225):
-
-1. [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) on the Jio: a phone hotspot on an SSID with the option on, and a second device behind it, should get nothing (20 min).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225): none left (2026-12-15).
 
 Lab with a phone:
 

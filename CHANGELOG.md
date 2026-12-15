@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The installer also installs `ethtool`. Prohibit Wi-Fi Sharing uses it to turn `rx-gro-list` off on the AP's wired ports while the option is on. In a lab test with it on, some QUIC packets still reached the client with their own TTL.
 - Prohibit Wi-Fi Sharing (SSID → Advanced). IPv4 packets sent to the SSID's clients get TTL 1, as an EAP does, so a phone that shares the Wi-Fi as a hotspot cannot pass them on. IPv6 is not changed, as on the EAP. Before, the agent refused an SSID with the option on. `OMADA_CAP_PROHIBIT_WIFI_SHARE=false` turns it off.
 - The installer now also installs `tcpdump`, so Tools → Packet Capture shows for the AP, as it does for an EAP. Before, a fresh install had no `tcpdump` and the controller offered only Network Check.
 - New AP setup is shorter. The setup wizard (or `deploy-openwrt.sh --factory-reset`) installs the agent and puts the AP in factory state as a new EAP: open `Omada_` SSIDs, LAN on DHCP with fallback 192.168.0.254, no DHCP server. Plug it into your network and adopt it. The wizard no longer asks for an address.
