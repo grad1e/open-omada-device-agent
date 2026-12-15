@@ -51,7 +51,7 @@ from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunne
 from .uci_batch import run_uci_batch
 from .management_vlan import build_management_vlan_batch, moves_lan
 from .uci_syntax import parse_uci_show, uci_quote
-from .vlan_bridge import LAN_BRIDGE
+from .vlan_bridge import LAN_BRIDGE, release_vlan_bridges
 
 log = logging.getLogger("open_omada.ip_settings")
 
@@ -516,6 +516,7 @@ class OpenWrtIpSettings:
                 log.warning("IP Settings: uci batch failed; nothing changed")
             self._forget(token)
             return
+        release_vlan_bridges(self._runner, batch)
         self._guard(token, wireless=wireless, fingerprint=fingerprint, moved=moved, reload=True)
 
     def _guard(

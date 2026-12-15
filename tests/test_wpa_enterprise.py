@@ -507,7 +507,7 @@ def test_vlan_assignment_lets_hostapd_place_clients_on_their_vlan():
     assert options["dynamic_vlan"] == "1"
     assert options["vlan_tagged_interface"] == "br-lan"
     assert options["vlan_bridge"] == "br-ovlan"
-    assert options["vlan_naming"] == "1"
+    assert options["vlan_naming"] == "0"
     # Clients without a RADIUS VLAN stay on the SSID's own network.
     assert options["network"] == "lan"
 

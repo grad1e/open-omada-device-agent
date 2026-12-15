@@ -12,11 +12,16 @@ import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from .command_runner import CommandRunner
 from .uci_syntax import WirelessState, _set
 
 LAN_BRIDGE = "br-lan"
 VLAN_BRIDGE_PREFIX = "br-ovlan"
 
+# What hostapd calls its VLAN devices with ``vlan_naming`` 0.
+HOSTAPD_VLAN_PREFIX = "vlan"
+
+_BRIDGE_PORT = re.compile(rf"add_list network\.openomada_vlan\d+_dev\.ports='{re.escape(LAN_BRIDGE)}\.(\d+)'")
 _VLAN_SECTION = re.compile(r"^openomada_vlan(\d+)(_dev)?$")
 
 
@@ -83,6 +88,28 @@ def vlan_bridge_lines(vlan_id: int) -> tuple[str, ...]:
         _set("network", interface, "proto", "none"),
         _set("network", interface, "device", bridge),
     )
+
+
+def release_vlan_bridges(
+    runner: CommandRunner, batch: Iterable[str], sys_net: Path = Path("/sys/class/net")
+) -> None:
+    """Remove hostapd's VLAN devices that block the bridges in this batch.
+
+    Call it before the network reload. While a client is on VLAN ``<id>``
+    through RADIUS or its PPSK key, hostapd has its own device ``vlan<id>`` on
+    br-lan. The kernel allows one device per VLAN, so netifd could not add
+    ``br-lan.<id>`` and the bridge had no port to the LAN (Observed: OpenWrt
+    25.12.6).
+    """
+    for line in batch:
+        match = _BRIDGE_PORT.fullmatch(line)
+        if match is None:
+            continue
+        vlan_id = int(match.group(1))
+        device = f"{HOSTAPD_VLAN_PREFIX}{vlan_id}"
+        # Only hostapd's: a device of that name elsewhere is the user's own.
+        if (sys_net / vlan_bridge_name(vlan_id) / "brif" / device).exists():
+            runner.run(["ip", "link", "del", device])
 
 
 def ssid_vlans_in_use(wireless_state: WirelessState, replaced: set[str]) -> set[int]:
