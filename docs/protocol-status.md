@@ -609,10 +609,11 @@ Status: 🟡
   - The client's own request did not reach the uplink a second time, so the drop at the ingress hook worked.
   - A client on another SSID without Option 82 sent requests in the same window without the option.
 - An EAP225-Outdoor v3 (firmware 5.3.2) gets the same `dhcpOp82`, answers with no error, and adds nothing: a client's DHCP Discover and Request left it without Option 82 (Observed: lab, 6.3.0.112, 2026-12-15, two captures, fields `[4, 1]` and `[2, 5]`). It cannot show the format an EAP writes. A newer model may.
-- Not tested: more than one client at once, and a DHCP server that echoes Option 82 (the lab server sent none back).
+- Validated (lab Jio, 2026-12-15, two virtual clients): both requests of each client reached the DHCP server with Option 82. The client with a key on VLAN 20 sent Wireless VLAN ID 20, the other 1.
+- Not tested: a DHCP server that echoes Option 82 (the lab server sent none back).
 - Known limits:
   - The server's replies keep the Option 82 it echoes. An EAP may remove it (Unknown).
-  - Dynamic VLAN interfaces (RADIUS VLAN Assignment) get no Option 82.
+  - The first client on a VLAN of its own may send its first request without Option 82, because the agent looks for new interfaces once a second.
   - A DHCP server on the AP itself does not see the requests, because they are sent out through the bridge, not up to the AP. The agent is for APs, not routers.
   - The relayed request leaves through the bridge device, so a broadcast Discover also goes back out the SSID it came from. A normal bridge does not send a frame back to its own port.
 
@@ -999,7 +1000,8 @@ SSID item `prohibitWifiShare` (SSID editor → Advanced → Prohibit Wi-Fi Shari
 - Tested: unit tests (`tests/test_wifi_sharing.py`). Validated on the lab Jio (2026-12-15): turning the option on for a WPA-Personal SSID on both bands loaded the table with chains on `phy0-ap1` and `phy1-ap1`, and turning it off removed it. The first load failed while the Wi-Fi reload was still recreating the interfaces, and the next check 10 s later succeeded. The controller logged no errors.
 - Phone test on the Jio (Validated, 2026-12-15 20:30; option set with `uci` because the lab controller was signed out): phone A on the SSID with mobile data off ran a hotspot, and device B joined it. With the option off, B loaded sites. With it on, B loaded nothing and A kept working. Phone A sent 133 ICMP "time exceeded" in 40 s. A YouTube video on phone A ran over IPv6 (3745 IPv6 and 33 IPv4 packets in 30 s), which the option does not change, as on the EAP.
 - Fraglist GRO: in that test, 30 of 273 IPv4 packets to phone A kept their TTL (59). All were QUIC bursts, and `rx-gro-list` was on for `lan1` and `eth0` (Observed). The likely cause (Inferred) is fraglist GRO: it merges a burst into one packet list, and the egress rule changes only the first packet. A UDP burst sent from a Mac over Wi-Fi did not reproduce it (5000 of 5000 packets had TTL 1 with `rx-gro-list` on and off). With the change below, later captures had no leaks (77 of 77 and 87 of 87 IPv4 packets at TTL 1) but carried no QUIC bursts, so the fix is not proven. While the table is loaded, the agent turns `rx-gro-list` off with `ethtool` on the wired ports of the SSIDs' bridges and their DSA conduit (lab Jio: `lan1` to `lan4` and `eth0`), and back on when the table is removed. The installer now installs `ethtool`. Without it, the agent logs a warning and some packets keep their TTL.
-- Known limits: clients on a Dynamic VLAN or PPSK VLAN interface (`AP_VLAN`) are not covered, as with the multicast filter (Unknown on an EAP). Forwarding with `rx-gro-list` off may use a little more CPU, only while the option is on.
+- Clients on their own VLAN (Dynamic VLAN or a PPSK key) are covered too, on their interface (such as `phy1-ap1.20`). Validated (lab Jio, 2026-12-15, two virtual clients): pings to both came back with TTL 1.
+- Known limits: forwarding with `rx-gro-list` off may use a little more CPU, only while the option is on.
 
 ### SSID multicast options
 
@@ -1019,12 +1021,12 @@ Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and 
   - Filtering: an nftables table `netdev openomada_mcast` with an egress chain on each of the SSID's interfaces. It drops the chosen multicast by IP destination, so frames the bridge converted to unicast are still caught. IGMP also covers MLD. "Others" is any other IPv4 or IPv6 multicast, and leaves the protocols not chosen alone. The exception group's MACs are accepted first. The netdev family is used because OpenWrt has no nftables bridge module by default (Observed: the lab Jio refused a bridge table).
 - Tested:
   - Unit tests: parsing, UCI lines, the exception link and its saved state, the table, and the channel limit.
+  - Validated (lab Jio, 2026-12-15, two virtual clients, one with a key on VLAN 20): with mode 7, none of five mDNS packets reached either client. Without the table all five did.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a SET with `chUtil` 60, `arpCastEn` true and `mode` 7 wrote `proxy_arp`, the limit and the mode on both bands, `SET_RESPONSE` error 0, and the table loaded on `phy0-ap1` and `phy1-ap1`. Temporary counters showed the egress chain sees the SSID's traffic and drops only multicast. The table loads again after an agent restart.
 - Observed (lab Jio, 2026-12-10): with mode 7 (IGMP, mDNS, Others) on PpskTest, the Mac on the LAN announced an mDNS service. In 14 seconds 23 mDNS packets went out on the 5 GHz interface of an unfiltered SSID and 1 on PpskTest's. An iPhone on PpskTest still listed the Mac for Screen Mirroring. iPhones can also find a Mac over AWDL, Apple's direct Wi-Fi link, which does not pass through the AP, so this does not show the filter failed (Inferred).
 - Not tested: discovery from a client on the SSID with a device that has no direct link, IPv6 with ND filtered, clients reaching each other with `ap_isolate`, the channel limit under real load, and the exception group on the AP. See [SSID multicast phone test](#ssid-multicast-phone-test).
 - Known limits:
   - A MAC group linked before this version (or while the switch was off) arrives only with the next full sync or group change.
-  - Dynamic VLAN and PPSK VLAN interfaces (such as `phy1-ap1.20`) are not filtered.
   - Unknown: how a real EAP treats the exception group with each protocol, and whether its limit counts all channel use or only Wi-Fi.
 
 ### Per-AP SSID switch
@@ -1286,6 +1288,8 @@ Not tested:
 - IPv6 and port-group rules with a real Wi-Fi client. They were tested with simulated clients (above).
 - A full sync with no `acl` key clears all rules. That the controller leaves the key out when there are no rules is Inferred.
 - What a real EAP does with replies, and with traffic between two of its own clients.
+- Rules also apply to clients on their own VLAN (Dynamic VLAN or a PPSK key). Before 2026-12-15 those clients were not filtered. Validated (lab Jio, two virtual clients): with a Deny rule for the SSID, neither client could ping its gateway.
+  - Known limit: the first client on a VLAN is not filtered for up to a second after it joins, until the agent sees its interface.
 
 ### EAP URL filtering
 

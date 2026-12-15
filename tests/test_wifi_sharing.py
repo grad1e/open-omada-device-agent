@@ -206,3 +206,26 @@ def test_a_port_that_was_already_off_is_left_off(tmp_path):
     runner.uci = ""
     block.sync()
     assert runner.gro == {"lan1": "off", "eth0": "on"}
+
+
+def test_clients_on_their_own_vlan_are_covered(tmp_path):
+    runner = _Runner("wireless.openomada_2g_1.openomada_no_share='1'", _status(("openomada_2g_1", "phy0-ap1")))
+    (tmp_path / "net").mkdir()
+    sys_net = _sys_net(tmp_path / "net", "phy0-ap1", "phy0-ap1.20", "phy0-ap10.20")
+    WifiSharingBlock(runner=runner, gro_state_file=tmp_path / "gro", sys_net=sys_net).sync()
+
+    assert 'device "phy0-ap1.20"' in runner.scripts[-1]
+    assert "phy0-ap10.20" not in runner.scripts[-1]
+
+
+def test_wired_ports_behind_a_vlan_bridge(tmp_path):
+    (tmp_path / "net").mkdir()
+    sys_net = _bridge(_sys_net(tmp_path / "net", "phy0-ap0", "phy0-ap1"), ["phy0-ap0"], ["lan1"])
+    for name, index in (("br-ovlan20", "40"), ("br-lan.20", "41")):
+        (sys_net / name).mkdir()
+        (sys_net / name / "ifindex").write_text(index)
+    (sys_net / "br-lan.20" / "iflink").write_text("5")
+    (sys_net / "br-ovlan20" / "brif" / "br-lan.20").mkdir(parents=True)
+    (sys_net / "phy0-ap1" / "master").symlink_to(sys_net / "br-ovlan20")
+
+    assert {"eth0", "lan1"} <= set(wired_ports(sys_net, ["phy0-ap1"]))

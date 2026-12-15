@@ -259,3 +259,19 @@ def test_relay_opens_again_and_reloads_after_the_interface_is_made_again(tmp_pat
     relay.sync()
     assert opened == ["phy0-ap1", "phy0-ap1"]
     assert len([script for script in runner.scripts if "hook ingress" in script]) == 2
+
+
+def test_a_client_on_its_own_vlan_sends_that_vlan(tmp_path):
+    sys_net = _sys_net(tmp_path)
+    (sys_net / "br-ovlan20").mkdir()
+    vlan = sys_net / "phy0-ap1.20"
+    vlan.mkdir()
+    (vlan / "address").write_text(RADIO + "\n")
+    (vlan / "master").symlink_to(sys_net / "br-ovlan20")
+    runner = FakeRunner("wireless.openomada_2g_1.openomada_opt82_circuit='1'\nwireless.openomada_2g_1.ssid='lab'")
+    relay = DhcpOption82Relay(ETHERNET, runner=runner, sys_net=sys_net, open_socket=lambda name: FakeSocket())
+    relay.sync()
+
+    assert relay._taps["phy0-ap1"].option == b"\x52\x03\x01\x011"
+    assert relay._taps["phy0-ap1.20"].option == b"\x52\x04\x01\x0220"
+    assert relay._taps["phy0-ap1.20"].bridge == "br-ovlan20"

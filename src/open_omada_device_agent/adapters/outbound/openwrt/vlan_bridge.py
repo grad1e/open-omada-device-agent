@@ -9,7 +9,8 @@ br-lan is not changed.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from pathlib import Path
 
 from .uci_syntax import WirelessState, _set
 
@@ -33,6 +34,36 @@ def network_vlan_id(networks: object) -> int:
         if match and not match.group(2):
             return int(match.group(1))
     return 0
+
+
+def client_vlan_of(ifname: str, name: str) -> int | None:
+    """The VLAN of ``name`` when it is a client VLAN interface of SSID ``ifname``.
+
+    hostapd puts a client with its own VLAN (a PPSK key or RADIUS) on
+    ``<ifname>.<vlan>`` (Observed: ``phy1-ap1.20``), which it adds with the
+    VLAN's first client and removes with the last.
+    """
+    suffix = name.removeprefix(f"{ifname}.")
+    if suffix == name or not (suffix.isascii() and suffix.isdigit()):
+        return None
+    return int(suffix)
+
+
+def with_client_vlan_interfaces(
+    ifnames: Iterable[str], sys_net: Path = Path("/sys/class/net")
+) -> tuple[str, ...]:
+    """These SSID interfaces, each followed by its client VLAN interfaces.
+
+    Frames of a client on its own VLAN pass only its VLAN interface, so a
+    filter on the SSID's interface alone does not see them.
+    """
+    found: list[str] = []
+    for ifname in ifnames:
+        found.append(ifname)
+        found.extend(
+            path.name for path in sorted(sys_net.glob(f"{ifname}.*")) if client_vlan_of(ifname, path.name) is not None
+        )
+    return tuple(found)
 
 
 def vlan_bridge_lines(vlan_id: int) -> tuple[str, ...]:

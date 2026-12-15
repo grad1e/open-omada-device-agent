@@ -401,3 +401,20 @@ def test_group_change_is_fine_with_saved_rules_when_switched_off(tmp_path):
 def test_malformed_group_key_does_not_fail_the_set():
     update = parse_config_body({"configVersion": 3, "ipGroup": {"ipGroups": "bad"}, "ipv6Group": []})
     assert update.acl is not None and update.acl.groups == ()
+
+
+def test_clients_on_their_own_vlan_are_filtered_too(tmp_path):
+    runner = FakeRunner()
+    net = sys_net(tmp_path)
+    adapter = OpenWrtAcl(None, runner=runner, sys_net=net)
+    update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP})
+    assert adapter.reconcile(update, CAPS_ON).applied
+    assert "phy0-ap0.20" not in runner.nft_scripts()[-1]
+
+    # hostapd adds it when the first client with a VLAN joins.
+    vlan = net / "phy0-ap0.20"
+    (vlan / "phy80211").mkdir(parents=True)
+    (vlan / "ifindex").write_text("30\n")
+
+    assert adapter.sync() is True
+    assert '"phy0-ap0.20"' in runner.nft_scripts()[-1]

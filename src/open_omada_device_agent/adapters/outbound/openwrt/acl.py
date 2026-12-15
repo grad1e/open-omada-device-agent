@@ -42,6 +42,7 @@ from ....contexts.networking.acl import (
 )
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .nftables import replace_table_script
+from .vlan_bridge import with_client_vlan_interfaces
 
 log = logging.getLogger("open_omada.openwrt.acl")
 
@@ -442,7 +443,10 @@ class OpenWrtAcl:
         if status.returncode != 0 or uci.returncode != 0:
             log.warning("ACL: could not read the Wi-Fi interfaces")
             return None
-        return parse_ssid_interfaces(status.stdout, uci.stdout)
+        return {
+            source: with_client_vlan_interfaces(names, self._sys_net)
+            for source, names in parse_ssid_interfaces(status.stdout, uci.stdout).items()
+        }
 
     def _load(self) -> AclState:
         if self._state_file is None or not self._state_file.exists():
