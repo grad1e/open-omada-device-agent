@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- SSID VLAN pools (VLAN → Custom → By VLAN ID, for example `20,21-22`). Each client gets a VLAN from its MAC address, by the same rule as an EAP225. Works on open, WPA-Personal, PPSK and WPA-Enterprise SSIDs, and needs the full `wpad` package. New clients cannot join such an SSID while the agent is stopped. `OMADA_CAP_VLAN_POOL=false` turns it off.
 - The controller now gets each client's VLAN: the SSID's VLAN, or the client's own from a PPSK key or RADIUS, and 0 without one, as an EAP sends it. Clients on their own VLAN also report their connected time again.
 - The installer also installs `ethtool`. Prohibit Wi-Fi Sharing uses it to turn `rx-gro-list` off on the AP's wired ports while the option is on. In a lab test with it on, some QUIC packets still reached the client with their own TTL.
 - Prohibit Wi-Fi Sharing (SSID → Advanced). IPv4 packets sent to the SSID's clients get TTL 1, as an EAP does, so a phone that shares the Wi-Fi as a hotspot cannot pass them on. IPv6 is not changed, as on the EAP. Before, the agent refused an SSID with the option on. `OMADA_CAP_PROHIBIT_WIFI_SHARE=false` turns it off.
@@ -191,6 +192,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A MAC Deny List on an SSID with RADIUS MAC authentication no longer turns the RADIUS check off. Before, every client that was not on the list could join.
 - An SSID with a fixed VLAN (or the management VLAN) no longer loses its network when the last client with the same VLAN from RADIUS or a PPSK key leaves. An SSID already set up changes with its next configuration; use Force Provision to do it now.
 - EAP ACL, SSID Multicast Filtering, Prohibit Wi-Fi Sharing and DHCP Option 82 now also cover clients on their own VLAN (a PPSK key with a VLAN, or RADIUS VLAN Assignment). Before, these clients were not filtered.
 - Non-Stick no longer starts asking a client again when it leaves and re-joins the same AP within 10 minutes. One phone at home refused every request and re-joined within seconds, so it was asked 46 times in a day. Real EAPs on the same site asked almost never.

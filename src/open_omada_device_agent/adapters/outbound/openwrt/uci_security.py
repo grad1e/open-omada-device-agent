@@ -18,6 +18,7 @@ from ....contexts.wireless.domain import (
 )
 from ....shared.domain import SecretValue
 from .addresses import is_plain_ip
+from .local_radius import HOSTS_OPTION, LOOPBACK_HOST, MAX_SERVERS, PORT_OPTION
 from .uci_syntax import _normal_mac, _set, _truthy, uci_quote
 
 
@@ -475,12 +476,14 @@ def mac_auth_errors(
     return errors
 
 
-def mac_auth_lines(section: str, wlan: WirelessNetwork, controller_host: str = "") -> tuple[str, ...]:
+def mac_auth_lines(
+    section: str, wlan: WirelessNetwork, controller_host: str = "", local_port: int | None = None
+) -> tuple[str, ...]:
     """RADIUS servers for MAC authentication; OpenWrt then writes macaddr_acl 2."""
     auth = wlan.security.radius_mac_auth
     if auth is None or not auth.servers:
         return ()
-    lines = _radius_lines(section, "auth", auth.servers, auth.proxy, controller_host)
+    lines = _auth_lines(section, auth.servers, auth.proxy, controller_host, local_port)
     if auth.acct_servers:
         lines += _radius_lines(section, "acct", auth.acct_servers, auth.proxy, controller_host)
         if auth.acct_interim_seconds:
@@ -539,6 +542,35 @@ def _radius_lines(
             f"add_list wireless.{section}.radius_{role}_req_attr='{proxy_attribute(proxy, servers[0])}'",
         ]
     lines.append(_set("wireless", section, f"{role}_secret", servers[0].secret.reveal()))
+    return lines
+
+
+def _auth_lines(
+    section: str,
+    servers: tuple[RadiusServer, ...],
+    proxy: RadiusProxy | None,
+    controller_host: str,
+    local_port: int | None,
+) -> list[str]:
+    """The authentication servers, through the agent's own one with ``local_port``.
+
+    The agent's server (local_radius.py) then passes requests on to these.
+    """
+    if local_port is None:
+        return _radius_lines(section, "auth", servers, proxy, controller_host)
+    if proxy is None:
+        hosts, port = [server.host for server in servers[:MAX_SERVERS]], servers[0].port
+    else:
+        hosts, port = [controller_host], proxy.port
+    lines = [
+        f"add_list wireless.{section}.auth_server='{LOOPBACK_HOST}'",
+        _set("wireless", section, "auth_port", str(local_port)),
+        _set("wireless", section, HOSTS_OPTION, " ".join(hosts)),
+        _set("wireless", section, PORT_OPTION, str(port)),
+        _set("wireless", section, "auth_secret", servers[0].secret.reveal()),
+    ]
+    if proxy is not None:
+        lines.append(f"add_list wireless.{section}.radius_auth_req_attr='{proxy_attribute(proxy, servers[0])}'")
     return lines
 
 
@@ -653,12 +685,13 @@ def _enterprise_lines(
     device_name: str = "",
     controller_host: str = "",
     coa_port: int | None = None,
+    local_port: int | None = None,
 ) -> tuple[str, ...]:
     security = wlan.security
     encryption = _enterprise_encryption(wlan)
     auth = security.radius_auth_servers
     lines = [_set("wireless", section, "encryption", encryption)]
-    lines += _radius_lines(section, "auth", auth, security.radius_proxy, controller_host)
+    lines += _auth_lines(section, auth, security.radius_proxy, controller_host, local_port)
     acct = security.radius_acct_servers
     if acct:
         lines += _radius_lines(section, "acct", acct, security.radius_proxy, controller_host)

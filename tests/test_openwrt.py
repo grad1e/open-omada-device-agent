@@ -284,7 +284,7 @@ def test_reconcile_rejects_vlan_when_capability_is_disabled():
     assert runner.calls == []
 
 
-def test_ssid_with_a_vlan_pool_is_refused():
+def test_ssid_with_a_vlan_pool_is_refused_without_the_capability():
     # Observed: lab, 6.3.0.112, pool 20,21-22.
     update = parse_config_body(
         {"ssid_2G": {"radioId": 0, "ssid": [{"ssidName": "pool", "vlanId": 20, "vlanPoolIds": ["20", "21-22"]}]}}
@@ -294,7 +294,7 @@ def test_ssid_with_a_vlan_pool_is_refused():
     result = OpenWrtUciAdapter(runner).reconcile(update, _caps(supports_ssid_vlan=True))
 
     assert result.applied is False
-    assert "SSID 'pool' uses a VLAN pool (20,21-22)" in result.error
+    assert "SSID 'pool' uses a VLAN pool" in result.error
     assert runner.calls == []
 
 

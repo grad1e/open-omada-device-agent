@@ -75,6 +75,14 @@ from .uci_rates import (
     _rate_control_errors,
     _rate_control_lines,
 )
+from .local_radius import (
+    LOOPBACK_HOST,
+    LOOPBACK_SECRET,
+    POOL_OPTION,
+    SERVER_VLAN_OPTION,
+    local_radius_ports,
+    pool_option,
+)
 from .uci_mac_filter import MAC_FILTER_BANDS, _mac_filter_errors, _mac_filter_lines
 from .dhcp_option82 import option82_errors, option82_lines
 from .uci_multicast import multicast_exception_lines, multicast_lines
@@ -555,7 +563,7 @@ def validate_update(
             errors.append(f"SSID band {wlan.band.value} is not supported")
         if wlan.vlan.vlan_id is not None and not capabilities.supports_ssid_vlan:
             errors.append("SSID VLAN requested but platform capability is disabled")
-        errors.extend(_vlan_pool_errors(wlan))
+        errors.extend(_vlan_pool_errors(wlan, capabilities))
         errors.extend(_dynamic_vlan_errors(wlan, capabilities))
         option82 = wlan.vlan.dhcp_option82
         if option82 is not None and option82.enabled:
@@ -604,25 +612,35 @@ def validate_update(
     return tuple(dict.fromkeys(errors))
 
 
-def _vlan_pool_errors(wlan: WirelessNetwork) -> list[str]:
-    """Refuse an SSID whose VLAN pool holds more than one VLAN.
+def _vlan_pool(wlan: WirelessNetwork) -> tuple[int, ...]:
+    """The sorted VLANs of an SSID's pool. Empty for one VLAN, which is no pool."""
+    ids = sorted(expand_vlan_pool(wlan.vlan.vlan_pool_ids))
+    return tuple(ids) if len(ids) > 1 else ()
 
-    The controller puts the pool's first ID in ``vlanId`` (Observed: lab,
-    6.3.0.112, pool ``20,21-22`` sent ``vlanId`` 20). How an EAP spreads
-    clients over the pool is Unknown, so applying only the first VLAN would
-    report a setting that is not applied.
-    """
-    pool = wlan.vlan.vlan_pool_ids
+
+def _vlan_pool_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> list[str]:
+    """Why an SSID's VLAN pool cannot be applied (see local_radius.py)."""
     try:
-        ids = expand_vlan_pool(pool)
+        pool = _vlan_pool(wlan)
     except InvalidVlanId as exc:
         return [f"SSID {wlan.name!r}: {exc}"]
-    if len(ids) > 1:
+    if not pool:
+        return []
+    if not capabilities.supports_vlan_pool:
         return [
-            f"SSID {wlan.name!r} uses a VLAN pool ({','.join(pool)}); "
-            "only one VLAN per SSID is supported"
+            f"SSID {wlan.name!r} uses a VLAN pool: it needs hostapd with RADIUS (full wpad), "
+            "or OMADA_CAP_VLAN_POOL is off"
         ]
+    if wlan.portal.enabled:
+        return [f"SSID {wlan.name!r}: a VLAN pool together with a portal is not supported"]
+    if _owe_transition(wlan, capabilities):
+        return [f"SSID {wlan.name!r}: a VLAN pool together with OWE transition is not supported"]
     return []
+
+
+def _asks_radius_about_mac(options: Mapping[str, str]) -> bool:
+    """Whether OpenWrt writes ``macaddr_acl 2`` for this wifi-iface section."""
+    return "auth_server" in options and not options.get("encryption", "").startswith("wpa")
 
 
 def build_uci_batch(
@@ -743,7 +761,16 @@ def build_uci_batch(
             if section in rebuilt or section in omitted or section in removed:
                 continue
             policy = mac_filter.policy(ssid_id, band)
-            lines.extend(_mac_filter_lines(section, policy, reset=True))
+            options = wireless_state[section]
+            lines.extend(
+                _mac_filter_lines(
+                    section,
+                    policy,
+                    reset=True,
+                    asks_radius=_asks_radius_about_mac(options),
+                    vlan_pool=pool_option(options),
+                )
+            )
             if capabilities.supports_mcast_mgmt:
                 lines.extend(
                     multicast_exception_lines(section, mac_filter.multicast_exceptions(ssid_id, band), reset=True)
@@ -757,6 +784,7 @@ def build_uci_batch(
             lines.extend(_schedule_lines(section, wireless_state[section], off))
     lines.extend(stale_ppsk_station_lines(wireless_state, rebuilt | omitted | set(removed)))
     coa_ports = _coa_ports(active_wlans, kept, wireless_state)
+    local_ports = local_radius_ports({_wlan_section(wlan) for wlan in active_wlans if _vlan_pool(wlan)}, wireless_state)
     for section in sorted(kept):
         lines.extend(_kept_coa_lines(section, wireless_state.get(section, {}), coa_ports.get(section)))
     for wlan in active_wlans:
@@ -771,12 +799,22 @@ def build_uci_batch(
                 device_name,
                 controller_host,
                 coa_port=coa_ports.get(_wlan_section(wlan)),
+                local_port=local_ports.get(_wlan_section(wlan)),
             )
         )
         band_index = MAC_FILTER_BANDS.get(wlan.band)
         if band_index is not None:
             policy = mac_filter.policy(wlan.ssid_id, band_index)
-            lines.extend(_mac_filter_lines(_wlan_section(wlan), policy, reset=False))
+            lines.extend(
+                _mac_filter_lines(
+                    _wlan_section(wlan),
+                    policy,
+                    reset=False,
+                    asks_radius=wlan.security.security_mode != SECURITY_WPA_ENTERPRISE
+                    and (wlan.security.radius_mac_auth is not None or bool(_vlan_pool(wlan))),
+                    vlan_pool=_vlan_pool(wlan),
+                )
+            )
             if capabilities.supports_mcast_mgmt and wlan.multicast is not None and wlan.multicast.filter_mode:
                 lines.extend(
                     multicast_exception_lines(
@@ -1025,6 +1063,7 @@ def _wlan_lines(
     device_name: str = "",
     controller_host: str = "",
     coa_port: int | None = None,
+    local_port: int | None = None,
 ) -> tuple[str, ...]:
     section = _wlan_section(wlan)
     device = _radio_section(wlan.band, wlan.radio_id, radios or {})
@@ -1086,7 +1125,9 @@ def _wlan_lines(
     elif wlan.security.security_mode == SECURITY_PPSK_WITHOUT_RADIUS and capabilities.supports_ppsk:
         lines.extend(_ppsk_lines(section, wlan))
     elif wlan.security.security_mode == SECURITY_WPA_ENTERPRISE:
-        lines.extend(_enterprise_lines(section, wlan, device_mac, device_name, controller_host, coa_port))
+        lines.extend(
+            _enterprise_lines(section, wlan, device_mac, device_name, controller_host, coa_port, local_port)
+        )
     elif _owe_requested(wlan) and capabilities.supports_owe:
         # OpenWrt forces PMF (ieee80211w 2) for owe. With owe_transition it
         # also runs an open SSID with this name and a hidden OWE SSID named
@@ -1097,9 +1138,12 @@ def _wlan_lines(
     else:
         lines.append(_set("wireless", section, "encryption", "none"))
     if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE:
-        lines.extend(mac_auth_lines(section, wlan, controller_host))
-    if _dynamic_vlan(wlan) and capabilities.supports_dynamic_vlan:
-        lines.extend(_dynamic_vlan_lines(section))
+        lines.extend(mac_auth_lines(section, wlan, controller_host, local_port))
+    pool = _vlan_pool(wlan)
+    if pool and local_port is not None:
+        lines.extend(_vlan_pool_lines(section, wlan, local_port))
+    if pool or (_dynamic_vlan(wlan) and capabilities.supports_dynamic_vlan):
+        lines.extend(_dynamic_vlan_lines(section, raw=_has_no_vlan_option(wlan)))
     if wlan.load_balance:
         # 802.11k neighbour and beacon reports, plus 802.11v BSS transition
         # management when hostapd has it (wpad-basic refuses bss_transition and
@@ -1146,7 +1190,33 @@ def _dynamic_vlan_errors(wlan: WirelessNetwork, capabilities: PlatformCapabiliti
     return []
 
 
-def _dynamic_vlan_lines(section: str) -> tuple[str, ...]:
+def _has_no_vlan_option(wlan: WirelessNetwork) -> bool:
+    """Open and OWE SSIDs: OpenWrt leaves ``dynamic_vlan`` out for them.
+
+    Observed: OpenWrt 25.12 ap.uc sets ``vlan_possible`` only for WPA.
+    """
+    return _wlan_psk_key(wlan) is None and wlan.security.security_mode not in (
+        SECURITY_WPA_ENTERPRISE,
+        SECURITY_PPSK_WITHOUT_RADIUS,
+    )
+
+
+def _vlan_pool_lines(section: str, wlan: WirelessNetwork, local_port: int) -> list[str]:
+    """Settings of the agent's own RADIUS server for an SSID with a VLAN pool."""
+    lines = [_set("wireless", section, POOL_OPTION, " ".join(wlan.vlan.vlan_pool_ids))]
+    if _dynamic_vlan(wlan):
+        lines.append(_set("wireless", section, SERVER_VLAN_OPTION, "1"))
+    if wlan.security.security_mode != SECURITY_WPA_ENTERPRISE and wlan.security.radius_mac_auth is None:
+        # No RADIUS on this SSID: hostapd asks only the agent.
+        lines += [
+            f"add_list wireless.{section}.auth_server='{LOOPBACK_HOST}'",
+            _set("wireless", section, "auth_port", str(local_port)),
+            _set("wireless", section, "auth_secret", LOOPBACK_SECRET),
+        ]
+    return lines
+
+
+def _dynamic_vlan_lines(section: str, *, raw: bool = False) -> tuple[str, ...]:
     """Let hostapd put each client on the VLAN its RADIUS server names.
 
     ``dynamic_vlan`` 1: a client without a VLAN stays on the SSID's own
@@ -1159,7 +1229,20 @@ def _dynamic_vlan_lines(section: str) -> tuple[str, ...]:
     for SSID VLAN, and hostapd took the port of an SSID VLAN's bridge away
     when its last client left, so the SSID lost its network (Observed:
     hostapd 2025.08.26, OpenWrt 25.12.6).
+
+    ``raw`` writes the same settings as hostapd lines, for SSIDs where
+    OpenWrt does not pass these options on.
     """
+    if raw:
+        return tuple(
+            f"add_list wireless.{section}.hostapd_bss_options='{line}'"
+            for line in (
+                "dynamic_vlan=1",
+                "vlan_naming=0",
+                f"vlan_bridge={VLAN_BRIDGE_PREFIX}",
+                f"vlan_tagged_interface={LAN_BRIDGE}",
+            )
+        )
     return (
         _set("wireless", section, "dynamic_vlan", "1"),
         _set("wireless", section, "vlan_tagged_interface", LAN_BRIDGE),

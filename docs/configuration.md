@@ -208,6 +208,7 @@ OMADA_TLS_CA_FILE=/etc/open-omada/controller-ca.pem
 | `OMADA_CAP_PPSK_V3` | on with PPSK, `nft` and Linux 5.16 or newer | PPSK v3: keys from PPSK profiles, with the profile's rate limit per client and key expiry |
 | `OMADA_CAP_SSID_RATE_LIMITS` | on with `nft` and Linux 5.16 or newer | The SSID's Client Rate Limit (each client) and SSID Rate Limit (all its clients together) |
 | `OMADA_CAP_DYNAMIC_VLAN` | on with `uci` and a hostapd with EAP | RADIUS VLAN Assignment on WPA-Enterprise SSIDs |
+| `OMADA_CAP_VLAN_POOL` | on with `uci` and a hostapd with EAP | SSID VLAN pools: the agent runs a small RADIUS server on loopback (UDP 18120 and up) that names each client's VLAN. New clients cannot join such an SSID while the agent is stopped. Off: SSIDs with a pool are refused |
 | `OMADA_CAP_MANAGEMENT_VLAN` | on with `uci` | Move the AP's LAN address to the controller's management VLAN, with a 3-minute rollback if the controller is unreachable afterwards (also after a reboot). `network.lan` must be on br-lan |
 | `OMADA_CAP_PORTAL` | auto with OpenWrt + openNDS | Enable portal WLAN acceptance; explicit `false` disables portal acceptance |
 | `OMADA_CAP_PORTAL_LOGOUT` | auto with OpenWrt + openNDS + uci | Guest Log Out: guests who open the controller's logout domain (default `portal.tplink.net/portal/logout`) are sent to the controller's Log Out page. Needs a guest network. Adds a DNS record, a firewall rule and redirect, and port 2080 to openNDS `users_to_router`. `false` turns it off |

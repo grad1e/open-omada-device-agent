@@ -13,6 +13,7 @@ from ....contexts.wireless.domain import (
     MacFilterPolicy,
     RadioBand,
 )
+from .local_radius import pool_vlan
 from .uci_syntax import _normal_mac, _set
 
 
@@ -46,14 +47,43 @@ def _mac_filter_errors(change: MacFilterChange) -> list[str]:
     return errors
 
 
-def _mac_filter_lines(section: str, policy: MacFilterPolicy | None, *, reset: bool) -> tuple[str, ...]:
+# OpenWrt writes ``macaddr_acl 2`` (ask RADIUS) for an SSID with a RADIUS
+# server, then ``macaddr_acl 0`` for a deny list, and hostapd takes the last
+# one, so a deny list turned the RADIUS check off (Observed: OpenWrt 25.12.6
+# ap.uc). This raw line comes after both. hostapd refuses the listed clients
+# before it asks RADIUS.
+_ASK_RADIUS = "macaddr_acl=2"
+
+
+def _mac_filter_lines(
+    section: str,
+    policy: MacFilterPolicy | None,
+    *,
+    reset: bool,
+    asks_radius: bool = False,
+    vlan_pool: tuple[int, ...] = (),
+) -> tuple[str, ...]:
+    """MAC filter of one SSID.
+
+    ``asks_radius``: hostapd asks RADIUS about each client's MAC. An allow
+    list comes before that: hostapd lets listed clients in and refuses the
+    rest without asking. So with a ``vlan_pool`` each listed client's VLAN is
+    written in the list itself.
+    """
     lines = []
     if reset:
         lines.append(f"delete wireless.{section}.macfilter")
         lines.append(f"delete wireless.{section}.maclist")
+        if asks_radius:
+            lines.append(f"del_list wireless.{section}.hostapd_bss_options='{_ASK_RADIUS}'")
     if policy is None:
         return tuple(lines)
     lines.append(_set("wireless", section, "macfilter", "allow" if policy.allow else "deny"))
+    if asks_radius and not policy.allow:
+        lines.append(f"add_list wireless.{section}.hostapd_bss_options='{_ASK_RADIUS}'")
     for mac in policy.macs:
-        lines.append(f"add_list wireless.{section}.maclist='{_normal_mac(mac)}'")
+        entry = _normal_mac(mac)
+        if asks_radius and policy.allow and vlan_pool:
+            entry += f" {pool_vlan(bytes.fromhex(entry.replace(':', '')), vlan_pool)}"
+        lines.append(f"add_list wireless.{section}.maclist='{entry}'")
     return tuple(lines)
