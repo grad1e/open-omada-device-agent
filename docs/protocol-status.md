@@ -1617,7 +1617,6 @@ Needs the owner's decision first:
 2. Non-Stick: try the client's own pick first (est. 1.5 h). The back-off is done (2026-12-14).
 3. [Ping-Pong Suppression](#ping-pong-suppression) and [AI Roaming](#ai-roaming): what to build is Unknown.
 4. [Switch and other device profiles](#switch-and-other-device-profiles) (est. 1 day, needs a switch).
-5. `txFP`/`txRP` in [Other client keys](#other-client-keys): send the real counts, or leave them out because the EAP225 sends 0 (est. 1 to 2 hours).
 
 Needs other gear, or waits on someone else:
 
@@ -1667,7 +1666,7 @@ Why it is parked:
 
 What would unblock it (est. 1 to 2 hours each):
 
-1. `txFP` and `txRP`: can be built (est. 1 to 2 hours): send `tx retries`, and `tx failed` minus `tx retries` on mt7915e and mt7996. Decide first whether to: the EAP225 sends 0, and the controller's anomaly checks read both, so real values may raise anomalies an EAP225 would not.
+1. `txFP` and `txRP`: nothing to do. Decided 2026-12-15: leave them out. The EAP225 always sends 0, and real counts could raise anomalies in the controller that an EAP225 would not. If a newer EAP is seen sending real values, send `tx retries`, and `tx failed` minus `tx retries` on mt7915e and mt7996 (est. 1 to 2 hours).
 2. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
 ### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `wSettings` extras)
