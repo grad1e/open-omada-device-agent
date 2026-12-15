@@ -47,7 +47,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`, or the site country) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | ✅ Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
-| Conditional SSID Broadcast | 🧪 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
+| Conditional SSID Broadcast | 🟡 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable, as an EAP225 does | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
 | SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
 | DHCP Option 82 | 🟡 Adds Option 82 to client DHCP requests on the SSID (ASCII fields), on by default; tested with a phone | [DHCP Option 82 config](#dhcp-option-82-config) |
 | WLAN schedule | ✅ Time ranges turn SSIDs off or on, checked once a minute, also while the controller is away | [WLAN schedule](#wlan-schedule) |
@@ -66,10 +66,10 @@ see the [configuration reference](configuration.md#device-identity)).
 | Configuration Result | ✅ Each section of a change shows as applied, failed or not supported, as on an EAP. Results lost in a disconnect are sent again after reconnect | [SET](#set) |
 | Guest Network | ✅ Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests | [Guest Network SSIDs](#guest-network-ssids) |
 | OWE (Enhanced Open) | ✅ An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
-| WPA-Enterprise with RADIUS | 🧪 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise not tested yet. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
+| WPA-Enterprise with RADIUS | 🟡 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise, a backup server and 802.11r tested with virtual clients. WPA3 192-bit is not tested. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
 | RADIUS MAC authentication | 🟡 Open and WPA-Personal SSIDs, all six MAC formats, Empty Password and VLAN Assignment. Tested with a phone and virtual clients. Refused with LDAP, a portal, PPSK or WPA-Enterprise | [WLAN/radio config](#wlanradio-config) |
 | PPSK without RADIUS | ✅ One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
-| Dynamic VLAN (RADIUS VLAN Assignment) | 🧪 WPA-Enterprise SSIDs. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
+| Dynamic VLAN (RADIUS VLAN Assignment) | ✅ WPA-Enterprise SSIDs and SSIDs with RADIUS MAC authentication. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
 | Prohibit Wi-Fi Sharing | ✅ IPv4 packets to the SSID's clients get TTL 1, as on an EAP, so a client cannot share the Wi-Fi as a hotspot. Tested with a phone hotspot on a Jio | [Prohibit Wi-Fi Sharing](#prohibit-wi-fi-sharing) |
 | IPv6 | ✅ Dynamic (DHCPv6/SLAAC), Static or off, on an interface of its own; addresses reported to the controller | [IPv6 (`lanv6Setting` and `ipv6List`)](#ipv6-lanv6setting-and-ipv6list) |
 | Fixed-IP reservation | ✅ Uses the LAN MAC. A Jio on DHCP got its reserved address on the first lease | [Fixed-IP reservation](#fixed-ip-reservation) |
@@ -461,7 +461,12 @@ Status: 🟡
   - A WPA2-Enterprise / AES SSID with a custom NAS-ID and a 3600 s rekey came up on both radios.
   - A phone joined with PEAP/MSCHAPv2: the server sent Access-Accept, hostapd logged EAP success and the 4-way handshake.
   - With accounting on in the RADIUS profile, hostapd sent Accounting-Request Start for the phone.
-- Not tested: WPA3-Enterprise modes, 802.11r with Enterprise, more than one server, roaming, and how a real EAP formats the default NAS-ID.
+- Validated (lab Jio, OpenWrt 25.12.6, virtual clients with PEAP, 2026-12-15 and 2026-12-16, with the hostapd settings OpenWrt wrote):
+  - WPA3 Only CCMP-128, WPA3 Only GCMP-256 and WPA3 Transition (one client with WPA3, one with WPA2). A wrong password was refused in each mode, and a WPA2 client could not join WPA3 Only.
+  - Two authentication servers with the first one dead: the client joined after 51 s, through hostapd's own failover. An SSID with a VLAN pool goes through the agent, which does it in 10 s.
+  - 802.11r between two virtual APs, WPA2 and WPA3: the client moved in about 0.5 s, the new AP sent no RADIUS request, and no ping was lost. A client with a VLAN from RADIUS stayed on it.
+  - Observed (same test): a client with a VLAN from RADIUS sometimes had its fast move rejected (status 55), because hostapd answered its first message twice. It then tried a full login. Unknown whether this happens on a real radio.
+- Not tested: WPA3 192-bit, a roam between two real APs with Enterprise, and how a real EAP formats the default NAS-ID.
 - Validated: lab, interim updates. `acct_interval` 120 was written for both radios, RadiusTest stayed up, and the lab RADIUS server received Interim-Update packets for the phone. Interim Update on without an interval is refused.
 - Not tested: CoA-Request (change of authorization, not Disconnect), and CoA on an SSID with RADIUS MAC authentication.
 - Known limits: CoA is taken from one server only, so with two authentication servers only the first can send CoA. Each request waits up to 1 s per SSID listener that does not answer.
@@ -643,7 +648,7 @@ Status: 🟡
 
 ### Dynamic VLAN config
 
-Status: 🟡
+Status: ✅
 
 - The RADIUS profile's "VLAN Assignment for Wireless Network" sends `dyVlanMode` 1 in each SSID item that uses the profile (Observed: lab, 6.3.0.112). With it, the RADIUS server can put each client on its own VLAN.
 - On by default on OpenWrt with `uci` and a hostapd with EAP. Set `OMADA_CAP_DYNAMIC_VLAN=false` to refuse it.
@@ -657,6 +662,7 @@ Status: 🟡
 - An SSID with a fixed VLAN can share that VLAN with RADIUS or PPSK clients. Validated (lab Jio, two virtual clients, 2026-12-15): one client on an SSID with VLAN 31, the other put on VLAN 31 by its PPSK key. Both got an address on VLAN 31, and the first still reached its gateway after the second left.
   - Before this fix the agent set `vlan_naming` 1. Then hostapd took `br-lan.31` out of the bridge when the second client left, and the SSID lost its network (Observed). An SSID set up by an older version changes with its next SET (Force Provision sends one).
   - hostapd's `vlan<id>` blocks `br-lan.<id>`, because the kernel allows one device per VLAN. So the agent removes it before it gives an SSID or the management VLAN a fixed bridge (Validated: lab Jio, netifd then added its port). Clients that were on that VLAN through another radio may have to join again (Inferred).
+- Validated (lab Jio, virtual clients, 2026-12-16): a WPA-Enterprise SSID with its own VLAN 31. A user with VLAN 45 from RADIUS got an address on VLAN 45, and a user without one got an address on VLAN 31. SSIDs with [RADIUS MAC authentication](#radius-mac-authentication) were tested the same way.
 - Not tested: Guest Network isolation for clients moved to a VLAN.
 
 ### PPSK config
@@ -989,7 +995,7 @@ Status: ✅
 
 ### Conditional SSID Broadcast
 
-Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` and `ping`.
+Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` and `ping`. It matches the EAP225 in the tests below. It stays off because the component version it needs (`ssid` 2.22) also offers Enhanced IoT Connectivity, which the agent refuses.
 
 - The controller offers the option only to an AP whose `ssid` component is 2.22 or later. The EAP225 reports 2.22 (Observed). With the switch on, the agent reports 2.22 instead of 2.20. The controller then sent the SSID's settings at once (Observed: lab, 6.3.0.112).
 - 2.21 also offers Enhanced IoT Connectivity (`iotEnhancedEn`). The agent refuses a SET with it on, because it does not know what an EAP changes for it. The UI allows it only on a 2.4 GHz-only SSID without WPA3.
@@ -1007,7 +1013,7 @@ Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` 
   - Validated (lab Jio, 2026-12-13, controller session): with the Jio's pings to 1.1.1.1 and 8.8.8.8 blocked, the SSID stayed on for 90 s while the controller was connected. The lab controller was stopped, the session ended at 19:46:46, and the SSID paused 54 s later. With the pings still blocked, the controller was started again: the first INFORM_RESPONSE came at 19:48:17 and the SSID resumed 48 s later (Up Delay 41 s).
   - Validated (lab Jio, 2026-12-13, Uplink with the controller session): the SSID was set to Uplink on the Jio by hand and its pings to the gateway were blocked. It stayed on for 90 s while the controller was connected. The lab controller was stopped, the session ended at 20:33:29, and the SSID paused 51 s later. The resume was not checked in Uplink mode: the controller's SET on reconnect set the SSID back to Internet, and it resumed from that.
   - Validated (lab Jio, 2026-12-10, SET while paused): PpskTest paused 56 s after its pings were blocked. Changing its Up Delay in the controller sent a SET that rebuilt the SSID, and it stayed off air on both bands with the marker kept. It came back 51 s after the block was lifted.
-- Not tested: a real gateway or internet outage, and how an EAP behaves (see Waiting for a real EAP).
+- Not tested: an outage at the router itself. The tests above blocked the AP's pings and stopped the controller.
 - Known limits:
   - `wifi reload` may briefly drop clients of the other SSIDs on the same radio.
   - With Uplink, an AP with no IPv4 default gateway counts as down, so the SSID stays paused. Set a gateway or use Internet.

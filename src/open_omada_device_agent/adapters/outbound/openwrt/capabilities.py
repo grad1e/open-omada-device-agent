@@ -304,8 +304,8 @@ def detect_platform_capabilities(
         and has_uci
         and which("nft") is not None
         and which("dnsmasq") is not None,
-        # Conditional SSID Broadcast Control. Off by default: the checks are
-        # Inferred, not copied from an EAP.
+        # Conditional SSID Broadcast Control. Off by default: ssid 2.22 also
+        # offers Enhanced IoT Connectivity, which the agent refuses.
         supports_ssid_condition=_feature(values, "OMADA_CAP_SSID_CONDITION", False)
         and openwrt
         and has_uci
