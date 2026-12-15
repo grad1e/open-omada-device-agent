@@ -29,6 +29,7 @@ from .vlan_bridge import (
     LAN_BRIDGE,
     VLAN_BRIDGE_PREFIX,
     ssid_vlans_in_use,
+    release_vlan_bridges,
     stale_vlan_bridge_lines,
     vlan_bridge_lines,
 )
@@ -276,6 +277,7 @@ class OpenWrtUciAdapter:
 
         if "commit network" in batch:
             # New SSID VLAN bridges exist only after netifd reads the config.
+            release_vlan_bridges(self._runner, batch)
             network_result = self._runner.run(["ubus", "call", "network", "reload"])
             if network_result.returncode != 0:
                 log.warning(
@@ -1149,15 +1151,20 @@ def _dynamic_vlan_lines(section: str) -> tuple[str, ...]:
 
     ``dynamic_vlan`` 1: a client without a VLAN stays on the SSID's own
     network. For VLAN ``<id>`` hostapd adds the client's interface
-    (``<ifname>.<id>``) to bridge ``br-ovlan<id>`` with port ``br-lan.<id>``,
-    creating both when needed, the same names SSID VLAN uses. It removes
-    what it created when the last client on that VLAN leaves.
+    (``<ifname>.<id>``) to bridge ``br-ovlan<id>``, the name SSID VLAN uses.
+    If the VLAN has no bridge yet, hostapd makes it with port ``vlan<id>``,
+    and removes both when the last client on that VLAN leaves.
+
+    ``vlan_naming`` 0 gives that name. With 1 the port is ``br-lan.<id>``, as
+    for SSID VLAN, and hostapd took the port of an SSID VLAN's bridge away
+    when its last client left, so the SSID lost its network (Observed:
+    hostapd 2025.08.26, OpenWrt 25.12.6).
     """
     return (
         _set("wireless", section, "dynamic_vlan", "1"),
         _set("wireless", section, "vlan_tagged_interface", LAN_BRIDGE),
         _set("wireless", section, "vlan_bridge", VLAN_BRIDGE_PREFIX),
-        _set("wireless", section, "vlan_naming", "1"),
+        _set("wireless", section, "vlan_naming", "0"),
     )
 
 

@@ -11,7 +11,11 @@ from open_omada_device_agent.adapters.outbound.openwrt.telemetry import (
     OpenWrtHostapdClientTelemetry,
     OpenWrtWirelessTelemetry,
 )
-from open_omada_device_agent.adapters.outbound.openwrt.vlan_bridge import network_vlan_id
+from open_omada_device_agent.adapters.outbound.openwrt.vlan_bridge import (
+    network_vlan_id,
+    release_vlan_bridges,
+    vlan_bridge_lines,
+)
 
 from fakes import drop_ubus_timeout
 
@@ -112,3 +116,20 @@ def test_radio_totals_include_clients_on_a_vlan(sys_net: Path) -> None:
 )
 def test_network_vlan_id(networks: object, vlan_id: int) -> None:
     assert network_vlan_id(networks) == vlan_id
+
+
+def test_hostapds_vlan_device_goes_before_netifd_adds_its_own(tmp_path: Path) -> None:
+    class Runner:
+        calls: list[list[str]] = []
+
+        def run(self, args, **_):
+            self.calls.append(args)
+
+    (tmp_path / "br-ovlan31" / "brif" / "vlan31").mkdir(parents=True)
+    # Not in the agent's bridge: the user's own device.
+    (tmp_path / "vlan32").mkdir()
+    runner = Runner()
+
+    release_vlan_bridges(runner, (*vlan_bridge_lines(31), *vlan_bridge_lines(32), "commit network"), tmp_path)
+
+    assert runner.calls == [["ip", "link", "del", "vlan31"]]
