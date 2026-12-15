@@ -30,39 +30,39 @@ see the [configuration reference](configuration.md#device-identity)).
 | Periodic device informs | ✅ Working; telemetry in the formats Controller 6.3 parses | [Inform](#inform) |
 | Device IP shown in the controller | ✅ `OMADA_DEVICE_IP=local` reports the address used to reach the controller (IPv4 or IPv6) | [Inform](#inform) |
 | Radio capability advertisement | ✅ From `iw list`: channels, widths up to 160 MHz, antennas, wireless modes; DFS channels when the regulatory domain supports radar detection | [Device negotiation](#device-negotiation) |
-| `SET_REQUEST` acknowledgement | 🟡 Partial; applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
+| `SET_REQUEST` acknowledgement | ✅ Applies the supported keys, then reports unsupported ones as an error | [SET](#set) |
 | Max clients, RSSI threshold, U-APSD | 🟡 Per radio from Wireless → Advanced; OFDMA is always on (checkbox hidden; OpenWrt has no switch for it) | [Radio advanced](#radio-advanced) |
-| Reboot | 🟡 The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
+| Reboot | ✅ The device list's Reboot and Reboot Schedule reboot the AP | [Reboot](#reboot) |
 | EAP ACL | 🟡 Deny and Permit rules from SSIDs, networks and IP groups, applied with nftables on the SSID interfaces | [EAP ACL](#eap-acl) |
 | EAP URL filtering | 🧪 Off by default (`OMADA_CAP_URL_FILTER`). Blocks domains by answering the SSID's DNS queries | [EAP URL filtering](#eap-url-filtering) |
-| Network Check (Tools) | 🟡 Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
-| Packet Capture (Tools) | 🟡 Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused | [Packet Capture](#packet-capture) |
-| IP Settings | 🟡 DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
-| SNMP (Services) | 🟡 Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
-| Site time zone | 🟡 The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
+| Network Check (Tools) | ✅ Ping, Traceroute, DNS Lookup and ARP Table run on the AP with BusyBox; output streams into the controller's Device Output | [Network Check](#network-check) |
+| Packet Capture (Tools) | ✅ Wireless capture on one SSID and band with `tcpdump`, downloaded from the controller. Wired capture is refused | [Packet Capture](#packet-capture) |
+| IP Settings | ✅ DHCP (with fallback address) or static LAN address, gateway and DNS, with automatic rollback if the controller becomes unreachable; on by default, `OMADA_CAP_IP_SETTINGS=false` turns it off | [IP Settings](#ip-settings) |
+| SNMP (Services) | ✅ Location, Contact, v1/v2c community and a read-only SNMPv3 user written to OpenWrt's `snmpd`; snmpd runs only while SNMP is on | [SNMP](#snmp) |
+| Site time zone | ✅ The site's time zone and daylight saving become OpenWrt's system time zone (as a UTC offset with daylight-saving rules; zone names are not sent) | [Site time zone](#site-time-zone) |
 | LLDP (Services) | 🟡 `lldpd` runs LLDP on the LAN ports while LLDP is on; neighbours are reported to the controller | [LLDP](#lldp) |
 | WLAN Optimization | 🟡 Optimize Now sends one background scan; the agent scans every channel off channel with `iw` and reports load, noise and nearby APs. The new channel, width and power plan arrives as normal radio settings. Adaptive mode is not built | [WLAN Optimization](#wlan-optimization) |
-| Interference Detection scan | 🟡 On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
-| Channel Scanning (RF scan) | 🟡 Statistics → Channel Scanning scans every channel with `iw` and reports channel use and nearby networks per channel | [Channel Scanning (RF scan)](#channel-scanning-rf-scan) |
+| Interference Detection scan | ✅ On-demand neighbour scan with `iw`; shows in Statistics → Interference Detection | [Rogue AP / interference scan](#rogue-ap--interference-scan) |
+| Channel Scanning (RF scan) | ✅ Statistics → Channel Scanning scans every channel with `iw` and reports channel use and nearby networks per channel | [Channel Scanning (RF scan)](#channel-scanning-rf-scan) |
 | Radio/SSID configuration | 🟡 OpenWrt UCI adapter: SSIDs, wireless mode, channel, width (20–160 MHz), Tx power up to the radio's limit, Auto channel range, Wi-Fi country (`OMADA_WIFI_COUNTRY`, or the site country) | [WLAN/radio config](#wlanradio-config) |
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
-| MAC filtering | 🟡 Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
+| MAC filtering | ✅ Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | Conditional SSID Broadcast | 🧪 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
 | SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
 | DHCP Option 82 | 🟡 Adds Option 82 to client DHCP requests on the SSID (ASCII fields), on by default; tested with a phone | [DHCP Option 82 config](#dhcp-option-82-config) |
-| WLAN schedule | 🟡 Time ranges turn SSIDs off or on, checked once a minute while connected to the controller | [WLAN schedule](#wlan-schedule) |
+| WLAN schedule | ✅ Time ranges turn SSIDs off or on, checked once a minute, also while the controller is away | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
 | SSID VLAN configuration | 🟡 On by default (OpenWrt UCI bridge per VLAN) | [SSID VLAN config](#ssid-vlan-config) |
 | Management VLAN configuration | 🟡 On by default, with the IP Settings rollback | [Management VLAN config](#management-vlan-config) |
 | Client IP/name reporting | 🟡 hostapd association is the source of truth; IPs come from DHCP leases, openNDS and passive DHCP/ARP/NDP/mDNS listening on the bridges; names from DHCP only | [Client telemetry](#client-telemetry) |
 | OpenWrt radio/SSID telemetry | 🟡 Live channel, width and mode, per-SSID stats and channel utilisation via `ubus`, hostapd and `iw` | [Radio telemetry](#radio-telemetry) |
 | Client operations and rate limits | 🟡 `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
-| LED enable/disable/locate | 🟡 Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
+| LED enable/disable/locate | ✅ Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
 | FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
 | Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest Log Out works (Validated: Jio, voucher portal) | [Captive portal](#captive-portal) |
 | Portal RADIUS authentication | 🟡 Library support; not wired to HTTP portal flow | — |
-| `GET_REQUEST` | 🟡 Defensive unsupported-key responses | [GET](#get) |
-| Notify families | 🟡 Defensive unsupported replies | [NOTIFY](#notify) |
+| `GET_REQUEST` | ✅ Answers `pktCapStatus` (Packet Capture). Any other key gets an unsupported reply | [GET](#get) |
+| Notify families | ✅ Replies that the subject is unsupported. The controller sent none to an AP in four days of lab logs | [NOTIFY](#notify) |
 | Report family | 🚧 Envelope and protobuf DTOs identified; `reportData` serializer not implemented | [REPORT](#report) |
 | Configuration Result | ✅ Each section of a change shows as applied, failed or not supported, as on an EAP. Results lost in a disconnect are sent again after reconnect | [SET](#set) |
 | Guest Network | ✅ Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests | [Guest Network SSIDs](#guest-network-ssids) |
@@ -102,15 +102,15 @@ identifiers are known.
 | [System negotiation](#system-negotiation) | ✅ |
 | [Initial sync result](#initial-sync-result) | ✅ |
 | [Inform](#inform) | 🟡 |
-| [SET](#set) | 🟡 |
+| [SET](#set) | ✅ |
 | [WLAN/radio config](#wlanradio-config) | 🟡 |
 | [SSID VLAN config](#ssid-vlan-config) | 🟡 |
 | [Management VLAN config](#management-vlan-config) | 🟡 |
 | [Client operations](#client-operations) | 🟡 |
-| [LED config](#led-config) | 🟡 |
+| [LED config](#led-config) | ✅ |
 | [FORGET](#forget) | ✅ |
-| [GET](#get) | 🟡 |
-| [NOTIFY](#notify) | 🟡 |
+| [GET](#get) | ✅ |
+| [NOTIFY](#notify) | ✅ |
 | [REPORT](#report) | 🚧 |
 | [Upgrade](#upgrade) | 🚧 |
 | [File transfer](#file-transfer) | 🚧 |
@@ -119,21 +119,21 @@ identifiers are known.
 | [SSID telemetry](#ssid-telemetry) | 🟡 |
 | [Client telemetry](#client-telemetry) | 🟡 |
 | [Captive portal](#captive-portal) | 🟡 |
-| [MAC filtering](#mac-filtering) | 🟡 |
+| [MAC filtering](#mac-filtering) | ✅ |
 | [Per-AP SSID switch](#per-ap-ssid-switch) | 🟡 |
 | [SSID add, edit, delete](#ssid-add-edit-delete) | 🟡 |
-| [WLAN schedule](#wlan-schedule) | 🟡 |
+| [WLAN schedule](#wlan-schedule) | ✅ |
 | [802.11 Rate Control](#80211-rate-control) | 🟡 |
 | [Radio advanced](#radio-advanced) | 🟡 |
-| [Network Check](#network-check) | 🟡 |
-| [Packet Capture](#packet-capture) | 🟡 |
-| [SNMP](#snmp) | 🟡 |
+| [Network Check](#network-check) | ✅ |
+| [Packet Capture](#packet-capture) | ✅ |
+| [SNMP](#snmp) | ✅ |
 | [LLDP](#lldp) | 🟡 |
-| [Site time zone](#site-time-zone) | 🟡 |
-| [IP Settings](#ip-settings) | 🟡 |
+| [Site time zone](#site-time-zone) | ✅ |
+| [IP Settings](#ip-settings) | ✅ |
 | [SSH](#ssh) | ⏸️ Not applied by design |
-| [Rogue AP / interference scan](#rogue-ap--interference-scan) | 🟡 |
-| [Channel Scanning (RF scan)](#channel-scanning-rf-scan) | 🟡 |
+| [Rogue AP / interference scan](#rogue-ap--interference-scan) | ✅ |
+| [Channel Scanning (RF scan)](#channel-scanning-rf-scan) | ✅ |
 | [Mesh](#mesh) | 🚧 |
 | [Switch profile](#switch-profile) | 🚧 |
 | [Gateway profile](#gateway-profile) | 🚧 |
@@ -369,7 +369,7 @@ Status: 🟡
 
 ### SET
 
-Status: 🟡
+Status: ✅
 
 - The agent ACKs the envelope and version, and parses the AP domains.
 - One-off commands without a version (`rogueApScan`) keep the current version.
@@ -771,7 +771,7 @@ Status: 🟡
 
 ### LED config
 
-Status: 🟡
+Status: ✅
 
 - A sysfs brightness adapter applies `led.enable`. Without `OMADA_LED_*_PATH` the agent uses the status LED the device tree names (alias `led-running`, else `led-boot`). Validated (lab Jio, 2026-12-09, no LED lines in `.env`): the agent found `red:status`, and Locate on and off from the controller set the trigger to `timer` and back to `none` with brightness 1.
 - An optional trigger adapter applies `led.locate`, written in the order Linux LED rules need so the LED keeps its On/Off state after Locate (Validated: lab, Controller 6.3.0.111).
@@ -812,13 +812,13 @@ Status: ✅
 
 ### GET
 
-Status: 🟡
+Status: ✅
 
-- The handler replies with a correlated `GET_RESPONSE` and unsupported-key metadata.
+- The agent answers `pktCapStatus` (see [Packet Capture](#packet-capture)). For any other key it sends a correlated `GET_RESPONSE` that marks the key as unsupported.
 
 ### NOTIFY
 
-Status: 🟡
+Status: ✅
 
 - The handler replies to v1/v2 notify requests unless `nre=1`.
 - There are no handlers for specific payloads yet.
@@ -923,7 +923,7 @@ Status: 🟡
 
 ### MAC filtering
 
-Status: 🟡
+Status: ✅
 
 - SSID editor → MAC Filtering with a MAC group.
 - Three SET keys (Observed: lab, 6.3.0.111):
@@ -1056,7 +1056,7 @@ Status: 🟡
 
 ### WLAN schedule
 
-Status: 🟡
+Status: ✅
 
 - Profiles → Time Range, linked in the SSID editor (WLAN Schedule).
 - Three SET keys (Observed: lab, 6.3.0.111):
@@ -1302,7 +1302,7 @@ Off by default. Turn it on with `OMADA_CAP_URL_FILTER=true`. It needs `nft` and 
 
 ### Reboot
 
-Status: 🟡
+Status: ✅
 
 - On by default on OpenWrt. Set `OMADA_CAP_REBOOT=false` to refuse it.
 - The device list's Reboot sends SET key `system` with `{"action": 0}`. A Reboot Schedule sends `{"action": 2, "param": {"rebootDelay": 60000}}` 60 seconds before its time (Observed: lab, 6.3.0.112). The controller runs the schedule itself. It never sends the `rebootSchedule` key to an AP (Inferred from controller code).
@@ -1315,7 +1315,7 @@ Status: 🟡
 
 ### Network Check
 
-Status: 🟡
+Status: ✅
 
 - Components `ping`/`traceroute`/`dnslookup`/`arptable` (`1.0`) show Tools → Network Check.
 - SET keys carry `cmdId`, `dest`, `additional{cnt, pktSize}`.
@@ -1324,7 +1324,7 @@ Status: 🟡
 
 ### Packet Capture
 
-Status: 🟡
+Status: ✅
 
 - Network Tools → Packet Capture, wireless only. `OMADA_CAP_PACKET_CAPTURE` (on when `tcpdump` is installed) reports components `packageCapture` and `transferChannel` (`1.0`, as an EAP683 UR template lists).
 - The installer installs `tcpdump` (since 2026-12-14). Before, a fresh install had none, so the controller's tools menu for the Jio showed only Network Check, while the EAP225's showed Network Check, Packet Capture and Terminal (Observed: lab, 6.3.0.112, 2026-12-14). Terminal is not offered for the Jio; see [Remote terminal](#remote-terminal). Validated (lab Jio, same day): after a deploy that installed `tcpdump`, the Jio's menu showed Network Check and Packet Capture.
@@ -1345,7 +1345,7 @@ Status: 🟡
 
 ### SNMP
 
-Status: 🟡
+Status: ✅
 
 - Component `snmp` (`1.0`, advertised when `snmpd` is installed) shows Config → Services → SNMP.
 - SET key `snmp` carries `location`, `contact`, `v1v2cEnable`, `community`, `v3Enable`, `v3Username`, `v3SecurityLevel` (0 noAuthNoPriv, 1 authNoPriv, 2 authPriv), `v3AuthMode` (1 MD5, 2 SHA), `v3Password`, `v3PrivacyMode` (1 DES, 2 AES), `v3PrivacyPassword`.
@@ -1393,7 +1393,7 @@ Status: 🟡
 
 ### Site time zone
 
-Status: 🟡
+Status: ✅
 
 - SYSTEM_NEGOTIATION carries `timeSetting` (`timeZone`, `date`, `time`, `ntpEnable`) and `dst` (`enable`, `start`, `end`, `offset`) at every connect.
 - On a managed reconnect SYSTEM_NEGOTIATION had no `configVersion` and no `sequenceId`. Its keys were `abnormalDetect`, `components_v2`, `controllerSetting`, `dst`, `informInterval`, `sideParams` and `timeSetting` (Observed: lab, 6.3.0.112). Unknown: whether a first adoption carries them.
@@ -1412,7 +1412,7 @@ Status: 🟡
 
 ### IP Settings
 
-Status: 🟡
+Status: ✅
 
 - Device Config → IP Settings sends SET key `lanSetting` (`connType` 0 static / 1 DHCP, `ipAddr`, `netMask`, `gateway`, `preferredDNS`, `alternateDNS`, `useFallBack`, `fallBackIp`, `fallBackMask`, `fallbackGateway`).
 - It is applied to `network.<lan>` 2 s after SET_RESPONSE, as on an EAP. `OMADA_CAP_IP_SETTINGS=false` turns this off (on by default since the agent has `uci`).
@@ -1508,7 +1508,7 @@ Status: ⏸️ Not applied by design
 
 ### Rogue AP / interference scan
 
-Status: 🟡
+Status: ✅
 
 - `rogueApScan` runs `iw dev <ap> scan ap-force` per band in the background.
 - The next inform carries `rogueApList` (`mac`, `ssid`, `rid`, `ch`, `sec`, `bcn`, `signal`, `pm`, using the controller's security and phy-mode codes; own BSSIDs left out).
@@ -1519,7 +1519,7 @@ Status: 🟡
 
 ### Channel Scanning (RF scan)
 
-Status: 🟡
+Status: ✅
 
 - On by default on OpenWrt when `iw` lists the radios. Set `OMADA_CAP_RF_SCAN=false` to turn it off.
 - The agent reports component `rfScan` 1.1. With it, the device's Statistics tab shows Channel Scanning with a Scan button, and the scan dialog lets you pick the bands (Observed: lab, 6.3.0.112).
@@ -1759,7 +1759,7 @@ No other type or unit difference was found in the current build. `cpuUti` and `m
 
 Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12-11, every ECSP message to and from the EAP225 and the Jio):
 
-- GET: the controller sent one `GET_REQUEST` in four days, to the EAP225: `{"pktCapStatus": {"getStatus": 1}}`, when the Packet Capture tool was opened. The EAP answered `{"errcode": 0, "pktCapStatus": {"status": 0}}`. The agent has no packet capture and answers unsupported, which is right (Rule 3).
+- GET: the controller sent one `GET_REQUEST` in four days, to the EAP225: `{"pktCapStatus": {"getStatus": 1}}`, when the Packet Capture tool was opened. The EAP answered `{"errcode": 0, "pktCapStatus": {"status": 0}}`. The agent now answers it too (see [Packet Capture](#packet-capture)).
 - NOTIFY: the controller sent none to either AP. Both APs send their own `NOTIFY_REQUEST` (subject 2, `rfScan`) for WLAN Optimization. The agent's scan results carry an extra `rid`, which the EAP's do not. The controller took both.
 - Observed (lab, 6.3.0.112): the controller once logged a NullPointerException after a channel scan. It came from the web API layer (a UI request), not from the AP's messages. Whether it repeats is Unknown.
 - So nothing changes for GET and NOTIFY. The same check found three messages the EAP225 sends and the agent does not. [Portal query on join](#portal-query-on-join) is now built (below). The config request is now built, and the link-state REPORT needs nothing (checked 2026-12-12, lab controller 6.3.0.112 and EAP225):
