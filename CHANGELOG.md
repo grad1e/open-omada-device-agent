@@ -196,6 +196,14 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The guest Log Out page takes at most 4 connections per guest and 32 in all,
+  and closes each one after 10 seconds. Before, one guest could open any number
+  and slow the agent down.
+- Guest Log Out no longer starts openNDS on the bridge that reaches the
+  controller.
+- openNDS is not started when the rules that keep guests off the AP did not
+  load. The agent tries to load them again before each start, and loads them
+  without the file when flash is full.
 - EAP ACL rules, rate limits, the multicast filter and Prohibit Wi-Fi Sharing
   are loaded again after a failure: after 30 seconds, then less often, up to
   every 10 minutes. Before, one passing failure could leave them off until a

@@ -19,6 +19,7 @@ from .addresses import is_plain_ip
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
+from .guest_guard import ensure_guest_guard_loaded
 from .opennds_themespec import build_openomada_redirect_themespec
 from .vlan_bridge import LAN_BRIDGE
 
@@ -164,6 +165,8 @@ class OpenNdsPortalAdapter:
     def apply(self, policy: OpenNdsPortalPolicy) -> OpenNdsPortalResult:
         if error := self.uplink_capture_error():
             return OpenNdsPortalResult(applied=False, error=error)
+        if error := ensure_guest_guard_loaded(self._runner):
+            return OpenNdsPortalResult(applied=False, error=error)
         delete_commands = [
             ["uci", "-q", "delete", "opennds.@opennds[0].walledgarden_fqdn_list"],
             ["uci", "-q", "delete", "opennds.@opennds[0].walledgarden_port_list"],
@@ -269,6 +272,8 @@ class OpenNdsPortalAdapter:
         if status.returncode == 0:
             return OpenNdsPortalResult(applied=True, changed=False)
         if error := self.uplink_capture_error():
+            return OpenNdsPortalResult(applied=False, error=error)
+        if error := ensure_guest_guard_loaded(self._runner):
             return OpenNdsPortalResult(applied=False, error=error)
         result = self._runner.run(["/etc/init.d/opennds", "restart"])
         if result.returncode != 0:
