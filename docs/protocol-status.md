@@ -949,7 +949,7 @@ Status: 🟡
   - Tested (lab Jio, 2026-12-16): with a stand-in on the openNDS control socket that never answered for 100 s, INFORMs went out every 30 to 40 s and the controller answered them.
   - After 2 minutes without one good answer (a timeout or "busy"), the agent restarts openNDS. It does so at most every 10 minutes, and never on the AP's uplink.
   - Validated (lab Jio, 2026-12-16): openNDS was frozen with `kill -STOP`, with a temporary port on `br-guest` in place of a portal SSID. The agent restarted it after 130 s. procd needed another 70 s to kill the frozen process, and openNDS was running again 3 min 39 s after the freeze. INFORMs kept going out.
-  - Not tested: what happens to guests who were logged in. The agent asks the controller about every guest waiting at the portal, so they should get access back without a new login (Inferred).
+  - Validated (lab Jio, 2026-12-16, one Android phone, No Authentication portal): a logged-in guest gets access back without a new login. After the restart openNDS knows no guests. It adds a phone when the phone next asks for a plain HTTP page. The agent then asks the controller, which still knows the guest. The phone had access 6 s after its first request. Until that request the guest has no internet (Inferred).
 
 #### Guest network
 
@@ -1693,7 +1693,6 @@ Lab with a phone:
 
 1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
 2. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
-3. [Guests after an openNDS restart](#guests-after-an-opennds-restart) (est. 20 min).
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1984,12 +1983,6 @@ Why it is parked:
 What would unblock it (est. 2 to 3 days of research first):
 
 1. Turn Adaptive on in the lab and watch what the AP receives.
-
-### Guests after an openNDS restart
-
-- Why: the agent restarts a stuck openNDS (see Captive portal). Whether a logged-in guest gets access back without a new login was not tested.
-- What would unblock it: a phone on a lab portal SSID (est. 20 min).
-- Steps: log in with a voucher, run `kill -STOP` on openNDS on the AP, wait 4 minutes, then browse on the phone. Look for "Asking the controller about" in the agent log.
 
 ### SSID multicast phone test
 
