@@ -351,9 +351,26 @@ def test_refused_table_is_not_retried_every_second(tmp_path):
     assert not adapter.reconcile(update, CAPS_ON).applied
     clock[0] += 1
     adapter.sync()
+    assert len(runner.nft_scripts()) == 1
+    # Tried again after 30 s, then 60 s, so a passing fault heals.
+    clock[0] += 30
+    adapter.sync()
+    assert len(runner.nft_scripts()) == 2
     clock[0] += 31
     adapter.sync()
-    assert len(runner.nft_scripts()) == 1
+    assert len(runner.nft_scripts()) == 2
+    clock[0] += 31
+    adapter.sync()
+    assert len(runner.nft_scripts()) == 3
+
+
+def test_same_rules_sent_again_are_tried_at_once(tmp_path):
+    runner = FailingNft()
+    adapter = OpenWrtAcl(None, runner=runner, sys_net=sys_net(tmp_path), clock=lambda: 0.0)
+    update = parse_config_body({"configVersion": 3, "acl": {"acls": [LAB_RULE]}, **ANY_GROUP})
+    adapter.reconcile(update, CAPS_ON)
+    adapter.reconcile(update, CAPS_ON)
+    assert len(runner.nft_scripts()) == 2
 
 
 class UbusDown(FakeRunner):

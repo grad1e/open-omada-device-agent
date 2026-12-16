@@ -118,9 +118,14 @@ class OpenWrtUciAdapter:
         self._sleep = sleep
         # Commit and reload only when a SET really changes the config.
         self._skip_unchanged_reload = skip_unchanged_reload
-        # Set when a wifi reload failed, so the next SET reloads even if it
-        # changes nothing: the committed config is not live yet.
+        # A reload that failed is run again on the next tick or SET, even one
+        # that changes nothing: the committed config is not live yet.
         self._reload_owed = False
+        self._network_reload_owed = False
+        # PPSK sections whose clients are disconnected after the next reload.
+        self._kick: set[str] = set()
+        # Whether the current SET reached UCI.
+        self._written = False
         # RADIUS Proxy: the controller's address, where the AP sends RADIUS.
         self._controller_host_source = controller_host
         self._runner = runner or SubprocessRunner()
@@ -150,13 +155,19 @@ class OpenWrtUciAdapter:
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
         with self._lock:
-            return self._reconcile(update, capabilities)
+            profiles = self._ppsk.profiles if self._ppsk is not None else {}
+            result = self._reconcile(update, capabilities)
+            if self._ppsk is not None and not result.applied and not self._written:
+                # The expiry check must not write keys from a refused SET.
+                self._ppsk.restore(profiles)
+            return result
 
     def _reconcile(
         self,
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
+        self._written = False
         if self._ppsk is not None:
             update = self._ppsk.resolve(update)
         # An incremental SET that does not fit is refused with nothing applied,
@@ -279,29 +290,22 @@ class OpenWrtUciAdapter:
                 error=_join_errors((result.stderr or result.stdout or "uci batch failed").strip(), limit_error),
                 command_count=len(batch),
             )
+        self._written = True
         # UCI now holds the new filter; a failed reload does not undo that.
         self._commit_state(mac_filter, schedule)
-        if not written and not self._reload_owed:
+        if not written and not self._reload_owed and not self._network_reload_owed:
             return ReconciliationResult(applied=True, changed=False, error=limit_error, command_count=len(batch))
 
         if "commit network" in batch:
             # New SSID VLAN bridges exist only after netifd reads the config.
-            release_vlan_bridges(self._runner, batch)
-            network_result = self._runner.run(["ubus", "call", "network", "reload"])
-            if network_result.returncode != 0:
-                log.warning(
-                    "network reload failed: %s",
-                    (network_result.stderr or network_result.stdout or "ubus call network reload failed").strip(),
-                )
-        reload_result = self._runner.run(["wifi", "reload"])
-        self._reload_owed = reload_result.returncode != 0
-        if reload_result.returncode != 0:
+            if written:
+                release_vlan_bridges(self._runner, batch)
+                self._network_reload_owed = True
+        if reload_error := self._reload():
             return ReconciliationResult(
                 applied=False,
                 changed=True,
-                error=_join_errors(
-                    (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip(), limit_error
-                ),
+                error=_join_errors(reload_error, limit_error),
                 command_count=len(batch),
             )
 
@@ -311,6 +315,37 @@ class OpenWrtUciAdapter:
             error=limit_error,
             command_count=len(batch),
         )
+
+    def _reload(self) -> str:
+        """Reload Wi-Fi, and the network first when that is due.
+
+        Returns the error. What failed stays owed (see ``_retry_reload``).
+        """
+        errors = []
+        self._reload_owed = True
+        if self._network_reload_owed:
+            result = self._runner.run(["ubus", "call", "network", "reload"])
+            self._network_reload_owed = result.returncode != 0
+            if result.returncode != 0:
+                errors.append(f"network reload failed: {(result.stderr or result.stdout).strip()}")
+        result = self._runner.run(["wifi", "reload"])
+        self._reload_owed = result.returncode != 0
+        if result.returncode != 0:
+            errors.append((result.stderr or result.stdout or "wifi reload failed").strip())
+        elif self._kick:
+            # hostapd reads the new keys a moment after the reload returns.
+            kick, self._kick = sorted(self._kick), set()
+            threading.Thread(target=self._disconnect, args=(kick,), name="ppsk-expiry", daemon=True).start()
+        return "; ".join(errors)
+
+    def _retry_reload(self) -> None:
+        if not self._reload_owed and not self._network_reload_owed:
+            return
+        error = self._reload()
+        if error:
+            log.warning("Reload after an earlier failure failed again: %s", error)
+        else:
+            log.info("Reload after an earlier failure done")
 
     def _refuse(
         self,
@@ -356,9 +391,7 @@ class OpenWrtUciAdapter:
             log.warning("Could not remove open SSID sections %s: %s", ", ".join(stale), detail)
             return ReconciliationResult(applied=False, changed=False, error=error, command_count=len(lines))
         log.warning("Removed open SSID sections %s: their SSIDs are refused for security", ", ".join(stale))
-        reload_result = self._runner.run(["wifi", "reload"])
-        if reload_result.returncode != 0:
-            detail = (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip()
+        if detail := self._reload():
             log.warning("wifi reload after removing open SSIDs failed: %s", detail)
         return ReconciliationResult(
             applied=False,
@@ -392,9 +425,8 @@ class OpenWrtUciAdapter:
             if batch.returncode != 0:
                 log.warning("Conditional SSID Broadcast not applied: %s", (batch.stderr or batch.stdout).strip())
                 return False
-            reload_result = self._runner.run(["wifi", "reload"])
-            if reload_result.returncode != 0:
-                log.warning("Conditional SSID Broadcast: %s", (reload_result.stderr or "wifi reload failed").strip())
+            if error := self._reload():
+                log.warning("Conditional SSID Broadcast: %s", error)
             return True
 
     def tick(self) -> ReconciliationResult | None:
@@ -406,6 +438,7 @@ class OpenWrtUciAdapter:
         schedule).
         """
         with self._lock:
+            self._retry_reload()
             return self._tick()
 
     def _tick(self) -> ReconciliationResult | None:
@@ -434,14 +467,10 @@ class OpenWrtUciAdapter:
             error = (batch.stderr or batch.stdout or "uci batch failed").strip()
             log.warning("WLAN schedule not applied: %s", error)
             return ReconciliationResult(applied=False, changed=False, error=error, command_count=len(lines))
-        reload_result = self._runner.run(["wifi", "reload"])
-        if reload_result.returncode != 0:
-            error = (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip()
+        self._kick.update(kick)
+        if error := self._reload():
             log.warning("WLAN schedule: %s", error)
             return ReconciliationResult(applied=False, changed=True, error=error, command_count=len(lines))
-        if kick:
-            # hostapd reads the new keys a moment after the reload returns.
-            threading.Thread(target=self._disconnect, args=(kick,), name="ppsk-expiry", daemon=True).start()
         return ReconciliationResult(applied=True, changed=True, command_count=len(lines))
 
     def _ppsk_expiry_lines(self, wireless_state: WirelessState, now: datetime, lines: list[str]) -> list[str]:

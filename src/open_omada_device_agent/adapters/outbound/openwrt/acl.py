@@ -41,7 +41,7 @@ from ....contexts.networking.acl import (
     TYPE_IPV6_GROUP, TYPE_IPV6_PORT_GROUP, TYPE_NETWORK, TYPE_SSID, AclRule, AclState,
 )
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
-from .nftables import replace_table_script
+from .nftables import FailedLoad, replace_table_script
 from .vlan_bridge import with_client_vlan_interfaces
 
 log = logging.getLogger("open_omada.openwrt.acl")
@@ -329,9 +329,7 @@ class OpenWrtAcl:
         # it back when a Wi-Fi reload makes it again (Observed: Jio, Linux
         # 6.12), so a new interface list means loading the same table again.
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
-        # The table nft last refused, with the error: not tried again until
-        # the rules or the interfaces change.
-        self._failed: tuple[str, str] | None = None
+        self._failed = FailedLoad(clock)
         self._lock = threading.Lock()
 
     @property
@@ -357,6 +355,7 @@ class OpenWrtAcl:
             if new_state != self._state:
                 self._state = new_state
                 self._save()
+            self._failed.retry_now()
             ok, changed, error = self._sync_locked(wifi_devices(self._sys_net))
         if not ok:
             return ReconciliationResult(applied=False, changed=changed, error=error)
@@ -413,21 +412,19 @@ class OpenWrtAcl:
         self._devices = devices
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return True, False, ""
-        if self._failed is not None and self._failed[0] == (table or ""):
-            return False, False, self._failed[1]
+        if self._failed.holds_back(table, devices):
+            return False, False, self._failed.error
         if table is None:
             script = f"table netdev {TABLE} {{}}\ndelete table netdev {TABLE}\n"
         else:
             script = replace_table_script("netdev", TABLE, table)
         result = self._runner.run(["nft", "-f", "-"], input_text=script)
         if result.returncode != 0:
-            # Not tried again until the rules or interfaces change, so a
-            # table the kernel refuses is not loaded and logged every second.
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("ACL table not loaded: %s", error)
-            self._failed = (table or "", error)
+            self._failed.record(error, table, devices)
             return False, False, error
-        self._failed = None
+        self._failed.clear()
         self._loaded = table
         self._loaded_devices = devices
         if table is None:

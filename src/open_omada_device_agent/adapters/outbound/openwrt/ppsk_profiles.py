@@ -41,7 +41,7 @@ from ....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChang
 from ....shared.domain import SecretValue
 from .acl import CHECK_SECONDS, RECHECK_SECONDS
 from .command_runner import CommandRunner, SubprocessRunner
-from .nftables import replace_table_script
+from .nftables import FailedLoad, replace_table_script
 
 log = logging.getLogger("open_omada.openwrt.ppsk")
 
@@ -111,6 +111,14 @@ class PpskProfileStore:
         self._save()
         self._update_rates()
         return True
+
+    def restore(self, profiles: dict[int, PpskProfile]) -> None:
+        """Put back the profiles from before a refused SET."""
+        if profiles == self._profiles:
+            return
+        self._profiles = dict(profiles)
+        self._save()
+        self._update_rates()
 
     def resolve(self, update: ApplyDeviceConfigurationCommand) -> ApplyDeviceConfigurationCommand:
         """The update with each PPSK v3 SSID's active keys filled in."""
@@ -355,7 +363,7 @@ class PpskRateLimits:
         # it back when a Wi-Fi reload makes it again (Observed: Jio, Linux
         # 6.12), so a new interface list means loading the same table again.
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
-        self._failed: tuple[str, str] | None = None
+        self._failed = FailedLoad(clock)
         self._lock = threading.Lock()
 
     def set_limits(self, limits: ProfileLimits) -> None:
@@ -407,7 +415,7 @@ class PpskRateLimits:
         self._devices = devices
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return False
-        if self._failed is not None and self._failed[0] == (table or ""):
+        if self._failed.holds_back(table, devices):
             return False
         if table is None:
             script = f"table netdev {RATE_TABLE} {{}}\ndelete table netdev {RATE_TABLE}\n"
@@ -417,9 +425,9 @@ class PpskRateLimits:
         if result.returncode != 0:
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("PPSK rate table not loaded: %s", error)
-            self._failed = (table or "", error)
+            self._failed.record(error, table, devices)
             return False
-        self._failed = None
+        self._failed.clear()
         self._loaded = table
         self._loaded_devices = devices
         if table is None:

@@ -145,6 +145,7 @@ class OpenWrtIpv6Settings:
         self._runner = runner or SubprocessRunner()
         self._if_inet6 = if_inet6
         self._enabled: bool | None = None
+        self._reload_owed = False
 
     def enabled(self) -> bool:
         if self._enabled is None:
@@ -174,6 +175,8 @@ class OpenWrtIpv6Settings:
         wanted = wanted_options(setting, self._device)
         if current == wanted:
             self._enabled = bool(wanted)
+            if self._reload_owed and (error := self._reload()):
+                return ReconciliationResult(applied=False, changed=False, error=error)
             return ReconciliationResult(applied=True, changed=False)
         result = run_uci_batch(self._runner, build_batch(wanted, bool(current)))
         if result.returncode != 0:
@@ -182,11 +185,24 @@ class OpenWrtIpv6Settings:
                 applied=False, changed=False, error=f"IPv6 setting not saved: {result.stderr.strip()}"
             )
         self._enabled = bool(wanted)
-        reload = self._runner.run(["ubus", "call", "network", "reload"])
-        if reload.returncode != 0:
-            log.warning("IPv6: network reload failed: %s", reload.stderr.strip())
+        if error := self._reload():
+            return ReconciliationResult(applied=False, changed=True, error=error, command_count=2)
         log.info("IPv6 %s", f"on ({setting.mode})" if wanted else "off")
         return ReconciliationResult(applied=True, changed=True, command_count=2)
+
+    def tick(self) -> None:
+        """Run a reload that failed again; called about once a minute."""
+        if self._reload_owed:
+            self._reload()
+
+    def _reload(self) -> str:
+        result = self._runner.run(["ubus", "call", "network", "reload"])
+        self._reload_owed = result.returncode != 0
+        if not self._reload_owed:
+            return ""
+        error = f"IPv6: network reload failed: {(result.stderr or result.stdout).strip()}"
+        log.warning("%s", error)
+        return error
 
     def _current(self) -> dict[str, str | tuple[str, ...]]:
         result = self._runner.run(["uci", "-q", "show", SECTION])
