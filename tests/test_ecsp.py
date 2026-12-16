@@ -152,3 +152,42 @@ def test_frame_sent_a_byte_at_a_time_ends_at_the_deadline(monkeypatch):
     with pytest.raises(ConnectionError, match="too long"):
         protocol.recv_exact(Trickle(), 1000)
     assert clock[0] <= protocol.FRAME_DEADLINE + 10
+
+
+def test_length_and_payload_share_one_deadline(monkeypatch):
+    import pytest
+
+    from open_omada_device_agent.adapters.inbound.ecsp import protocol
+
+    class Slow:
+        sent = 0
+
+        def recv(self, size):
+            clock[0] += 28
+            self.sent += 1
+            return struct.pack("!I", 1000)[self.sent - 1:self.sent] if self.sent <= 4 else b"x"
+
+    clock = [0.0]
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: clock[0])
+    with pytest.raises(ConnectionError, match="too long"):
+        protocol.recv_tcp_message(Slow())
+    assert clock[0] <= protocol.FRAME_DEADLINE + 2 * 28
+
+
+def test_other_messages_do_not_hold_up_the_session_for_ever(monkeypatch):
+    import pytest
+
+    from open_omada_device_agent import adoption_handlers
+    from open_omada_device_agent.adapters.inbound.ecsp.protocol import MessageType
+
+    clock = [0.0]
+
+    def other(_sock):
+        clock[0] += 10
+        return {"header": {"type": int(MessageType.INFORM_RESPONSE)}}, b""
+
+    monkeypatch.setattr(adoption_handlers, "recv_tcp_message", other)
+    monkeypatch.setattr(adoption_handlers.time, "monotonic", lambda: clock[0])
+    with pytest.raises(TimeoutError):
+        adoption_handlers._recv_until(None, MessageType.VERIFY_RESULT_ACK, dump_json=False)
+    assert clock[0] == adoption_handlers.EXPECTED_MESSAGE_SECONDS

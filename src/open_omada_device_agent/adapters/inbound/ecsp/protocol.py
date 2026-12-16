@@ -145,7 +145,9 @@ def decode_frame(frame: bytes) -> dict[str, Any]:
     return obj
 
 
-def recv_exact(sock: socket.socket, size: int, *, mid_frame: bool = False) -> bytes:
+def recv_exact(
+    sock: socket.socket, size: int, *, mid_frame: bool = False, started: float | None = None
+) -> bytes:
     """Read exactly ``size`` bytes.
 
     A timeout before the first byte means "no message yet" and is passed on.
@@ -153,12 +155,14 @@ def recv_exact(sock: socket.socket, size: int, *, mid_frame: bool = False) -> by
     would make the next read take payload bytes for a length. So a timeout
     in the middle of a frame (``mid_frame``, or any byte already read) keeps
     waiting, and gives up only after ``MID_FRAME_STALL`` seconds of silence
-    or ``FRAME_DEADLINE`` seconds in total.
+    or ``FRAME_DEADLINE`` seconds in total, counted from ``started`` when the
+    frame began in an earlier call.
     """
     chunks: list[bytes] = []
     remaining = size
     stalled_since: float | None = None
-    started = time.monotonic() if mid_frame else None
+    if mid_frame and started is None:
+        started = time.monotonic()
     while remaining:
         if started is not None and time.monotonic() - started >= FRAME_DEADLINE:
             raise ConnectionError("ECSP TCP peer took too long to send a frame")
@@ -184,11 +188,13 @@ def recv_exact(sock: socket.socket, size: int, *, mid_frame: bool = False) -> by
 
 
 def recv_tcp_message(sock: socket.socket) -> tuple[dict[str, Any], bytes]:
-    prefix = recv_exact(sock, 4)
+    prefix = recv_exact(sock, 1)
+    started = time.monotonic()  # one deadline for the whole frame
+    prefix += recv_exact(sock, LENGTH_SIZE - 1, mid_frame=True, started=started)
     (length,) = struct.unpack("!I", prefix)
     if length <= 0 or length > MAX_TCP_PAYLOAD:
         raise ValueError(f"invalid ECSP TCP payload length: {length}")
-    payload = recv_exact(sock, length, mid_frame=True)
+    payload = recv_exact(sock, length, mid_frame=True, started=started)
     frame = prefix + payload
     return decode_frame(frame), frame
 

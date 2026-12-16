@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import logging
+import threading
 import time
 
 from .command_runner import CommandRunner
@@ -57,17 +58,19 @@ def replace_table_script(family: str, name: str, table: str) -> str:
     return f"table {family} {name} {{}}\ndelete table {family} {name}\n{table}"
 
 
-def remove_leftover_tables(runner: CommandRunner, names: set[str]) -> None:
+def remove_leftover_tables(runner: CommandRunner, names: set[str]) -> bool:
     """Delete tables an earlier run loaded for features that are off now.
 
     A feature that is off does not look at its table, so without this the old
-    rules would stay until the AP reboots.
+    rules would stay until the AP reboots. True when none is left.
     """
     if not names:
-        return
+        return True
     listed = runner.run(["nft", "list", "tables"])
     if listed.returncode != 0:
-        return
+        log.warning("Could not list the nftables tables: %s", (listed.stderr or "").strip())
+        return False
+    done = True
     for line in listed.stdout.splitlines():
         words = line.split()  # table <family> <name>
         if len(words) != 3 or words[0] != "table" or words[2] not in names:
@@ -76,4 +79,26 @@ def remove_leftover_tables(runner: CommandRunner, names: set[str]) -> None:
         if result.returncode == 0:
             log.info("Removed the nftables table %s: its feature is off", words[2])
         else:
+            done = False
             log.warning("Could not remove the nftables table %s: %s", words[2], (result.stderr or "").strip())
+    return done
+
+
+def run_until_done(
+    job: Callable[[], bool], *, sleep: Callable[[float], None] = time.sleep
+) -> threading.Thread | None:
+    """Run ``job`` now, and in the background again until it returns True."""
+    if job():
+        return None
+
+    def run() -> None:
+        wait = RETRY_FIRST_SECONDS
+        while True:
+            sleep(wait)
+            if job():
+                return
+            wait = min(wait * 2, RETRY_MAX_SECONDS)
+
+    thread = threading.Thread(target=run, name="nft-cleanup", daemon=True)
+    thread.start()
+    return thread

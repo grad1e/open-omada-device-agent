@@ -20,7 +20,8 @@ from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
 from ..adapters.outbound.openwrt.client_rates import NFT_CLIENT_RATE_TABLE, ClientRateLimits
 from ..adapters.outbound.openwrt.portal_logout import OpenWrtPortalLogout, firewall_zone_for_network
 from ..adapters.outbound.openwrt.command_runner import SubprocessRunner
-from ..adapters.outbound.openwrt.nftables import remove_leftover_tables
+from ..adapters.outbound.openwrt.nftables import remove_leftover_tables, run_until_done
+from ..adapters.outbound.openwrt.owed_reload import NOTE_DIR
 from ..adapters.outbound.openwrt.ppsk_profiles import RATE_TABLE as PPSK_RATE_TABLE, PpskProfileStore, PpskRateLimits
 from ..adapters.outbound.openwrt.ssid_rates import RATE_TABLE as SSID_RATE_TABLE, OpenWrtSsidRateLimits
 from ..adapters.outbound.openwrt.local_radius import LocalRadiusServer
@@ -220,9 +221,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
     url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE, bridge=settings.openwrt_lan_bridge or "br-lan")
     if capabilities.has_nft:
-        remove_leftover_tables(
-            SubprocessRunner(),
-            {
+        leftovers = {
                 name
                 for name, on in (
                     (ACL_TABLE, capabilities.supports_acl),
@@ -235,10 +234,17 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     (NFT_CLIENT_RATE_TABLE, capabilities.supports_client_rate_limits),
                 )
                 if not on
-            },
-        )
-        if not capabilities.supports_url_filter:
-            url_filter.remove_leftovers()
+        }
+
+        def remove_leftovers() -> bool:
+            if not remove_leftover_tables(SubprocessRunner(), leftovers):
+                return False
+            if not capabilities.supports_url_filter:
+                # Only now: while the redirects are there, clients need them.
+                url_filter.remove_leftovers()
+            return True
+
+        run_until_done(remove_leftovers)
     if capabilities.supports_url_filter:
         # Start the saved rules' DNS filter now, even while the controller is away.
         url_filter.start(enabled=True)
@@ -275,7 +281,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     client_activity = ClientActivity()
     settings = resolve_model(settings, capabilities)
     lan_traffic = LanTraffic(settings.openwrt_lan_bridge)
-    ipv6_settings = OpenWrtIpv6Settings(device=settings.openwrt_lan_bridge)
+    ipv6_settings = OpenWrtIpv6Settings(
+        device=settings.openwrt_lan_bridge, reload_note=NOTE_DIR / "ipv6.json"
+    )
     profile = GenericOpenWrtAccessPointProfile(
         settings,
         ip_address=lambda: get_device_ip(
@@ -297,6 +305,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ppsk_profiles=ppsk_profiles,
         controller_host=controller_host,
         skip_unchanged_reload=True,
+        reload_note=NOTE_DIR / "wireless.json",
     )
     if capabilities.supports_wlan_config:
         # WLAN schedules and PPSK key expiry keep running while the controller is away.

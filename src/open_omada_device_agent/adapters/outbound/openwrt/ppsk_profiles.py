@@ -76,6 +76,7 @@ class PpskProfileStore:
         self._rates = rates
         self._profiles: dict[int, PpskProfile] = {}
         self._closed_key = ""
+        self._unpublished = False
         self._load()
         if not self._closed_key:
             self._closed_key = secrets.token_urlsafe(48)[:63]
@@ -92,8 +93,12 @@ class PpskProfileStore:
     def get(self, profile_id: int) -> PpskProfile | None:
         return self._profiles.get(profile_id)
 
-    def apply(self, change: PpskProfileChange | None) -> bool:
-        """Save a ``ppskV3`` change; True when a profile changed."""
+    def apply(self, change: PpskProfileChange | None, *, publish: bool = True) -> bool:
+        """Take a ``ppskV3`` change; True when a profile changed.
+
+        With ``publish`` off it is neither saved nor given to the rate limits
+        yet: the SET is not checked. ``publish()`` or ``restore()`` follows.
+        """
         if change is None:
             return False
         profiles = {} if change.complete else dict(self._profiles)
@@ -107,22 +112,30 @@ class PpskProfileStore:
         if profiles == self._profiles:
             return False
         self._profiles = profiles
-        log.info("PPSK v3: %d profile(s) saved", len(profiles))
-        self._save()
-        self._update_rates()
+        self._unpublished = True
+        if publish:
+            self.publish()
         return True
 
-    def restore(self, profiles: dict[int, PpskProfile]) -> None:
-        """Put back the profiles from before a refused SET."""
-        if profiles == self._profiles:
+    def publish(self) -> None:
+        """Save the profiles and use their rate limits."""
+        if not self._unpublished:
             return
-        self._profiles = dict(profiles)
+        self._unpublished = False
+        log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
         self._save()
         self._update_rates()
 
-    def resolve(self, update: ApplyDeviceConfigurationCommand) -> ApplyDeviceConfigurationCommand:
+    def restore(self, profiles: dict[int, PpskProfile]) -> None:
+        """Put back the profiles from before a refused SET, which was not published."""
+        self._profiles = dict(profiles)
+        self._unpublished = False
+
+    def resolve(
+        self, update: ApplyDeviceConfigurationCommand, *, publish: bool = True
+    ) -> ApplyDeviceConfigurationCommand:
         """The update with each PPSK v3 SSID's active keys filled in."""
-        self.apply(update.ppsk_profiles)
+        self.apply(update.ppsk_profiles, publish=publish)
         now = self._clock()
         wlans = tuple(self._resolve_wlan(wlan, now) for wlan in update.wlans)
         if wlans == update.wlans:
@@ -463,19 +476,24 @@ def section_ifnames(status_json: str) -> dict[str, tuple[str, ...]]:
     return {section: tuple(names) for section, names in found.items()}
 
 
-def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int:
-    """Disconnect every client of these interfaces; clients with a valid key join again."""
+def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int | None:
+    """Disconnect every client of these interfaces; clients with a valid key join again.
+
+    None when hostapd did not answer for one of them.
+    """
     count = 0
+    failed = False
     for ifname in ifnames:
         result = runner.run(["ubus", "call", f"hostapd.{ifname}", "get_clients"])
-        if result.returncode != 0:
-            continue
         try:
-            clients = json.loads(result.stdout).get("clients") or {}
+            clients = json.loads(result.stdout).get("clients") or {} if result.returncode == 0 else None
         except (ValueError, AttributeError):
+            clients = None
+        if clients is None:
+            failed = True
             continue
         for mac in clients:
             payload = json.dumps({"addr": mac, "reason": 2, "deauth": True, "ban_time": 0})
             if runner.run(["ubus", "call", f"hostapd.{ifname}", "del_client", payload]).returncode == 0:
                 count += 1
-    return count
+    return None if failed else count

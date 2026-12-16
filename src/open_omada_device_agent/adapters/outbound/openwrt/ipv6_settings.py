@@ -24,6 +24,7 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpv6Setting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .addresses import is_plain_ip
+from .owed_reload import OwedReloadNote
 from .uci_batch import run_uci_batch
 from .uci_syntax import uci_quote
 
@@ -140,12 +141,14 @@ class OpenWrtIpv6Settings:
         device: str,
         runner: CommandRunner | None = None,
         if_inet6: Path = Path("/proc/net/if_inet6"),
+        reload_note: Path | None = None,
     ) -> None:
         self._device = device
         self._runner = runner or SubprocessRunner()
         self._if_inet6 = if_inet6
         self._enabled: bool | None = None
-        self._reload_owed = False
+        self._note = OwedReloadNote(reload_note)
+        self._reload_owed = bool(self._note.load().get("network"))
 
     def enabled(self) -> bool:
         if self._enabled is None:
@@ -178,8 +181,10 @@ class OpenWrtIpv6Settings:
             if self._reload_owed and (error := self._reload()):
                 return ReconciliationResult(applied=False, changed=False, error=error)
             return ReconciliationResult(applied=True, changed=False)
+        self._note.save({"network": True})  # in case the agent stops before the reload
         result = run_uci_batch(self._runner, build_batch(wanted, bool(current)))
         if result.returncode != 0:
+            self._note.save({"network": self._reload_owed})
             self._runner.run(["uci", "revert", "network"])
             return ReconciliationResult(
                 applied=False, changed=False, error=f"IPv6 setting not saved: {result.stderr.strip()}"
@@ -198,6 +203,7 @@ class OpenWrtIpv6Settings:
     def _reload(self) -> str:
         result = self._runner.run(["ubus", "call", "network", "reload"])
         self._reload_owed = result.returncode != 0
+        self._note.save({"network": self._reload_owed})
         if not self._reload_owed:
             return ""
         error = f"IPv6: network reload failed: {(result.stderr or result.stdout).strip()}"

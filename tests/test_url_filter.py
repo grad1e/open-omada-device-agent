@@ -223,7 +223,41 @@ def test_stale_instances_are_found_by_command_line(tmp_path, monkeypatch):
         (tmp_path / str(pid)).rmdir()
 
     monkeypatch.setattr(url_filter.os, "kill", kill)
-    assert url_filter.stop_stale_instances(tmp_path) == 1
+    assert url_filter.stale_instances(tmp_path) == {100: 5354}
+    assert url_filter.stop_stale_instances((100,), tmp_path) == 1
+    assert killed == [100]
+
+
+def _left_by_an_earlier_run(tmp_path, monkeypatch):
+    from open_omada_device_agent.adapters.outbound.openwrt import url_filter
+
+    entry = tmp_path / "proc" / "100"
+    entry.mkdir(parents=True)
+    (entry / "cmdline").write_bytes(b"\0".join(a.encode() for a in dnsmasq_command(5354, ())) + b"\0")
+    killed = []
+
+    def kill(pid, sig):
+        killed.append(pid)
+        (entry / "cmdline").unlink()
+        entry.rmdir()
+
+    monkeypatch.setattr(url_filter.os, "kill", kill)
+    return killed
+
+
+@pytest.mark.parametrize("rules", [[LAB], []])
+def test_listeners_of_an_earlier_run_stay_until_the_new_table_is_in(tmp_path, monkeypatch, rules):
+    killed = _left_by_an_earlier_run(tmp_path, monkeypatch)
+    now, spawned, runner = [100.0], [], _FailingNft()
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path), clock=lambda: now[0],
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    adapter.reconcile(_update(rules), CAPS_ON)
+    assert killed == []  # clients are still redirected to it
+    assert all("--port=5355" in process.command for process in spawned)  # its port is taken
+
+    adapter._runner = _Runner()
+    now[0] = 131.0
+    adapter.sync()
     assert killed == [100]
 
 
