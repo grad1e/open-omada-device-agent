@@ -194,6 +194,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An SSID with Conditional SSID Broadcast on no longer makes the agent refuse
+  the whole config when `OMADA_CAP_SSID_CONDITION` is off (the default). The
+  agent ignores the option, as an EAP without it does, and applies the rest.
 - A MAC Deny List on an SSID with RADIUS MAC authentication no longer turns the RADIUS check off. Before, every client that was not on the list could join.
 - An SSID with a fixed VLAN (or the management VLAN) no longer loses its network when the last client with the same VLAN from RADIUS or a PPSK key leaves. An SSID already set up changes with its next configuration; use Force Provision to do it now.
 - EAP ACL, SSID Multicast Filtering, Prohibit Wi-Fi Sharing and DHCP Option 82 now also cover clients on their own VLAN (a PPSK key with a VLAN, or RADIUS VLAN Assignment). Before, these clients were not filtered.
