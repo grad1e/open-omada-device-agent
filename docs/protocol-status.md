@@ -947,7 +947,9 @@ Status: 🟡
 - openNDS 10.3.1 can stop answering `ndsctl` (Observed: lab Jio, 2026-12-16, about 21:59 to 22:08, starting about a minute after a guest logged out). It logged "Socket is not ready for communication", and `ndsctl` hung or said "ndsctl thread is busy". Why is Unknown. The agent then waited 120 s before each INFORM.
   - The agent now gives each `ndsctl` call at most 10 s. When openNDS does not answer, it checks for new guests again after 60 s instead of 2 s.
   - Tested (lab Jio, 2026-12-16): with a stand-in on the openNDS control socket that never answered for 100 s, INFORMs went out every 30 to 40 s and the controller answered them.
-  - Not handled: the agent does not restart an openNDS that hangs while a portal SSID is up, so new guests may not be able to log in until it recovers or the portal SSID is applied again (Inferred).
+  - After 2 minutes without one good answer (a timeout or "busy"), the agent restarts openNDS. It does so at most every 10 minutes, and never on the AP's uplink.
+  - Validated (lab Jio, 2026-12-16): openNDS was frozen with `kill -STOP`, with a temporary port on `br-guest` in place of a portal SSID. The agent restarted it after 130 s. procd needed another 70 s to kill the frozen process, and openNDS was running again 3 min 39 s after the freeze. INFORMs kept going out.
+  - Not tested: what happens to guests who were logged in. The agent asks the controller about every guest waiting at the portal, so they should get access back without a new login (Inferred).
 
 #### Guest network
 
@@ -1685,14 +1687,13 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225):
-
-1. [Restart a stuck openNDS](#restart-a-stuck-opennds) (est. 1 to 2 h).
+Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 
 Lab with a phone:
 
 1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
 2. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
+3. [Guests after an openNDS restart](#guests-after-an-opennds-restart) (est. 20 min).
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1984,11 +1985,11 @@ What would unblock it (est. 2 to 3 days of research first):
 
 1. Turn Adaptive on in the lab and watch what the AP receives.
 
-### Restart a stuck openNDS
+### Guests after an openNDS restart
 
-- Why: openNDS can stop answering `ndsctl` (Observed once, lab Jio, 2026-12-16; see Captive portal). The agent keeps reporting, but does not restart openNDS, so new guests may not be able to log in (Inferred).
-- What would unblock it: nothing. A restart logs out every guest, so it must only happen when openNDS is really stuck.
-- Steps: count `ndsctl` timeouts in a row, restart openNDS after a few of them while a portal SSID is up, and log it. Test with a stand-in on `/tmp/ndsctl.sock` that never answers. Then check that guests who were logged in get access again.
+- Why: the agent restarts a stuck openNDS (see Captive portal). Whether a logged-in guest gets access back without a new login was not tested.
+- What would unblock it: a phone on a lab portal SSID (est. 20 min).
+- Steps: log in with a voucher, run `kill -STOP` on openNDS on the AP, wait 4 minutes, then browse on the phone. Look for "Asking the controller about" in the agent log.
 
 ### SSID multicast phone test
 
