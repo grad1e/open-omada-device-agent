@@ -38,3 +38,10 @@ def test_the_ap_clock_is_used_without_a_timestamp_and_ignored_when_wrong(monkeyp
     for now, left in ((start + 600, 3000), (0, 3600), (start + 999_999, 3600)):
         monkeypatch.setattr("time.time", lambda now=now: now)
         assert _session(user) == left
+
+
+def test_a_login_that_is_over_by_the_controllers_clock_gets_no_full_session():
+    start = 1795666583
+    user = {"rst": 1, "start": start, "end": start + 3600}
+    for now in (start + 3600, start + 9000):
+        assert _session(user, timestamp=now * 1000) == 1

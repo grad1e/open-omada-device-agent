@@ -103,7 +103,10 @@ def test_portal_runtime_leaves_enforcement_to_opennds_when_available():
 
     assert result.applied is True
     assert result.changed is False
-    assert [command for command, _ in runner.calls] == [("ndsctl", "status")]
+    assert [command for command, _ in runner.calls] == [
+        ("nft", "list", "table", "inet", "openomada_guest_guard"),
+        ("ndsctl", "status"),
+    ]
 
 
 def test_portal_runtime_starts_opennds_when_the_first_portal_ssid_arrives():

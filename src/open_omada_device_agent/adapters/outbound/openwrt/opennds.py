@@ -162,6 +162,10 @@ class OpenNdsPortalAdapter:
             return uplink_capture_message(interface, interface)
         return None
 
+    def guest_guard_error(self) -> str | None:
+        """Why guests could reach the AP's own services, or None when they cannot."""
+        return ensure_guest_guard_loaded(self._runner)
+
     def apply(self, policy: OpenNdsPortalPolicy) -> OpenNdsPortalResult:
         if error := self.uplink_capture_error():
             return OpenNdsPortalResult(applied=False, error=error)
@@ -268,12 +272,14 @@ class OpenNdsPortalAdapter:
         up once a portal SSID is attached, so the first portal SSID SET has to
         start it.
         """
+        # Also for a running openNDS: something may have removed the table.
+        guard_error = ensure_guest_guard_loaded(self._runner)
+        if guard_error:
+            return OpenNdsPortalResult(applied=False, error=guard_error)
         status = self._runner.run(["ndsctl", "status"])
         if status.returncode == 0:
             return OpenNdsPortalResult(applied=True, changed=False)
         if error := self.uplink_capture_error():
-            return OpenNdsPortalResult(applied=False, error=error)
-        if error := ensure_guest_guard_loaded(self._runner):
             return OpenNdsPortalResult(applied=False, error=error)
         result = self._runner.run(["/etc/init.d/opennds", "restart"])
         if result.returncode != 0:

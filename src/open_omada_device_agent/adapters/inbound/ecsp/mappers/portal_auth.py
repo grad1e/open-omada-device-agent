@@ -23,11 +23,11 @@ def parse_portal_auth_request(message: Mapping[str, Any]) -> ApplyDeviceConfigur
 
     header = message.get("header") or {}
     sequence_id = _optional_int(header.get("seq"))
-    now = _message_time(header.get("timestamp"))
+    now, trusted = _message_time(header.get("timestamp"))
     client_configs = tuple(
         config
         for config in (
-            _parse_authed_user(item, now)
+            _parse_authed_user(item, now, trusted)
             for item in _iter_authed_users(body.get("authedUsers"))
         )
         if config is not None
@@ -57,7 +57,7 @@ def _iter_authed_users(raw: Any) -> Iterable[Mapping[str, Any]]:
     return tuple(users)
 
 
-def _parse_authed_user(raw: Mapping[str, Any], now: float) -> ClientAuthConfig | None:
+def _parse_authed_user(raw: Mapping[str, Any], now: float, trusted: bool) -> ClientAuthConfig | None:
     result = _optional_int(raw.get("rst"))
     if result not in {0, 1}:
         return None
@@ -67,7 +67,7 @@ def _parse_authed_user(raw: Mapping[str, Any], now: float) -> ClientAuthConfig |
             "EVENT_PORTAL_AUTH.authedUsers.mac",
         ),
         unauthenticated=result == 0,
-        session_timeout_seconds=_session_seconds(raw.get("start"), raw.get("end"), now),
+        session_timeout_seconds=_session_seconds(raw.get("start"), raw.get("end"), now, trusted),
         raw=dict(raw),
     )
 
@@ -76,21 +76,26 @@ def _parse_authed_user(raw: Mapping[str, Any], now: float) -> ClientAuthConfig |
 _EPOCH_MS_THRESHOLD = 100_000_000_000
 
 
-def _message_time(timestamp: Any) -> float:
-    """When the controller sent the message, in seconds; the AP's time without it."""
+def _message_time(timestamp: Any) -> tuple[float, bool]:
+    """When the controller sent the message, in seconds, and True.
+
+    Without a time in the message: the AP's time, and False, because its
+    clock may be wrong.
+    """
     if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool) and timestamp > 0:
-        return timestamp / 1000 if timestamp >= _EPOCH_MS_THRESHOLD else float(timestamp)
-    return time.time()
+        return (timestamp / 1000 if timestamp >= _EPOCH_MS_THRESHOLD else float(timestamp)), True
+    return time.time(), False
 
 
-def _session_seconds(start: Any, end: Any, now: float) -> int | None:
+def _session_seconds(start: Any, end: Any, now: float, trusted: bool) -> int | None:
     """Return how long the guest may stay online, from ``start``/``end`` epochs.
 
     The controller fills ``start``/``end`` from the portal's Authentication
     Timeout. A guest who logged in earlier (a reconnect, another AP) gets the
-    time that is left. When ``now`` is not between the two, the clock it came
-    from is wrong, and the full length is used. Values in milliseconds are
-    detected by magnitude.
+    time that is left. A login that is over by the controller's own clock gets
+    the shortest time there is. When ``now`` is not between the two otherwise,
+    the clock is wrong, and the full length is used. Values in milliseconds
+    are detected by magnitude.
     """
     try:
         start_value = _optional_int(start)
@@ -104,6 +109,8 @@ def _session_seconds(start: Any, end: Any, now: float) -> int | None:
         unit = 1000
     else:
         unit = 1
+    if trusted and now >= end_value:
+        return 1
     begin = int(now) if start_value < now < end_value else start_value
     return max(1, (end_value - begin) // unit)
 

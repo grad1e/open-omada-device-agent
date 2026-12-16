@@ -36,7 +36,7 @@ from ....contexts.clients.domain import ClientOperationCode
 from ....shared.domain import MacAddress
 from .command_runner import CommandRunner, SubprocessRunner
 from .guest_guard import LOGOUT_PORT, ensure_guest_guard_loaded, users_to_router_lines
-from .opennds import OpenNdsPortalAdapter
+from .opennds import OpenNdsPortalAdapter, protected_devices, uplink_capture_message
 from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.portal_logout")
@@ -298,11 +298,19 @@ class OpenWrtPortalLogout:
                 applied=False,
                 error=f"guest Log Out off: {gateway_interface} has no IPv4 address",
             )
+        # First, before anything is written: on the uplink, the redirect below
+        # would take the AP's own web page away from the LAN.
+        if gateway_interface in protected_devices(self._runner, self._controller_host()):
+            return PortalLogoutResult(
+                applied=False,
+                error=f"guest Log Out off: {uplink_capture_message(gateway_interface, gateway_interface)}",
+            )
         self._gateway = gateway
         changed = False
         steps: tuple[Callable[[], PortalLogoutResult], ...] = (
-            lambda: self._ensure_firewall(gateway, zone),
+            # Before the firewall: it refuses while the uplink is not known.
             self._ensure_opennds,
+            lambda: self._ensure_firewall(gateway, zone),
             lambda: self._ensure_dns(gateway),
         )
         for step in steps:

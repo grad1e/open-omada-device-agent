@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ....application.contracts import PlatformCapabilities
-from .guest_guard import GUARD_DIR, GUARD_PATH, LOGOUT_PORT, guest_guard_script, users_to_router_lines
+from .guest_guard import GUARD_DIR, GUARD_PATH, LOGOUT_PORT, RequiredGuard, guest_guard_script, users_to_router_lines
 from .opennds import protected_devices, uplink_capture_message, uplink_device
 from .uci_radio import assign_radio_bands, usable_channels
 from .uci_syntax import uci_quote
@@ -875,6 +875,7 @@ class OpenWrtStartupBootstrap:
     def _ensure_guest_guard(self, interface: str) -> OpenWrtBootstrapResult:
         """Write and load the nft table that keeps guests off the AP's services."""
         script = guest_guard_script(interface, (self._config.opennds_gateway_port, LOGOUT_PORT))
+        RequiredGuard.script = script
         current = self._runner.run(("cat", GUARD_PATH))
         commands: list[tuple[str, ...]] = []
         if current.returncode != 0 or current.stdout != script:
