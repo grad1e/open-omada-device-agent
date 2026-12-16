@@ -997,7 +997,7 @@ Status: ✅
 
 Off by default. Turn it on with `OMADA_CAP_SSID_CONDITION=true`. It needs `uci` and `ping`. It stays off because most EAPs do not offer it, and how one that does behaves is Unknown.
 
-- The controller counts the option as supported only on an AP whose `ssid` component is 2.22 or later. The SSID editor shows it whatever the APs support (Observed: controller 6.3.0.112 web code). In controller 6.3.0.112's model data only the EAP723, EAP770 and EAP775-Wall report 2.22 (Observed). An EAP225-Outdoor v3 on 5.3.2 reports 2.19 and an EAP650 on 1.3.13 reports 2.16, and the controller lists both this option and Enhanced IoT Connectivity as unsupported on the EAP225 (Observed: lab and home, 2026-12-16). Earlier versions of this page said the EAP225 reports 2.22, which was wrong. With the switch on, the agent reports 2.22 instead of 2.20. The controller then sent the SSID's settings at once (Observed: lab, 6.3.0.112).
+- The controller counts the option as supported only on an AP whose `ssid` component is 2.22 or later. The SSID editor shows it whatever the APs support (Observed: controller 6.3.0.112 web code). TP-Link's release notes list both this option and Enhanced IoT Connectivity as new in EAP653 UR V2 firmware 1.10.1, and in the 1.10.0 pre-release firmware for the EAP650 V2 and V3, EAP650-Desktop, EAP650-Wall V2.20, EAP653, EAP653 UR and EAP603-Outdoor (read 2026-12-16). The notes for the newest US EAP683 UR firmware, 1.4.42, list neither and say it is adapted to controller 6.1. In controller 6.3.0.112's model data only the EAP723, EAP770 and EAP775-Wall report 2.22 (Observed). An EAP225-Outdoor v3 on 5.3.2 reports 2.19 and an EAP650 on 1.3.13 reports 2.16, and the controller lists both this option and Enhanced IoT Connectivity as unsupported on the EAP225 (Observed: lab and home, 2026-12-16). Earlier versions of this page said the EAP225 reports 2.22, which was wrong. With the switch on, the agent reports 2.22 instead of 2.20. The controller then sent the SSID's settings at once (Observed: lab, 6.3.0.112).
 - With the switch off, the agent ignores the option, logs "Conditional SSID Broadcast ignored", and applies the rest of the SET. The SSID then stays on. The controller sends `ssidCondCtrl` also to an AP that does not support it, and an EAP225 answers error 0 (Observed: lab). Before 2026-12-16 the agent refused the whole SET with errcode 1 (Observed: lab Jio, 6.3.0.112).
 - 2.21 also counts as support for [Enhanced IoT Connectivity](#enhanced-iot-connectivity), so it comes with the same switch.
 - Wire format (Observed: lab, 6.3.0.112, 2026-12-10): the SSID item carries `ssidCondCtrl: {ssidCtrlEnable, uplinkTrackType, upDelayTime, downDelayTime}`. Off is sent as `{"ssidCtrlEnable": false}` alone. `uplinkTrackType` 0 is Uplink and 1 is Internet. The delays are in seconds (UI: 10 to 300, default 30).
@@ -1030,7 +1030,7 @@ SSID item `iotEnhancedEn` (SSID editor → Advanced → Enhanced IoT Connectivit
 - What the agent does: it applies those fields as for any SSID. `iotEnhancedEn` itself changes nothing. A SET that has it on together with another band, 802.11r, PMF, Load Balance or ARP-to-Unicast is refused.
 - Validated (lab Jio, 6.3.0.112, 2026-12-16): the SET was applied with error 0 and the SSID was on air.
 - Observed (lab EAP225-Outdoor v3, 2026-12-16): it answers error 0, and its beacons and probe responses are the same with the option on and off. It does not support the option (it reports `ssid` 2.19), so this says nothing about an EAP that does.
-- Unknown: whether an EAP723, EAP770 or EAP775-Wall also changes its radio settings, for example Wi-Fi 6 off. The UI text says devices "adjust their wireless parameters". See [Enhanced IoT Connectivity on a real EAP](#enhanced-iot-connectivity-on-a-real-eap).
+- Unknown: whether an EAP that supports it also changes its radio settings, for example Wi-Fi 6 off. The UI text says devices "adjust their wireless parameters". See [Enhanced IoT Connectivity on a real EAP](#enhanced-iot-connectivity-on-a-real-eap).
 - Not tested: a real smart-home device.
 
 ### Prohibit Wi-Fi Sharing
@@ -2344,7 +2344,7 @@ carries VLANs. Run them on a lab controller, never a production one.
   - The same with the option off on every SSID: all off after 40 s, back after 41 s.
   - With only the controller blocked, all stayed on (3 minutes checked).
   - Inferred: this is how a mesh EAP acts when it has no uplink. The agent does not do it.
-- This needs an EAP723, EAP770 or EAP775-Wall.
+- This needs an EAP whose firmware has the option: for example an EAP653 UR V2 on 1.10.1 or later, an EAP650 V2 or V3 on the 1.10.0 pre-release, or an EAP723, EAP770 or EAP775-Wall that reports `ssid` 2.22.
 - The agent's version is built from the UI text (see [Conditional SSID Broadcast](#conditional-ssid-broadcast)). On such an EAP, try "Uplink" and "Internet": cut the gateway, then only the internet, and time when the SSID goes off and back on against the delays.
 - Capture what the EAP sends to check connectivity, and change the agent's checks to match.
 - Captured 2026-12-13 (Observed: lab EAP225-Outdoor v3, controller 6.3.0.112, Tools → Packet Capture on its wired port, 300 s, PpskTest with Conditional SSID Broadcast on, Internet, Up Delay 41 s, Down Delay 50 s, lab internet up): the EAP225 sent only its controller traffic (TCP 29814), LLDP, IPv6 multicast reports and one ARP reply. It sent no ping, DNS or HTTP, and nothing to its gateway.
@@ -2369,7 +2369,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 ### Enhanced IoT Connectivity on a real EAP
 
-- Needs an EAP723, EAP770 or EAP775-Wall. Make a 2.4 GHz WPA2 SSID with Band Steering, Load Balance and ARP-to-Unicast off.
+- Needs the same EAPs as [Conditional SSID Broadcast Control](#conditional-ssid-broadcast-control). Make a 2.4 GHz WPA2 SSID with Band Steering, Load Balance and ARP-to-Unicast off.
 - From a second AP on the same channel, capture beacons, probe responses and association responses with the option off and on, and compare them (est. 30 min).
 
 ### Radio mapping on other boards
