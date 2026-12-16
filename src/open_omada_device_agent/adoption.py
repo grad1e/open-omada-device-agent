@@ -63,7 +63,7 @@ log = logging.getLogger("open_omada.adoption")
 
 # A controller message with a missing or non-numeric field: answer or skip
 # that message, but keep the session (one bad message must not end the agent).
-_BAD_MESSAGE_ERRORS = (RuntimeError, TypeError, ValueError, KeyError)
+BAD_MESSAGE_ERRORS = (RuntimeError, TypeError, ValueError, KeyError, AttributeError, OverflowError)
 
 
 class AuthenticationRejected(RuntimeError):
@@ -882,7 +882,7 @@ def run_v2_adoption(
                         dump_json=dump_json,
                         services=services,
                     )
-                except _BAD_MESSAGE_ERRORS as exc:
+                except BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring a GET_REQUEST that cannot be answered: %s", exc)
                     continue
                 if get_errcode != CONFIG_OK:
@@ -903,7 +903,7 @@ def run_v2_adoption(
                         dump_json=dump_json,
                         services=services,
                     )
-                except _BAD_MESSAGE_ERRORS as exc:
+                except BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring a NOTIFY_REQUEST that cannot be answered: %s", exc)
                     continue
                 if replied:
@@ -917,7 +917,7 @@ def run_v2_adoption(
                         dump_json=dump_json,
                         services=services,
                     )
-                except _BAD_MESSAGE_ERRORS as exc:
+                except BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring an EVENT_PORTAL_AUTH that cannot be answered: %s", exc)
                     continue
                 if portal_errcode != CONFIG_OK:

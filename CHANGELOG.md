@@ -196,6 +196,14 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A malformed message from another device on the network no longer stops the
+  agent while it looks for a controller or is being adopted. Before, after a
+  few such messages the agent stayed off until the next reboot.
+- A configuration with no usable sequence number or version is refused before
+  anything changes on the AP. Before, it was applied first, and an empty
+  version could remove SSIDs.
+- A controller connection that sends one message very slowly is closed after
+  2 minutes, so the agent reconnects instead of waiting.
 - An SSID with a portal and a VLAN is now refused, and the controller shows the
   error. Before, its clients went on the VLAN and got online with no login
   page. This covers a fixed VLAN, a VLAN from RADIUS and a VLAN on a PPSK key.

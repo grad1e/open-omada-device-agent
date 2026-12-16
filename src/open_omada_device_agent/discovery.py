@@ -10,7 +10,7 @@ from dataclasses import replace
 from collections.abc import Callable
 from typing import Any
 
-from .adoption import AuthenticationRejected, run_v2_adoption
+from .adoption import BAD_MESSAGE_ERRORS, AuthenticationRejected, run_v2_adoption
 from .device_account import move_account
 from .contexts.lifecycle.application import ManagedSessionServices
 from .adapters.inbound.ecsp.protocol import (
@@ -229,6 +229,15 @@ def _run_saved_managed_session(*, dump_tx: bool, services: ManagedSessionService
             pre_sync_failures += 1
             log.warning(
                 "Managed reconnect transport failed before sync (%d/%d): %s",
+                pre_sync_failures,
+                max_failures,
+                exc,
+            )
+        except BAD_MESSAGE_ERRORS as exc:
+            # A garbled reply before the sync must not end the agent.
+            pre_sync_failures += 1
+            log.error(
+                "Managed reconnect got a malformed message (%d/%d): %r",
                 pre_sync_failures,
                 max_failures,
                 exc,
@@ -544,7 +553,7 @@ def _run_cycle(
                             "Managed rediscovery authentication rejected: %s; continuing discovery",
                             exc,
                         )
-                    except (EOFError, ConnectionError, OSError, RuntimeError) as exc:
+                    except (EOFError, OSError, *BAD_MESSAGE_ERRORS) as exc:
                         log.info(
                             "Controller has not rebuilt managed context yet (%s); continuing UDP rediscovery",
                             exc,
@@ -590,7 +599,7 @@ def _run_cycle(
 
             try:
                 adopt_port = _adopt_port(body, services.settings.manage_port)
-            except (TypeError, ValueError) as exc:
+            except (TypeError, ValueError, OverflowError) as exc:
                 log.warning("Ignoring PRE_ADOPT_REQUEST from %s: %s", addr, exc)
                 continue
 
@@ -663,6 +672,17 @@ def _run_cycle(
                 pre_adopt_dedup.attempt_finished(time.monotonic())
                 log.error(
                     "Could not open the adoption connection to %s:%d: %s Keeping discovery alive.",
+                    controller_host,
+                    adopt_port,
+                    exc,
+                )
+                next_send = 0.0
+                continue
+            except BAD_MESSAGE_ERRORS as exc:
+                # Any host can send PRE_ADOPT and then a garbled reply.
+                pre_adopt_dedup.attempt_finished(time.monotonic())
+                log.error(
+                    "Malformed message from %s:%d during adoption: %r Keeping discovery alive.",
                     controller_host,
                     adopt_port,
                     exc,

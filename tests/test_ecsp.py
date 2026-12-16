@@ -122,3 +122,33 @@ def test_frame_that_never_completes_ends_the_session(monkeypatch):
     finally:
         receiver.close()
         sender.close()
+
+
+def test_numbers_that_are_not_finite_are_refused():
+    import struct
+
+    import pytest
+
+    from open_omada_device_agent.adapters.inbound.ecsp.protocol import decode_frame
+
+    for number in (b"1e999", b"-1e999", b"Infinity", b"NaN"):
+        payload = b'{"body": {"adoptPort": ' + number + b"}}"
+        with pytest.raises(ValueError):
+            decode_frame(struct.pack("!I", len(payload)) + payload)
+
+
+def test_frame_sent_a_byte_at_a_time_ends_at_the_deadline(monkeypatch):
+    import pytest
+
+    from open_omada_device_agent.adapters.inbound.ecsp import protocol
+
+    class Trickle:
+        def recv(self, _size):
+            clock[0] += 10
+            return b"x"
+
+    clock = [0.0]
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: clock[0])
+    with pytest.raises(ConnectionError, match="too long"):
+        protocol.recv_exact(Trickle(), 1000)
+    assert clock[0] <= protocol.FRAME_DEADLINE + 10

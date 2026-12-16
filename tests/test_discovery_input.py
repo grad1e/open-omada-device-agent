@@ -78,6 +78,7 @@ PRE_ADOPT = int(discovery.MessageType.PRE_ADOPT_REQUEST)
         {"header": {"type": PRE_ADOPT}, "body": {"adoptPort": "x"}},
         {"header": {"type": PRE_ADOPT}, "body": {"adoptPort": [29814]}},
         {"header": {"type": PRE_ADOPT}, "body": {"adoptPort": 70000}},
+        {"header": {"type": PRE_ADOPT}, "body": {"adoptPort": float("inf")}},
     ],
 )
 def test_datagram_with_wrong_json_types_is_dropped(monkeypatch, message):
@@ -114,5 +115,18 @@ def test_failed_adoption_connect_keeps_discovery_running(monkeypatch, error):
 
     frame = encode_frame({"header": {"type": PRE_ADOPT}, "body": {"adoptPort": 29814}})
     _run(monkeypatch, [frame], adopt)
+
+    assert attempts == [1]
+
+
+@pytest.mark.parametrize("error", [ValueError("bad length"), TypeError("boom"), AttributeError("boom")])
+def test_garbled_reply_during_adoption_keeps_discovery_running(monkeypatch, error):
+    attempts = []
+
+    def adopt(**_kwargs):
+        attempts.append(1)
+        raise error
+
+    _run(monkeypatch, [encode_frame({"header": {"type": PRE_ADOPT}, "body": {"adoptPort": 29814}})], adopt)
 
     assert attempts == [1]
