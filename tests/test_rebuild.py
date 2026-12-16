@@ -197,6 +197,23 @@ def test_managed_reconnect_rebuilds_instead_of_negotiating(controller):
     assert saved.components == ("c=1",)
 
 
+def test_a_new_session_asks_about_waiting_guests_again(controller):
+    class Queries:
+        started = 0
+
+        def session_started(self):
+            self.started += 1
+
+        def __call__(self):
+            return []
+
+    controller(rebuild_reply=REBUILD_BODY)
+    services = _services()
+    services.portal_queries = Queries()
+    _run(services)
+    assert services.portal_queries.started == 1
+
+
 def test_rebuild_failure_negotiates_on_the_next_reconnect(controller):
     fake = controller(rebuild_reply=REBUILD_BODY, rebuild_error=-1)
     with pytest.raises(rebuild.RebuildFailed):

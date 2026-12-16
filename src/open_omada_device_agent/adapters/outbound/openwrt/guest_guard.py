@@ -78,17 +78,27 @@ def guest_guard_script(interface: str, tcp_ports: tuple[int, ...]) -> str:
     return replace_table_script("inet", GUARD_TABLE, build_guest_guard_table(interface, tcp_ports))
 
 
+class RequiredGuard:
+    """The rules bootstrap wants loaded, kept for when the file is not there."""
+
+    script: str | None = None
+
+
 def ensure_guest_guard_loaded(runner: CommandRunner) -> str | None:
     """Load the guard table if it should be there and is not; the error if that fails.
 
-    Called before openNDS is started. No file means bootstrap set no guard up
-    (an openNDS the user configured), so there is nothing to check.
+    Called before openNDS is used. With no file and nothing required by
+    bootstrap, the user set openNDS up, so there is nothing to check.
     """
     if runner.run(["nft", "list", "table", "inet", GUARD_TABLE]).returncode == 0:
         return None
-    if runner.run(["cat", GUARD_PATH]).returncode != 0:
+    if RequiredGuard.script is not None:
+        # The file may be missing or unreadable (flash full).
+        result = runner.run(["nft", "-f", "-"], input_text=RequiredGuard.script)
+    elif runner.run(["cat", GUARD_PATH]).returncode != 0:
         return None
-    result = runner.run(["nft", "-f", GUARD_PATH])
+    else:
+        result = runner.run(["nft", "-f", GUARD_PATH])
     if result.returncode == 0:
         return None
     detail = (result.stderr or result.stdout or "nft failed").strip()

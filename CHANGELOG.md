@@ -196,6 +196,15 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A portal SSID on a VLAN that an older agent set up is now removed also when
+  it has a password. Before, only open ones were, and guests of the others got
+  online with no login page.
+- The portal is refused when the rules that keep guests off the AP are not
+  loaded, also when their file could not be saved or openNDS already runs.
+- Guest Log Out checks for the uplink before it changes the firewall. On an
+  uplink bridge it could take the AP's own web page away from the LAN.
+- A guest login that is over by the controller's own clock no longer gets a
+  full session.
 - An IP Settings or management VLAN change made before an agent restart is
   still checked after it, and a second change waits until the first is kept or
   undone. Before, the second one could bring the bad address back.

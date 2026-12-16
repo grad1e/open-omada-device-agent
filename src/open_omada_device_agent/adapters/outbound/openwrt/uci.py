@@ -48,6 +48,7 @@ from .uci_security import (
     SECURITY_PPSK_WITHOUT_RADIUS,
     SECURITY_WPA_ENTERPRISE,
     PPSK_ACTIVE_OPTION,
+    PPSK_IFACE_OPTION,
     PPSK_PROFILE_OPTION,
     _ppsk_lines,
     ppsk_station_lines,
@@ -353,7 +354,9 @@ class OpenWrtUciAdapter:
         capabilities: PlatformCapabilities,
         errors: Sequence[str],
     ) -> ReconciliationResult:
-        """Refuse the SET, but first remove open SSIDs it refuses for security.
+        """Refuse the SET, but first remove SSIDs it refuses for security.
+
+        That is an open SSID, or a portal SSID whose clients skip the portal.
 
         Before securityMode was checked, an SSID the agent cannot secure
         (WPA-Enterprise, PPSK, OWE, WPA-Personal without a key) was written as
@@ -380,24 +383,47 @@ class OpenWrtUciAdapter:
             log.warning("uci show wireless failed; cannot check refused SSIDs for open sections")
             return ReconciliationResult(applied=False, changed=False, error=error)
         wireless_state = parse_uci_show(result.stdout)
-        stale = sorted(section for section in refused if _open_agent_ssid(wireless_state.get(section, {})))
+        portal_on_vlan = {_wlan_section(wlan) for wlan in _active_wlans(update, capabilities) if _portal_vlan_errors(wlan)}
+        stale = sorted(
+            section
+            for section in refused
+            if _open_agent_ssid(wireless_state.get(section, {}))
+            # With a password too: its clients are online with no login page.
+            or (section in portal_on_vlan and self._bypasses_portal(section, wireless_state))
+        )
         if not stale:
             return ReconciliationResult(applied=False, changed=False, error=error)
         lines = [f"delete wireless.{section}" for section in stale]
+        lines.extend(stale_ppsk_station_lines(wireless_state, set(stale)))
         lines.append("commit wireless")
         batch = run_uci_batch(self._runner, lines)
         if batch.returncode != 0:
             detail = (batch.stderr or batch.stdout or "uci batch failed").strip()
-            log.warning("Could not remove open SSID sections %s: %s", ", ".join(stale), detail)
+            log.warning("Could not remove SSID sections %s: %s", ", ".join(stale), detail)
             return ReconciliationResult(applied=False, changed=False, error=error, command_count=len(lines))
-        log.warning("Removed open SSID sections %s: their SSIDs are refused for security", ", ".join(stale))
+        log.warning("Removed SSID sections %s: their SSIDs are refused for security", ", ".join(stale))
         if detail := self._reload():
-            log.warning("wifi reload after removing open SSIDs failed: %s", detail)
+            log.warning("wifi reload after removing SSIDs failed: %s", detail)
         return ReconciliationResult(
             applied=False,
             changed=True,
-            error=f"{error}; removed the open SSID left by an earlier apply",
+            error=f"{error}; removed the SSID left by an earlier apply",
             command_count=len(lines),
+        )
+
+    def _bypasses_portal(self, section: str, wireless_state: WirelessState) -> bool:
+        """Whether clients of this SSID land anywhere but on the portal network."""
+        options = wireless_state.get(section, {})
+        if options.get(".type") != "wifi-iface" or options.get("openomada_managed") != "1":
+            return False
+        return (
+            options.get("network") != self._portal_network
+            or options.get("dynamic_vlan", "0") != "0"
+            or "dynamic_vlan=1" in options.get("hostapd_bss_options", "")
+            or any(
+                station.get(".type") == "wifi-station" and station.get(PPSK_IFACE_OPTION) == section and station.get("vid")
+                for station in wireless_state.values()
+            )
         )
 
     def condition_tick(self, decide: Callable[[str, Mapping[str, str]], bool | None]) -> bool:

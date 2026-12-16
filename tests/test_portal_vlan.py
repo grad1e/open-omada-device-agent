@@ -89,3 +89,32 @@ def test_open_portal_ssid_an_older_agent_put_on_a_vlan_is_removed():
     result = _apply(runner, portal=True, vlanId=30)
     assert not result.applied
     assert "delete wireless.openomada_2g_1" in runner.batches[0]
+
+
+PSK_SECTION = OLD_SECTION.replace("encryption='none'", "encryption='psk2'")
+PSK = {"securityMode": 3, "pskVer": 2, "pskCipher": 3, "pskKey": "made-up-key-1"}
+
+
+def test_portal_ssid_with_a_password_on_a_vlan_is_removed():
+    runner = Runner(RADIOS + PSK_SECTION)
+    result = _apply(runner, portal=True, vlanId=30, **PSK)
+    assert not result.applied and result.changed
+    assert "delete wireless.openomada_2g_1\n" in runner.batches[0]
+
+
+def test_portal_ssid_with_a_ppsk_key_on_a_vlan_is_removed_with_its_keys():
+    station = "wireless.openomada_ppsk_2g_1_0"
+    runner = Runner(
+        RADIOS + PSK_SECTION.replace("openomada_vlan30", "guest")
+        + f"{station}=wifi-station\n{station}.openomada_managed='1'\n"
+        f"{station}.openomada_iface='openomada_2g_1'\n{station}.vid='20'\n"
+    )
+    _apply(runner, portal=True, vlanId=30, **PSK)
+    assert "delete wireless.openomada_2g_1\n" in runner.batches[0]
+    assert f"delete {station}" in runner.batches[0]
+
+
+def test_a_working_portal_ssid_stays_when_a_vlan_is_refused():
+    runner = Runner(RADIOS + PSK_SECTION.replace("openomada_vlan30", "guest"))
+    assert not _apply(runner, portal=True, vlanId=30, **PSK).applied
+    assert runner.batches == []

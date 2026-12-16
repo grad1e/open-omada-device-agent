@@ -292,7 +292,29 @@ def test_opennds_on_the_uplink_is_never_started_for_log_out():
     assert not result.applied
     assert "guest Log Out off" in result.error
     assert not runner.ran("/etc/init.d/opennds", "restart")
-    assert not any("opennds" in batch for batch in runner.batches())
+    assert runner.batches() == []  # the firewall neither
+
+
+def test_nothing_is_written_while_the_uplink_is_not_known():
+    runner = FakeRunner()
+    runner.uplink = ""
+    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest")
+    assert not result.applied and "guest Log Out off" in result.error
+    assert runner.batches() == []
+
+
+def test_all_guests_together_have_a_limit(monkeypatch):
+    monkeypatch.setattr(portal_logout, "MAX_REQUESTS", 2)
+    server = _serving(monkeypatch)
+    idle = [socket.create_connection(server.server_address, timeout=5) for _ in range(2)]
+    try:
+        with socket.create_connection(server.server_address, timeout=5) as third:
+            assert third.recv(1) == b""  # closed at once, below the limit per guest
+    finally:
+        for connection in idle:
+            connection.close()
+        server.shutdown()
+        server.server_close()
 
 
 def _serving(monkeypatch, timeout=10):

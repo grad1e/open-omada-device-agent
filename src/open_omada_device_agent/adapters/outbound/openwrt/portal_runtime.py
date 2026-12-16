@@ -68,7 +68,8 @@ class OpenWrtPortalRuntime:
         the portal SSID broadcasting with nothing enforcing the portal.
         """
         if capabilities.has_opennds and _needs_portal_runtime(update, capabilities):
-            return self._opennds().uplink_capture_error()
+            opennds = self._opennds()
+            return opennds.uplink_capture_error() or opennds.guest_guard_error()
         return None
 
     def reconcile(
