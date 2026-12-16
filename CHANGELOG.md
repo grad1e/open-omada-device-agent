@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The agent restarts openNDS when it has not answered for 2 minutes, so new
+  guests can log in again. It does this at most every 10 minutes.
 - Enhanced IoT Connectivity on an SSID is accepted instead of refused. It comes
   with `OMADA_CAP_SSID_CONDITION=true`, so it is off by default. The agent
   applies the options the controller turns off for it and changes nothing else.

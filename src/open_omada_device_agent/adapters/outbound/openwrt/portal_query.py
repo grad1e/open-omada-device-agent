@@ -6,6 +6,8 @@ when a client joins a portal SSID. The controller answers with type 128
 example on another AP (Observed: home EAP650s, Controller 6.3.0.112,
 2026-12-12). The agent already applies that answer to openNDS. This module
 finds the guests to ask about: clients openNDS holds at the portal.
+
+It is also where the agent notices that openNDS is stuck, and restarts it.
 """
 from __future__ import annotations
 
@@ -16,6 +18,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .command_runner import TIMED_OUT, CommandRunner, SubprocessRunner
+from .opennds import OpenNdsPortalResult
 from .packet_capture import _IW_FREQ, _IW_INTERFACE, _IW_SSID, iw_unescape, radio_id_for
 
 log = logging.getLogger("open_omada.portal_query")
@@ -27,6 +30,16 @@ COMMAND_SECONDS = 5.0
 # How long to leave openNDS alone after it did not answer. Without this, the
 # session loop would spend most of its time waiting for it.
 STUCK_SECONDS = 60.0
+# ndsctl's exit code for "ndsctl thread is busy". Another ndsctl call causes it
+# for a moment; a stuck openNDS keeps giving it (Observed: openNDS 10.3.1).
+# "not running" is 3 and does not count as stuck.
+NDSCTL_BUSY = 4
+# A restart can log guests out, so openNDS must fail every check for this long
+# first, and at least this many of them.
+RESTART_AFTER_SECONDS = 120.0
+RESTART_AFTER_FAILURES = 3
+# Shortest time between two restarts, for an openNDS that gets stuck again.
+RESTART_INTERVAL_SECONDS = 600.0
 
 
 def omada_mac(mac: str) -> str:
@@ -98,6 +111,7 @@ class PortalJoinWatch:
         *,
         clock: Callable[[], float] = time.monotonic,
         interval: float = CHECK_SECONDS,
+        restart: Callable[[], OpenNdsPortalResult] | None = None,
     ) -> None:
         # Runs in the session loop, so a stuck ndsctl or iw must not hold
         # back INFORMs for long.
@@ -106,6 +120,10 @@ class PortalJoinWatch:
         self._interval = interval
         self._next_check = 0.0
         self._asked: set[str] = set()
+        self._restart = restart
+        self._failures = 0
+        self._failing_since = 0.0
+        self._next_restart = 0.0
 
     def __call__(self) -> list[dict[str, Any]]:
         now = self._clock()
@@ -123,7 +141,10 @@ class PortalJoinWatch:
         if result.returncode == TIMED_OUT:
             log.warning("openNDS does not answer; next portal check in %g s", STUCK_SECONDS)
             self._next_check = self._clock() + STUCK_SECONDS
+        if result.returncode in (TIMED_OUT, NDSCTL_BUSY):
+            self._restart_if_stuck()
             return []
+        self._failures = 0
         waiting = waiting_clients(result.stdout) if result.returncode == 0 else set()
         self._asked &= waiting
         new = waiting - self._asked
@@ -147,3 +168,27 @@ class PortalJoinWatch:
                 ", ".join(query["mac"] for query in queries),
             )
         return queries
+
+    def _restart_if_stuck(self) -> None:
+        now = self._clock()
+        if self._failures == 0:
+            self._failing_since = now
+        self._failures += 1
+        if (
+            self._restart is None
+            or self._failures < RESTART_AFTER_FAILURES
+            or now - self._failing_since < RESTART_AFTER_SECONDS
+            or now < self._next_restart
+        ):
+            return
+        log.warning(
+            "openNDS has not answered for %d s; restarting it", now - self._failing_since
+        )
+        self._failures = 0
+        self._next_restart = now + RESTART_INTERVAL_SECONDS
+        result = self._restart()
+        if not result.applied:
+            log.warning("openNDS not restarted: %s", result.error)
+        elif not result.changed:
+            log.info("openNDS answers again; not restarted")
+        self._next_check = self._clock() + self._interval

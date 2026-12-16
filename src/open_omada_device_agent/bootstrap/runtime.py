@@ -83,7 +83,7 @@ from ..adapters.outbound.openwrt.telemetry import (
     collect_openwrt_wireless_clients,
     collect_openwrt_wireless_inform,
 )
-from ..adapters.outbound.openwrt.opennds import collect_opennds_clients
+from ..adapters.outbound.openwrt.opennds import OpenNdsPortalAdapter, collect_opennds_clients
 
 
 log = logging.getLogger("open_omada.bootstrap")
@@ -442,7 +442,9 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ),
         get_handlers=get_handlers,
         portal_queries=(
-            PortalJoinWatch()
+            PortalJoinWatch(
+                restart=OpenNdsPortalAdapter(controller_host=controller_host).ensure_running
+            )
             if capabilities.has_opennds and capabilities.supports_portal
             else None
         ),
