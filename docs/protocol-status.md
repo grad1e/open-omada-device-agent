@@ -59,7 +59,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Client operations and rate limits | ✅ `ubus` and nftables; rate limits on by default when the kernel accepts the table | [Client operations](#client-operations) |
 | LED enable/disable/locate | ✅ Optional sysfs adapter; state survives Locate and agent restarts | [LED config](#led-config) |
 | FORGET / forget-no-reset response | ✅ Working | [FORGET](#forget) |
-| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest Log Out works (Validated: Jio, voucher portal) | [Captive portal](#captive-portal) |
+| Captive portal sessions/enforcement | 🟡 openNDS on a routed guest network, which the agent can build itself (`OMADA_OPENWRT_BOOTSTRAP_GUEST`, on in the setup wizard); controller built-in portal and External Portal redirects, free-policy walled garden, session length and client auth state are wired; guest logins by voucher, local user and RADIUS work, and so does guest Log Out (Validated: Jio) | [Captive portal](#captive-portal) |
 | `GET_REQUEST` | ✅ Answers `pktCapStatus` (Packet Capture). Any other key gets an unsupported reply | [GET](#get) |
 | Notify families | ✅ Replies that the subject is unsupported. The controller sent none to an AP in four days of lab logs | [NOTIFY](#notify) |
 | Report family | 🚧 Envelope and protobuf DTOs identified; `reportData` serializer not implemented | [REPORT](#report) |
@@ -941,6 +941,7 @@ Status: 🟡
 - The portal page is on the controller's portal port. SYSTEM_NEGOTIATION carries it in `controllerSetting` as `portalHttpPort` and `portalHttpsPort` (Observed: 18088 and 18843 from a Docker controller, home, 6.3.0.112, 2026-12-12). The agent saves both with its session state and uses them for the openNDS redirect. Before, it always used 8088, and a phone on a Jio got "connection refused" from the controller.
 - The SET that adds a portal SSID carries only the SSID, with no portal policy or portal list (Observed: home, Controller 6.3.0.112, 2026-12-12). A full sync with no portal SSID leaves openNDS alone. So after a move to a new controller, openNDS kept the redirect to the old one. The agent now keeps the portal policy from the last full sync and rebuilds openNDS with the current controller when a portal SSID arrives (unit test; hardware check below).
 - Validated (home Jio, Controller 6.3.0.112 in Docker, 2026-12-12, No Authentication portal, one phone): the phone joined the portal SSID on a Jio, saw the controller's portal page, logged in, and browsed. openNDS marked it Authenticated, and the controller's `EVENT_PORTAL_AUTH` reached the agent. This needed the two fixes above.
+- Validated (lab Jio, Controller 6.3.0.112, 2026-12-16, one Android phone): a Hotspot portal with Voucher, Local User and RADIUS on one open SSID. The phone logged in with each one and browsed. openNDS got the session length from the controller: 8 hours for the voucher and for RADIUS, and the user's own expiry date for the local user. Not tested with a phone: Simple Password, SMS, Form Auth and LDAP.
 - An External LDAP Server portal arrives as the SSID's `portal` true and `authType` 15, with no `ldap` key (Observed: lab Jio, 2026-12-12). The agent applied it. Not tested with a phone.
 
 #### Guest network
@@ -1910,7 +1911,9 @@ How it was tested (Validated: home Jio .7, 2026-12-12, controller 6.3.0.112, ope
 2. It reached the controller's status page with the Log Out button.
 3. Log Out showed "Logout Successful". The agent got `clientOperation` `[3,3,3,3]`, then `[2]` 2 s later. openNDS then had no logged-in guests. `server.log` had no errors.
 
-Not tested: a RADIUS or local user portal, and a guest who reaches the AP from another subnet.
+Validated again (lab Jio, 2026-12-16, Hotspot portal, Android phone): Log Out worked after a voucher login and after a RADIUS login. After a local user login the controller's Log Out page opened, but Log Out was not pressed before an agent restart, so that guest was logged out with Unauthorize. With HTTPS refused, the browser went on to HTTP after 1.0 s instead of about 7 s.
+
+Not tested: a guest who reaches the AP from another subnet.
 
 What is left: nothing. `l3Access` is not needed, see [Speed test and L3 accessibility](#speed-test-and-l3-accessibility).
 
