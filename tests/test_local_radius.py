@@ -251,9 +251,10 @@ def test_settings_are_read_again_only_when_the_file_changed(serve, tmp_path):
 
 
 def test_a_silent_server_is_left_after_one_try(serve):
-    port = _free_port()
     now = [0.0]
     with _udp(0.1) as silent, _udp() as backup, _udp() as hostapd:
+        # Picked after the sockets above, so none of them can get this port.
+        port = _free_port()
         real = {"192.0.2.10": silent, "192.0.2.11": backup}
 
         def connect(address):
