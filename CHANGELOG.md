@@ -196,6 +196,14 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An IP Settings or management VLAN change is now rolled back even when the
+  agent stops right after saving it. Before, the AP could stay cut off until it
+  was rebooted.
+- Such a change is kept only when the network reload worked and the AP really
+  runs the new settings, not just when the controller still answers.
+- A second, different IP or VLAN change sent while one is being checked now
+  fails in the controller. Before, it was dropped and shown as applied.
+- The saved copies of the network and Wi-Fi config are readable by root only.
 - The guest Log Out page takes at most 4 connections per guest and 32 in all,
   and closes each one after 10 seconds. Before, one guest could open any number
   and slow the agent down.

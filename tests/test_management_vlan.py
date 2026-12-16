@@ -154,6 +154,7 @@ def _adapter(tmp_path: Path, runner, scheduled, spawned, reachable=True):
         state_dir=tmp_path / "state",
         runtime_dir=tmp_path / "run",
         boot_id=lambda: "boot-1",
+        watchdog_alive=lambda token: False,
         confirm_timeout=60,
         on_address_changed=lambda: resets.append(clock[0]),
     )
@@ -179,7 +180,7 @@ def test_adapter_applies_with_the_ip_settings_rollback(tmp_path):
     assert ["wifi", "reload"] in runner.calls
     (script,) = spawned
     # The watchdog puts the wireless config back too.
-    assert f"cp '{tmp_path / 'state'}/wireless." in script and "wifi reload" in script
+    assert f"cat '{tmp_path / 'state'}/wireless." in script and "wifi reload" in script
     # The address moved to another VLAN, so the session starts again.
     assert adapter.resets
 

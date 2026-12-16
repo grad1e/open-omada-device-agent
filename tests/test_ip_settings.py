@@ -10,8 +10,11 @@ from open_omada_device_agent.adapters.outbound.openwrt.capabilities import (
 )
 from open_omada_device_agent.adapters.outbound.openwrt.ip_settings import (
     OpenWrtIpSettings,
+    _durable_copy,
+    _watchdog_running,
     build_ip_batch,
     current_lan_setting,
+    interface_is_live,
     lan_setting_report,
     parse_interface_show,
     validate_lan_setting,
@@ -183,6 +186,7 @@ def _adapter(tmp_path: Path, runner, *, reachable, scheduled):
         state_dir=tmp_path / "state",
         runtime_dir=tmp_path / "run",
         boot_id=lambda: "boot-1",
+        watchdog_alive=lambda token: False,
         confirm_timeout=60,
         on_address_changed=lambda: resets.append(clock.now),
     )
@@ -226,7 +230,17 @@ def test_unreachable_controller_leaves_rollback_to_the_watchdog(tmp_path):
     assert len(adapter.resets) == 2 and adapter.resets[1] >= 60
 
 
-def test_failed_batch_reverts_without_watchdog_or_reload(tmp_path):
+def _run_script(script, reload="true"):
+    """Run a watchdog script for real, with ``reload`` in place of the reload commands."""
+    import re
+    import subprocess
+
+    script = re.sub(r"^sleep \d+", "sleep 0", script).replace("sleep 5", "sleep 0")
+    script = script.replace("/etc/init.d/network reload", reload).replace("wifi reload", "true")
+    subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
+
+
+def test_failed_batch_reverts_without_reload(tmp_path):
     runner = _Runner(batch_rc=1)
     scheduled = []
     adapter, spawned = _adapter(tmp_path, runner, reachable=True, scheduled=scheduled)
@@ -236,7 +250,12 @@ def test_failed_batch_reverts_without_watchdog_or_reload(tmp_path):
 
     assert ["uci", "revert", "network"] in runner.calls
     assert ["/etc/init.d/network", "reload"] not in runner.calls
-    assert spawned == []
+    # The watchdog already runs, but finds no note and leaves the config alone.
+    network = tmp_path / "network"
+    network.write_text("config interface 'lan'  # later\n")
+    _run_script(spawned[0])
+    assert network.read_text().endswith("# later\n")
+    assert not (tmp_path / "run" / "rolled-back").exists()
 
 
 class _SavedThenFailedRunner(_Runner):
@@ -268,7 +287,12 @@ def test_a_failed_batch_puts_back_a_config_it_already_saved(tmp_path):
 
     assert (tmp_path / "network").read_text() == "config interface 'lan'\n"
     assert ["/etc/init.d/network", "reload"] not in runner.calls
-    assert spawned == []
+    # The watchdog already runs, but finds no note and leaves the config alone.
+    network = tmp_path / "network"
+    network.write_text("config interface 'lan'  # later\n")
+    _run_script(spawned[0])
+    assert network.read_text().endswith("# later\n")
+    assert not (tmp_path / "run" / "rolled-back").exists()
     assert not list((tmp_path / "state").glob("pending.*"))
 
 
@@ -365,9 +389,7 @@ def test_failed_schedule_does_not_block_later_changes(tmp_path):
     assert adapter.reconcile(_static(), _caps()).changed and len(scheduled) == 1
 
 
-def _run_watchdog(tmp_path, network_config):
-    import subprocess
-
+def _run_watchdog(tmp_path, network_config, reload="true"):
     from open_omada_device_agent.adapters.outbound.openwrt.ip_settings import _watchdog_script
 
     rollback = tmp_path / "network.backup"
@@ -383,7 +405,7 @@ def _run_watchdog(tmp_path, network_config):
         note=tmp_path / "pending",
     )
     (tmp_path / "pending").write_text("fingerprint=abc123\n")
-    subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
+    _run_script(script, reload)
     return rollback, rejected
 
 
@@ -471,19 +493,163 @@ def test_reboot_then_reachable_controller_keeps_the_change(tmp_path):
     assert adapter.resets == []
 
 
-def test_recovery_skips_this_boots_change_and_cleans_confirmed_ones(tmp_path):
+def test_recovery_leaves_a_change_whose_watchdog_still_runs(tmp_path):
     adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-0")
-    assert adapter.recover_after_reboot() == 0  # watchdog still running
+    adapter._watchdog_alive = lambda token: token == "abc"
+    assert adapter.recover_after_reboot() == 0
     assert (tmp_path / "state" / "pending.abc").exists()
 
-    adapter._boot_id = lambda: ""
-    assert adapter.recover_after_reboot() == 0  # cannot tell a restart from a reboot
-
     (tmp_path / "state" / "confirmed.abc").touch()
-    adapter._boot_id = lambda: "boot-2"
+    adapter._watchdog_alive = lambda token: False
     assert adapter.recover_after_reboot() == 0
     assert list((tmp_path / "state").iterdir()) == []
     assert spawned == [] and scheduled == []
+
+
+@pytest.mark.parametrize("boot", ["boot-0", ""])
+def test_recovery_in_the_same_boot_guards_a_change_without_a_watchdog(tmp_path, boot):
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=True, boot=boot)
+
+    assert adapter.recover_after_reboot() == 1
+    scheduled[0]()
+
+    assert len(spawned) == 1
+    # The agent may have stopped before the reload, so it runs now.
+    assert ["/etc/init.d/network", "reload"] in adapter._runner.calls
+    assert (tmp_path / "state" / "confirmed.abc").exists()
+
+
+def test_watchdog_starts_before_the_change_is_committed(tmp_path):
+    order = []
+
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args[:3] == ["uci", "-q", "batch"]:
+                order.append("commit")
+                raise SystemExit  # the agent dies here
+            return super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter._spawn = lambda script: (order.append("watchdog"), spawned.append(script))
+    adapter.reconcile(_static(), _caps())
+    with pytest.raises(SystemExit):
+        scheduled[0]()
+    assert order == ["watchdog", "commit"]
+
+    network = tmp_path / "network"
+    network.write_text("config interface 'lan'  # new\n")
+    _run_script(spawned[0])
+    assert network.read_text() == "config interface 'lan'\n"
+
+
+def test_watchdog_that_does_not_start_leaves_the_config_alone(tmp_path):
+    def broken(script):
+        raise OSError("no memory")
+
+    runner, scheduled = _Runner(), []
+    adapter, _ = _adapter(tmp_path, runner, reachable=True, scheduled=scheduled)
+    adapter._spawn = broken
+    adapter.reconcile(_static(), _caps())
+    with pytest.raises(OSError):
+        scheduled[0]()
+    assert runner.batch is None
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_watchdog_keeps_the_copy_when_the_reload_fails(tmp_path):
+    network = tmp_path / "network"
+    network.write_text("config interface 'lan'  # new\n")
+    rollback, rejected = _run_watchdog(tmp_path, network, reload="false")
+    assert network.read_text().endswith("# old\n")
+    assert rejected.exists()
+    assert rollback.exists() and (tmp_path / "pending").exists()
+
+
+def test_failed_reload_is_run_again_before_the_change_is_confirmed(tmp_path):
+    class Runner(_Runner):
+        failures = 2
+
+        def run(self, args, *, input_text=None):
+            if args == ["/etc/init.d/network", "reload"] and self.failures:
+                self.failures -= 1
+                self.calls.append(list(args))
+                return CommandResult(1, "", "no ubus")
+            return super().run(args, input_text=input_text)
+
+    runner, scheduled = Runner(), []
+    adapter, _ = _adapter(tmp_path, runner, reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert runner.calls.count(["/etc/init.d/network", "reload"]) == 3
+    assert list((tmp_path / "state").glob("confirmed.*"))
+
+    runner.failures = 1000
+    adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps())
+    for old in (tmp_path / "state").iterdir():
+        old.unlink()
+    scheduled[1]()
+    assert not list((tmp_path / "state").glob("confirmed.*"))
+
+
+def test_change_that_is_not_live_is_not_confirmed(tmp_path):
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args[:2] == ["ubus", "call"]:
+                return CommandResult(0, '{"proto": "static", "ipv4-address": [{"address": "192.0.2.99", "mask": 24}]}')
+            return super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert not list((tmp_path / "state").glob("confirmed.*"))
+
+
+def test_interface_is_live():
+    static = {"proto": "static", "device": "br-lan", "ipaddr": "192.0.2.2", "netmask": "255.255.255.0"}
+    address = {"ipv4-address": [{"address": "192.0.2.2", "mask": 24}]}
+    assert interface_is_live(static, {"proto": "static", "device": "br-lan", **address})
+    assert not interface_is_live(static, {"proto": "dhcp", "device": "br-lan", **address})
+    assert not interface_is_live(static, {"proto": "static", "device": "br-ovlan30", **address})
+    assert not interface_is_live(static, {"proto": "static", "device": "br-lan"})
+    # On the fallback address DHCP has no lease, but the controller can answer.
+    assert interface_is_live({"proto": "dhcp", "device": "br-lan"}, {"up": False, "proto": "dhcp"})
+
+
+def test_another_change_while_one_is_pending_fails_the_set(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    other = adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps())
+    assert not other.applied and "still being checked" in other.error
+    assert len(scheduled) == 1
+
+
+def test_copies_are_for_root_only_and_the_live_file_keeps_its_mode(tmp_path):
+    source = tmp_path / "wireless"
+    source.write_text("new\n")
+    source.chmod(0o644)
+    copy = tmp_path / "copy"
+    _durable_copy(source, copy)
+    assert copy.stat().st_mode & 0o777 == 0o600
+    source.write_text("later\n")
+    _durable_copy(copy, source)
+    assert source.read_text() == "new\n"
+    assert source.stat().st_mode & 0o777 == 0o644
+
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=False, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert (tmp_path / "state").stat().st_mode & 0o777 == 0o700
+
+
+def test_watchdog_running_reads_the_process_list(tmp_path):
+    (tmp_path / "12").mkdir()
+    (tmp_path / "12" / "cmdline").write_bytes(b"/bin/sh\0-c\0sleep 60; if [ -f '/x/confirmed.abc' ]; then\0")
+    assert _watchdog_running("abc", tmp_path)
+    assert not _watchdog_running("def", tmp_path)
 
 
 def test_recovery_without_the_copy_keeps_the_config(tmp_path):
@@ -520,8 +686,6 @@ def _vlan_left_by_reboot(tmp_path, *, wireless_copy=True):
 
 
 def test_reboot_puts_back_the_management_vlan_wireless_copy(tmp_path):
-    import subprocess
-
     adapter, spawned, scheduled = _vlan_left_by_reboot(tmp_path)
     network = tmp_path / "network"
     network.write_text("config interface 'lan'  # new\n")
@@ -532,7 +696,7 @@ def test_reboot_puts_back_the_management_vlan_wireless_copy(tmp_path):
     assert "wireless.abc" in script and "wifi reload" in script
 
     # Run the watchdog for real: both files go back and every note is removed.
-    subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
+    _run_script(script)
     state = tmp_path / "state"
     assert network.read_text().endswith("# old\n")
     assert (tmp_path / "wireless").read_text() == "config wifi-iface 'old'\n"
