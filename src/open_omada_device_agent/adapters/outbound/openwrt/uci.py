@@ -335,6 +335,7 @@ class OpenWrtUciAdapter:
             _wlan_section(wlan)
             for wlan in _active_wlans(update, capabilities)
             if _security_mode_errors(wlan, capabilities, controller_host)
+            or _portal_vlan_errors(wlan)
             or mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled, controller_host=controller_host)
         }
         if not refused:
@@ -591,6 +592,7 @@ def validate_update(
             errors.append("SSID VLAN requested but platform capability is disabled")
         errors.extend(_vlan_pool_errors(wlan, capabilities))
         errors.extend(_dynamic_vlan_errors(wlan, capabilities))
+        errors.extend(_portal_vlan_errors(wlan))
         option82 = wlan.vlan.dhcp_option82
         if option82 is not None and option82.enabled:
             if not capabilities.supports_option82:
@@ -661,6 +663,25 @@ def _vlan_pool_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities)
     if _owe_transition(wlan, capabilities):
         return [f"SSID {wlan.name!r}: a VLAN pool together with OWE transition is not supported"]
     return []
+
+
+def _portal_vlan_errors(wlan: WirelessNetwork) -> list[str]:
+    """Refuse a portal SSID whose clients would land on a VLAN.
+
+    openNDS only listens on the portal network. A client on a VLAN bridge
+    never meets it, so it would be online with no login page.
+    """
+    if not wlan.portal.enabled:
+        return []
+    if wlan.vlan.vlan_id is not None:
+        source = f"VLAN {wlan.vlan.vlan_id}"
+    elif _dynamic_vlan(wlan) and wlan.security.security_mode != SECURITY_PPSK_WITHOUT_RADIUS:
+        source = "a VLAN from RADIUS"
+    elif any(key.vlan for key in wlan.security.ppsk_keys):
+        source = "a VLAN on a PPSK key"
+    else:
+        return []
+    return [f"SSID {wlan.name!r}: {source} together with a portal is not supported"]
 
 
 def _asks_radius_about_mac(options: Mapping[str, str]) -> bool:

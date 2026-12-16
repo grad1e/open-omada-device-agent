@@ -196,6 +196,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An SSID with a portal and a VLAN is now refused, and the controller shows the
+  error. Before, its clients went on the VLAN and got online with no login
+  page. This covers a fixed VLAN, a VLAN from RADIUS and a VLAN on a PPSK key.
+  An open SSID that an older agent set up this way is removed.
 - The AP keeps reporting to the controller when openNDS stops answering. Before, each report waited 2 minutes for it. The agent now waits at most 10 seconds.
 - The guest Log Out page opens without a delay of about 7 seconds. Browsers try HTTPS first, and the AP dropped that try silently. It now refuses it at once, so the browser goes on to HTTP.
 - An SSID with Conditional SSID Broadcast on no longer makes the agent refuse

@@ -1,0 +1,91 @@
+"""A portal SSID may not put clients on a VLAN: openNDS would never see them."""
+import pytest
+
+from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.uci import OpenWrtUciAdapter
+from open_omada_device_agent.application.contracts import PlatformCapabilities
+from open_omada_device_agent.contexts.wireless.domain import RadioBand
+
+CAPS = PlatformCapabilities(
+    platform="openwrt",
+    has_uci=True,
+    radio_bands=(RadioBand.TWO_G,),
+    max_ssids=4,
+    supports_wlan_config=True,
+    supports_wpa2_psk=True,
+    supports_portal=True,
+    supports_ssid_vlan=True,
+    supports_dynamic_vlan=True,
+    supports_ppsk=True,
+)
+RADIOS = "wireless.radio0=wifi-device\nwireless.radio0.band='2g'\n"
+OLD_SECTION = (
+    "wireless.openomada_2g_1=wifi-iface\n"
+    "wireless.openomada_2g_1.openomada_managed='1'\n"
+    "wireless.openomada_2g_1.network='openomada_vlan30'\n"
+    "wireless.openomada_2g_1.encryption='none'\n"
+)
+
+
+class Runner:
+    def __init__(self, show=RADIOS):
+        self.show = show
+        self.batches = []
+
+    def run(self, args, *, input_text=None):
+        if list(args[:3]) == ["uci", "-q", "show"]:
+            return CommandResult(0, self.show, "")
+        if list(args) == ["uci", "-q", "batch"]:
+            self.batches.append(input_text)
+        return CommandResult(0, "", "")
+
+
+def _apply(runner, **ssid):
+    item = {"index": 1, "id": 1, "ssidName": "guest-lab", "securityMode": 0, "operation": 1, **ssid}
+    update = parse_config_body({"configVersionInc": 1, "ssid_2G": {"radioId": 0, "ssid": [item]}})
+    return OpenWrtUciAdapter(runner, portal_network="guest").reconcile(update, CAPS)
+
+
+@pytest.mark.parametrize(
+    ("ssid", "reason"),
+    [
+        ({"vlanId": 30}, "VLAN 30"),
+        ({"dyVlanMode": 1}, "a VLAN from RADIUS"),
+        (
+            {
+                "securityMode": 4,
+                "dyVlanMode": 1,
+                "pskVer": 2,
+                "pskCipher": 3,
+                "ppsk": {"psks": [{"pwd": "made-up-key-1"}, {"pwd": "made-up-key-2", "vlan": 20}]},
+            },
+            "a VLAN on a PPSK key",
+        ),
+    ],
+)
+def test_portal_with_a_vlan_is_refused_and_writes_nothing(ssid, reason):
+    runner = Runner()
+    result = _apply(runner, portal=True, **ssid)
+    assert not result.applied
+    assert f"{reason} together with a portal is not supported" in result.error
+    assert runner.batches == []
+
+
+def test_portal_without_a_vlan_goes_on_the_portal_network():
+    runner = Runner()
+    assert _apply(runner, portal=True).applied
+    assert "set wireless.openomada_2g_1.network='guest'" in runner.batches[0]
+
+
+def test_vlan_without_a_portal_still_works():
+    runner = Runner()
+    assert _apply(runner, vlanId=30).applied
+    assert "set wireless.openomada_2g_1.network='openomada_vlan30'" in runner.batches[0]
+
+
+def test_open_portal_ssid_an_older_agent_put_on_a_vlan_is_removed():
+    runner = Runner(RADIOS + OLD_SECTION)
+    result = _apply(runner, portal=True, vlanId=30)
+    assert not result.applied
+    assert "delete wireless.openomada_2g_1" in runner.batches[0]
