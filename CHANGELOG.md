@@ -196,6 +196,17 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A guest who logged in earlier and reconnects gets the time that is left, not
+  the full session length again.
+- The agent asks the controller again about guests waiting at the portal when
+  its session starts again. Before, a lost answer meant the guest had to log in
+  again.
+- Rules of a feature that is switched off (EAP ACL, URL filtering, rate limits,
+  multicast filter, Guest Network, Prohibit Wi-Fi Sharing) are removed when the
+  agent starts. Before, they stayed until the AP was rebooted.
+- URL filtering keeps its DNS filter running until clients are no longer sent
+  to it, so a failed change does not leave them without DNS.
+- Disable Hardware Reset is applied also when it is the only setting sent.
 - An IP Settings or management VLAN change is now rolled back even when the
   agent stops right after saving it. Before, the AP could stay cut off until it
   was rebooted.

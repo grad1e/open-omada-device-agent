@@ -17,11 +17,12 @@ from ..adapters.outbound.openwrt.bootstrap import (
     OpenWrtStartupBootstrap,
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
-from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
+from ..adapters.outbound.openwrt.client_rates import NFT_CLIENT_RATE_TABLE, ClientRateLimits
 from ..adapters.outbound.openwrt.portal_logout import OpenWrtPortalLogout, firewall_zone_for_network
 from ..adapters.outbound.openwrt.command_runner import SubprocessRunner
-from ..adapters.outbound.openwrt.ppsk_profiles import PpskProfileStore, PpskRateLimits
-from ..adapters.outbound.openwrt.ssid_rates import OpenWrtSsidRateLimits
+from ..adapters.outbound.openwrt.nftables import remove_leftover_tables
+from ..adapters.outbound.openwrt.ppsk_profiles import RATE_TABLE as PPSK_RATE_TABLE, PpskProfileStore, PpskRateLimits
+from ..adapters.outbound.openwrt.ssid_rates import RATE_TABLE as SSID_RATE_TABLE, OpenWrtSsidRateLimits
 from ..adapters.outbound.openwrt.local_radius import LocalRadiusServer
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
@@ -30,7 +31,7 @@ from ..adapters.outbound.openwrt.status_led import find_status_led
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from ..adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
-from ..adapters.outbound.openwrt.acl import OpenWrtAcl
+from ..adapters.outbound.openwrt.acl import TABLE as ACL_TABLE, OpenWrtAcl
 from ..adapters.outbound.openwrt.reboot import OpenWrtReboot
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
@@ -52,16 +53,16 @@ from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
 from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
 from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
-from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
-from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
-from ..adapters.outbound.openwrt.wifi_sharing import WifiSharingBlock
+from ..adapters.outbound.openwrt.guest_network import TABLE as GUEST_NETWORK_TABLE, GuestNetworkFilter
+from ..adapters.outbound.openwrt.multicast_filter import TABLE as MULTICAST_TABLE, MulticastFilter
+from ..adapters.outbound.openwrt.wifi_sharing import TABLE as WIFI_SHARING_TABLE, WifiSharingBlock
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
 from ..adapters.outbound.openwrt.factory_reset import FactoryReset
 from ..controller_link import CONTROLLER_LINK
 from ..adapters.outbound.openwrt.uci_schedule import WlanScheduleWatch
 from ..adapters.outbound.openwrt.coa_relay import CoaRelay
 from ..adapters.outbound.openwrt.dhcp_option82 import DhcpOption82Relay
-from ..adapters.outbound.openwrt.url_filter import OpenWrtUrlFilter
+from ..adapters.outbound.openwrt.url_filter import TABLE as URL_FILTER_TABLE, OpenWrtUrlFilter
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.portal_query import PortalJoinWatch
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
@@ -218,6 +219,26 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         WifiSharingBlock().start()
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
     url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE, bridge=settings.openwrt_lan_bridge or "br-lan")
+    if capabilities.has_nft:
+        remove_leftover_tables(
+            SubprocessRunner(),
+            {
+                name
+                for name, on in (
+                    (ACL_TABLE, capabilities.supports_acl),
+                    (URL_FILTER_TABLE, capabilities.supports_url_filter),
+                    (PPSK_RATE_TABLE, capabilities.supports_ppsk_v3),
+                    (SSID_RATE_TABLE, capabilities.supports_ssid_rate_limits),
+                    (MULTICAST_TABLE, capabilities.supports_mcast_mgmt),
+                    (GUEST_NETWORK_TABLE, capabilities.supports_guest_network),
+                    (WIFI_SHARING_TABLE, capabilities.supports_prohibit_wifi_share),
+                    (NFT_CLIENT_RATE_TABLE, capabilities.supports_client_rate_limits),
+                )
+                if not on
+            },
+        )
+        if not capabilities.supports_url_filter:
+            url_filter.remove_leftovers()
     if capabilities.supports_url_filter:
         # Start the saved rules' DNS filter now, even while the controller is away.
         url_filter.start(enabled=True)

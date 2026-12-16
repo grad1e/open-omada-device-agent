@@ -668,6 +668,8 @@ def run_v2_adoption(
         # asks for an INFORM_RESPONSE, as the EAP225 does, so a controller
         # that stops answering is noticed (see inform_watchdog.py).
         watchdog = InformWatchdog()
+        if session_started := getattr(getattr(services, "portal_queries", None), "session_started", None):
+            session_started()
         seq += 1
         if _send_inform(
             sock,

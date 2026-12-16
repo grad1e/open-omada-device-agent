@@ -122,3 +122,19 @@ def test_the_set_fails_when_the_switch_is_off():
 def test_the_component_is_reported_only_with_the_switch_on():
     assert ap_components_v2(_caps()).get("gpiod") == "1.0"
     assert "gpiod" not in ap_components_v2(_caps(on=False))
+
+
+def test_a_set_with_only_gpiod_reaches_the_adapter():
+    from open_omada_device_agent.adapters.outbound.openwrt.command_runner import ReconciliationResult
+    from open_omada_device_agent.application.configuration import ApplyDeviceConfiguration
+
+    class Port:
+        seen = []
+
+        def reconcile(self, update, capabilities):
+            self.seen.append(update.hardware_reset)
+            return ReconciliationResult(applied=True, changed=True)
+
+    use_case = ApplyDeviceConfiguration(capability_detector=lambda: _caps(), platform_ports=(), command_ports=(Port(),))
+    assert use_case.execute(_set(1)).changed
+    assert Port.seen[0].disable_reset_button is True

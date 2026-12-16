@@ -1379,6 +1379,8 @@ On by default since 2026-12-16. Turn it off with `OMADA_CAP_URL_FILTER=false`. I
   - DNS over HTTPS, a resolver on another port, and cached answers are not filtered.
   - If an instance does not start, its SSIDs are not redirected, so their DNS keeps working, and the SET reports an error.
   - Stopping the agent leaves the filter running until the next start or reboot.
+- When the rules change, the new DNS filter starts first, then the redirects change, then the old one stops. If the redirects cannot be changed, the old filter keeps running and the agent tries again after 30 s. Tested with unit tests.
+- With a feature switched off (`OMADA_CAP_ACL`, `OMADA_CAP_URL_FILTER`, the rate limits, the multicast filter, Guest Network or Prohibit Wi-Fi Sharing), the agent removes the table an earlier run left when it starts.
 
 ### Reboot
 
@@ -1860,6 +1862,8 @@ Checked 2026-12-11 (Observed: lab controller `server.log`, 2026-12-08 to 2026-12
 Status: done.
 
 - An EAP sends message type 64 with `{"queryInfos": [{"mac", "ssid", "rid"}]}` when a client joins a portal SSID. The controller answers with type 128, `{"authedUsers": [{"mac", "rid", "ssid", "rst", ...}]}`. `rst` 1 means the guest already logged in and comes with the session's `start` and `end`. `rst` 0 means it has not. The EAP then replies with an empty type 352.
+- The agent asks about each waiting guest once per controller session, so an answer lost with the old session is asked for again. Tested with unit tests.
+- openNDS gets the time that is left until `end`, not the full length. The controller's messages seen so far carry no time, so the AP's clock is used (Observed: lab, 6.3.0.112). When that clock is not between `start` and `end`, the full length is used. Tested with unit tests.
   - Observed: lab EAP225, 2026-12-11 (9 times). Home EAP650s, Controller 6.3.0.112, 2026-12-12: at 14:40:19 one EAP650 asked about a phone and got `rst` 0, and the phone then logged in there. At 14:40:35 the phone moved to the other EAP650, which asked and got `rst` 1, so the phone got no portal.
   - The controller's message class has `mac`, `rid` and `ssid` as plain values and an optional `vid` (Inferred from the field types; the controller log hashes the values).
 - Before this change the agent never asked, so a guest who moved from an EAP to a Jio saw the portal again.
@@ -1902,7 +1906,7 @@ What guests can reach on the AP:
 - The agent does not start openNDS when this table did not load, because guests could then reach the AP once openNDS stops. It tries to load the table again before each start. When the file cannot be written, it loads the table without it. An openNDS the user set up without the agent's guard is not affected. Tested with unit tests.
 - The Log Out page takes at most 4 open connections per guest and 32 in all, and ends each after 10 s. Adding its openNDS rule is refused when openNDS guards the bridge to the controller. Tested with unit tests.
 - Tested (lab Jio, 2026-12-13): the table loads, fw4 reports "Automatically including" the file on reload, and the agent kept reporting.
-- Validated (lab Jio, 6.3.0.112, 2026-12-15): a phone joined an open SSID with a No Authentication portal. The login page opened. Before and after login, `https://10.77.0.1` and `https://192.168.220.39` (the Jio's guest and LAN addresses) did not load, and the guard table counted 60 dropped packets. After login the phone reached the internet. SSH was not tried (no SSH app); port 22 is covered by the same drop rule.
+- Validated (lab Jio, 6.3.0.112, 2026-12-15): a phone joined an open SSID with a No Authentication portal. The login page opened. Before and after login, HTTPS to the Jio's guest and LAN addresses did not load, and the guard table counted 60 dropped packets. After login the phone reached the internet. SSH was not tried (no SSH app); port 22 is covered by the same drop rule.
 - Observed (same test): adding and removing the portal SSID each cut the Jio off its LAN. OpenWrt logged `Interface 'lan' has lost the connection` during the Wi-Fi reload, and the agent got `Host is unreachable` to the controller for about 40 s after adding and 1 min 45 s after removing. It then reconnected by itself. Seen only in the lab: the home portal test (2026-12-12, three Jios) had no such drop (owner's report). In the lab the controller runs on a Mac on Wi-Fi, where broadcast ARP was lost before (2026-12-11), so the lab network is the likely cause (Inferred). Not chased further.
 
 Background:
