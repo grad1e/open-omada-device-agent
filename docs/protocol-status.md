@@ -944,6 +944,11 @@ Status: 🟡
 - Validated (lab Jio, Controller 6.3.0.112, 2026-12-16, one Android phone): a Hotspot portal with Voucher, Local User and RADIUS on one open SSID. The phone logged in with each one and browsed. openNDS got the session length from the controller: 8 hours for the voucher and for RADIUS, and the user's own expiry date for the local user. Not tested with a phone: Simple Password, SMS, Form Auth and LDAP.
 - An External LDAP Server portal arrives as the SSID's `portal` true and `authType` 15, with no `ldap` key (Observed: lab Jio, 2026-12-12). The agent applied it. Not tested with a phone.
 
+- openNDS 10.3.1 can stop answering `ndsctl` (Observed: lab Jio, 2026-12-16, about 21:59 to 22:08, starting about a minute after a guest logged out). It logged "Socket is not ready for communication", and `ndsctl` hung or said "ndsctl thread is busy". Why is Unknown. The agent then waited 120 s before each INFORM.
+  - The agent now gives each `ndsctl` call at most 10 s. When openNDS does not answer, it checks for new guests again after 60 s instead of 2 s.
+  - Tested (lab Jio, 2026-12-16): with a stand-in on the openNDS control socket that never answered for 100 s, INFORMs went out every 30 to 40 s and the controller answered them.
+  - Not handled: the agent does not restart an openNDS that hangs while a portal SSID is up, so new guests may not be able to log in until it recovers or the portal SSID is applied again (Inferred).
+
 #### Guest network
 
 - With `OMADA_OPENWRT_BOOTSTRAP_GUEST=true` the agent builds `br-guest`, network `guest` and its DHCP. It also adds a firewall zone that allows only DHCP, DNS and the openNDS port to the AP, forwarding to the `lan` zone, and a `nat` section (MASQUERADE for the guest subnet; the `lan` zone is not changed).
@@ -1680,7 +1685,9 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
+Lab, no extra gear (lab controller, lab Jio, lab EAP225):
+
+1. [Restart a stuck openNDS](#restart-a-stuck-opennds) (est. 1 to 2 h).
 
 Lab with a phone:
 
@@ -1976,6 +1983,12 @@ Why it is parked:
 What would unblock it (est. 2 to 3 days of research first):
 
 1. Turn Adaptive on in the lab and watch what the AP receives.
+
+### Restart a stuck openNDS
+
+- Why: openNDS can stop answering `ndsctl` (Observed once, lab Jio, 2026-12-16; see Captive portal). The agent keeps reporting, but does not restart openNDS, so new guests may not be able to log in (Inferred).
+- What would unblock it: nothing. A restart logs out every guest, so it must only happen when openNDS is really stuck.
+- Steps: count `ndsctl` timeouts in a row, restart openNDS after a few of them while a portal SSID is up, and log it. Test with a stand-in on `/tmp/ndsctl.sock` that never answers. Then check that guests who were logged in get access again.
 
 ### SSID multicast phone test
 
