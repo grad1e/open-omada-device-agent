@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import socket
 import threading
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlencode, urlparse
 
 from ....application.commands import ApplyDeviceConfigurationCommand
@@ -32,7 +35,8 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.clients.domain import ClientOperationCode
 from ....shared.domain import MacAddress
 from .command_runner import CommandRunner, SubprocessRunner
-from .guest_guard import LOGOUT_PORT, users_to_router_lines
+from .guest_guard import LOGOUT_PORT, ensure_guest_guard_loaded, users_to_router_lines
+from .opennds import OpenNdsPortalAdapter
 from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.portal_logout")
@@ -160,8 +164,17 @@ def controller_portal_base(
     return f"http://{hostname}:{portal_ports[0] or 8088}"
 
 
+# Open requests to the Log Out page. The page is one short GET, so a phone
+# needs one or two. Any guest can open connections and leave them idle, and
+# each one holds a thread in the agent.
+LOGOUT_TIMEOUT_SECONDS = 10
+MAX_REQUESTS = 32
+MAX_REQUESTS_PER_GUEST = 4
+
+
 class _LogoutHandler(BaseHTTPRequestHandler):
     server: _LogoutServer
+    timeout = LOGOUT_TIMEOUT_SECONDS
 
     def do_GET(self) -> None:  # noqa: N802 (http.server API)
         if urlparse(self.path).path.rstrip("/") != LOGOUT_PATH:
@@ -199,6 +212,51 @@ class _LogoutServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], redirect_for: Callable[[str], str | None]) -> None:
         super().__init__(address, _LogoutHandler)
         self.redirect_for = redirect_for
+        self._open: Counter[str] = Counter()
+        self._open_lock = threading.Lock()
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        guest = client_address[0]
+        with self._open_lock:
+            full = self._open.total() >= MAX_REQUESTS or self._open[guest] >= MAX_REQUESTS_PER_GUEST
+            if not full:
+                self._open[guest] += 1
+        if full:
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._closed(guest)
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        # However slowly a guest sends its request, the connection ends here.
+        deadline = threading.Timer(LOGOUT_TIMEOUT_SECONDS, _hang_up, (request,))
+        deadline.daemon = True
+        deadline.start()
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            deadline.cancel()
+            self._closed(client_address[0])
+
+    def _closed(self, guest: str) -> None:
+        with self._open_lock:
+            self._open[guest] -= 1
+            if self._open[guest] <= 0:
+                del self._open[guest]
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        # A guest that hangs up is normal; the default prints its address.
+        log.debug("Guest Log Out request ended early", exc_info=True)
+
+
+def _hang_up(request: socket.socket) -> None:
+    try:
+        request.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass  # already closed
 
 
 class OpenWrtPortalLogout:
@@ -314,6 +372,14 @@ class OpenWrtPortalLogout:
         lines = users_to_router_lines(path, listed, (OPENNDS_LOGOUT_RULE,))
         if not lines:
             return PortalLogoutResult(applied=True)
+        # The restart below would start openNDS even where bootstrap left it
+        # off, such as on the bridge the AP reaches its controller through.
+        if error := OpenNdsPortalAdapter(
+            self._runner, controller_host=self._controller_host
+        ).uplink_capture_error():
+            return PortalLogoutResult(applied=False, error=f"guest Log Out off: {error}")
+        if error := ensure_guest_guard_loaded(self._runner):
+            return PortalLogoutResult(applied=False, error=error)
         lines.append("commit opennds")
         result = run_uci_batch(self._runner, lines)
         if result.returncode != 0:

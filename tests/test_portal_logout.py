@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import http.client
+import socket
 import threading
+import time
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt import portal_logout
 from open_omada_device_agent.adapters.outbound.openwrt.portal_logout import (
     OPENNDS_LOGOUT_RULE,
     LogoutClient,
@@ -55,6 +58,8 @@ class FakeRunner:
     def __init__(self, options: dict[str, str] | None = None, firewall: str = "") -> None:
         self.options = dict(options or {})
         self.firewall = firewall
+        self.options.setdefault("opennds.@opennds[0].gatewayinterface", "br-guest")
+        self.uplink = "br-lan"
         self.calls: list[tuple[list[str], str | None]] = []
 
     def run(self, args, input_text=None):
@@ -62,6 +67,8 @@ class FakeRunner:
         self.calls.append((args, input_text))
         if args[:4] == ["ip", "-4", "-o", "addr"]:
             return CommandResult(0, f"9: br-guest    inet {GATEWAY}/24 brd 10.77.0.255 scope global br-guest\n")
+        if args == ["ip", "-4", "route", "show", "default"]:
+            return CommandResult(0, f"default via 192.0.2.1 dev {self.uplink}\n" if self.uplink else "")
         if args[:3] == ["uci", "-q", "get"]:
             value = self.options.get(args[3])
             return CommandResult(0, value + "\n") if value is not None else CommandResult(1)
@@ -274,6 +281,62 @@ def test_listener_redirects_known_guests_and_refuses_others():
 
         targets.clear()
         assert _get(server, "/portal/logout").status == 503
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_opennds_on_the_uplink_is_never_started_for_log_out():
+    runner = FakeRunner({"opennds.@opennds[0].gatewayinterface": "br-lan"})
+    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-lan", "guest")
+    assert not result.applied
+    assert "guest Log Out off" in result.error
+    assert not runner.ran("/etc/init.d/opennds", "restart")
+    assert not any("opennds" in batch for batch in runner.batches())
+
+
+def _serving(monkeypatch, timeout=10):
+    monkeypatch.setattr(portal_logout, "LOGOUT_TIMEOUT_SECONDS", timeout)
+    server = _LogoutServer(("127.0.0.1", 0), lambda _address: None)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_one_guest_cannot_hold_more_than_a_few_connections(monkeypatch):
+    server = _serving(monkeypatch)
+    idle = [socket.create_connection(server.server_address, timeout=5) for _ in range(4)]
+    try:
+        with socket.create_connection(server.server_address, timeout=5) as fifth:
+            assert fifth.recv(1) == b""  # closed at once
+        assert server._open.total() == 4
+    finally:
+        for connection in idle:
+            connection.close()
+        server.shutdown()
+        server.server_close()
+    for _ in range(100):
+        if not server._open:
+            break
+        time.sleep(0.02)
+    assert not server._open
+
+
+def test_a_request_sent_a_byte_at_a_time_is_cut_off(monkeypatch):
+    server = _serving(monkeypatch, timeout=0.3)
+    started = time.monotonic()
+    try:
+        with socket.create_connection(server.server_address, timeout=0.05) as slow:
+            ended = False
+            while not ended and time.monotonic() - started < 5:
+                try:
+                    slow.sendall(b"G")
+                    ended = slow.recv(1) == b""
+                except TimeoutError:
+                    continue
+                except OSError:
+                    ended = True
+        assert ended
+        assert time.monotonic() - started < 2
     finally:
         server.shutdown()
         server.server_close()

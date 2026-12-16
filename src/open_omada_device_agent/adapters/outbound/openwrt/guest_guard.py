@@ -22,6 +22,7 @@ does the same twice:
 
 from __future__ import annotations
 
+from .command_runner import CommandRunner
 from .nftables import replace_table_script
 
 # The guest Log Out listener (see ``portal_logout``).
@@ -75,3 +76,20 @@ def build_guest_guard_table(interface: str, tcp_ports: tuple[int, ...]) -> str:
 def guest_guard_script(interface: str, tcp_ports: tuple[int, ...]) -> str:
     """The file content: swaps the table in, so loading it twice is safe."""
     return replace_table_script("inet", GUARD_TABLE, build_guest_guard_table(interface, tcp_ports))
+
+
+def ensure_guest_guard_loaded(runner: CommandRunner) -> str | None:
+    """Load the guard table if it should be there and is not; the error if that fails.
+
+    Called before openNDS is started. No file means bootstrap set no guard up
+    (an openNDS the user configured), so there is nothing to check.
+    """
+    if runner.run(["nft", "list", "table", "inet", GUARD_TABLE]).returncode == 0:
+        return None
+    if runner.run(["cat", GUARD_PATH]).returncode != 0:
+        return None
+    result = runner.run(["nft", "-f", GUARD_PATH])
+    if result.returncode == 0:
+        return None
+    detail = (result.stderr or result.stdout or "nft failed").strip()
+    return f"openNDS not started: the rules that keep guests off the AP did not load: {detail}"
