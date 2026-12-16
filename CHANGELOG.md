@@ -194,6 +194,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The AP keeps reporting to the controller when openNDS stops answering. Before, each report waited 2 minutes for it. The agent now waits at most 10 seconds.
 - The guest Log Out page opens without a delay of about 7 seconds. Browsers try HTTPS first, and the AP dropped that try silently. It now refuses it at once, so the browser goes on to HTTP.
 - An SSID with Conditional SSID Broadcast on no longer makes the agent refuse
   the whole config when `OMADA_CAP_SSID_CONDITION` is off (the default). The
