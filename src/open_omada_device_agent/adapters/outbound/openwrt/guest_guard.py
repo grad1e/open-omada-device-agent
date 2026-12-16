@@ -13,8 +13,9 @@ does the same twice:
 
 - it keeps ``users_to_router`` to DNS and DHCP (and the logout port), and
 - it loads its own nftables table that drops guest traffic to the AP other
-  than those ports. In nftables a drop in any base chain is final, so this
-  holds whatever openNDS does. The file sits in fw4's ``ruleset-post``
+  than those ports. HTTPS is refused with a TCP reset, so a browser that
+  tries it first falls back to HTTP at once. In nftables a drop in any base
+  chain is final, so this holds whatever openNDS does. The file sits in fw4's ``ruleset-post``
   include directory, so it is loaded again on every firewall reload and at
   boot, before the agent starts.
 """
@@ -62,6 +63,9 @@ def build_guest_guard_table(interface: str, tcp_ports: tuple[int, ...]) -> str:
         "\t\tmeta l4proto { icmp, ipv6-icmp } accept\n"
         "\t\tudp dport { 53, 67, 547 } accept\n"
         f"\t\ttcp dport {{ {tcp} }} accept\n"
+        # Browsers try HTTPS before HTTP. Dropped packets made the Log Out page
+        # wait about 7 s for that try to fail, so refuse it at once.
+        '\t\ttcp dport 443 counter reject with tcp reset comment "no HTTPS on the AP for guests"\n'
         '\t\tcounter drop comment "guests may not reach other services on the AP"\n'
         "\t}\n"
         "}\n"

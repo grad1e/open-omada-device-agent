@@ -1867,7 +1867,7 @@ What the agent does (`portal_logout.py`, `OMADA_CAP_PORTAL_LOGOUT`, on by defaul
 Known limits:
 
 - A guest who logged in before an agent restart cannot use Log Out until it logs in again (no token).
-- HTTPS to the logout domain is not answered.
+- HTTPS to the logout domain is refused with a TCP reset. Before, it was dropped, and a phone's browser that tried HTTPS first waited about 7 s before it used HTTP (Observed: lab Jio, 6.3.0.112, 2026-12-16, packet capture on the guest bridge).
 - Turning `OMADA_CAP_PORTAL_LOGOUT` off later does not remove the DNS record, the firewall sections or the openNDS rule.
 - With Android Private DNS on, the phone does not ask the AP for the logout domain (Observed with a real EAP too).
 
@@ -1875,7 +1875,7 @@ What guests can reach on the AP:
 
 - openNDS adds an accept for all guest traffic at the top of fw4's guest input chain, so the zone's REJECT no longer applies. While it runs, its `users_to_router` list decides what guests reach on the AP. openNDS 10.3.1's default list allows SSH (TCP 22) and HTTPS (TCP 443). When openNDS stops, its accept stays, so guests could reach every service on the AP (Observed: lab Jio, 2026-12-13).
 - The agent now keeps `users_to_router` to UDP 53 (DNS), UDP 67 (DHCP) and the logout port. It removes TCP 22 and 443 from a list it wrote before.
-- It also loads its own nftables table, `inet openomada_guest_guard`. The table drops guest traffic to the AP except ICMP, DNS, DHCP, DHCPv6 and the openNDS and logout ports. A drop in any nftables chain is final, so this holds even when openNDS stops. The file is `/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft`, so fw4 loads it again on each reload and at boot.
+- It also loads its own nftables table, `inet openomada_guest_guard`. The table drops guest traffic to the AP except ICMP, DNS, DHCP, DHCPv6 and the openNDS and logout ports. TCP 443 gets a reset instead of a drop. A drop in any nftables chain is final, so this holds even when openNDS stops. The file is `/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft`, so fw4 loads it again on each reload and at boot.
 - Tested (lab Jio, 2026-12-13): the table loads, fw4 reports "Automatically including" the file on reload, and the agent kept reporting.
 - Validated (lab Jio, 6.3.0.112, 2026-12-15): a phone joined an open SSID with a No Authentication portal. The login page opened. Before and after login, `https://10.77.0.1` and `https://192.168.220.39` (the Jio's guest and LAN addresses) did not load, and the guard table counted 60 dropped packets. After login the phone reached the internet. SSH was not tried (no SSH app); port 22 is covered by the same drop rule.
 - Observed (same test): adding and removing the portal SSID each cut the Jio off its LAN. OpenWrt logged `Interface 'lan' has lost the connection` during the Wi-Fi reload, and the agent got `Host is unreachable` to the controller for about 40 s after adding and 1 min 45 s after removing. It then reconnected by itself. Seen only in the lab: the home portal test (2026-12-12, three Jios) had no such drop (owner's report). In the lab the controller runs on a Mac on Wi-Fi, where broadcast ARP was lost before (2026-12-11), so the lab network is the likely cause (Inferred). Not chased further.

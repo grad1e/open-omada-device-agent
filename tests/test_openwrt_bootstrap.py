@@ -722,6 +722,19 @@ def test_bootstrap_loads_the_guest_guard_table():
     ) in runner.calls
 
 
+def test_guest_guard_refuses_https_before_the_drop():
+    from open_omada_device_agent.adapters.outbound.openwrt.guest_guard import (
+        build_guest_guard_table,
+    )
+
+    table = build_guest_guard_table("br-guest", (2050, 2080))
+
+    # A silent drop makes browsers wait before they fall back to HTTP.
+    reject = table.index("tcp dport 443 counter reject with tcp reset")
+    assert table.index("tcp dport { 53, 2050, 2080 } accept") < reject
+    assert reject < table.index("counter drop")
+
+
 def test_bootstrap_does_not_rewrite_an_unchanged_guest_guard_file():
     first = _guest_opennds_runner()
     _apply_guest_opennds(first)
