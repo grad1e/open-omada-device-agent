@@ -1,7 +1,11 @@
 import json
 
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import TIMED_OUT, CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.opennds import OpenNdsPortalResult
 from open_omada_device_agent.adapters.outbound.openwrt.portal_query import (
+    NDSCTL_BUSY,
+    RESTART_AFTER_SECONDS,
+    RESTART_INTERVAL_SECONDS,
     STUCK_SECONDS,
     PortalJoinWatch,
     omada_mac,
@@ -117,3 +121,56 @@ def test_waits_longer_after_opennds_did_not_answer():
 
     now[0] = STUCK_SECONDS
     assert [query["mac"] for query in watch()] == ["02-AA-BB-CC-DD-01"]
+
+
+class Portal:
+    """A watch whose ndsctl gives ``code``, on a clock the test moves."""
+
+    def __init__(self, code):
+        self.code = code
+        self.now = 1000.0
+        self.restarts = []
+        runner = FakeRunner()
+        runner.run = lambda args, input_text=None: CommandResult(returncode=self.code)
+        self.watch = PortalJoinWatch(runner, clock=lambda: self.now, restart=self.restart)
+
+    def restart(self):
+        self.restarts.append(self.now)
+        return OpenNdsPortalResult(applied=True, changed=True)
+
+    def run_for(self, seconds):
+        end = self.now + seconds
+        while self.now < end:
+            self.watch()
+            self.now += 1
+
+
+def test_restarts_opennds_once_it_is_stuck_for_long_enough():
+    for code in (TIMED_OUT, NDSCTL_BUSY):
+        portal = Portal(code)
+        portal.run_for(RESTART_AFTER_SECONDS)
+        assert portal.restarts == []
+        portal.run_for(5)
+        assert portal.restarts == [1000.0 + RESTART_AFTER_SECONDS]
+
+        # Still stuck: not again before the interval is over.
+        portal.run_for(RESTART_INTERVAL_SECONDS - 10)
+        assert len(portal.restarts) == 1
+        portal.run_for(STUCK_SECONDS + 10)
+        assert len(portal.restarts) == 2
+
+
+def test_an_answer_in_between_starts_the_count_again():
+    portal = Portal(NDSCTL_BUSY)
+    for _ in range(5):
+        portal.code = NDSCTL_BUSY
+        portal.run_for(RESTART_AFTER_SECONDS - 10)
+        portal.code = 0
+        portal.run_for(4)
+    assert portal.restarts == []
+
+
+def test_does_not_restart_opennds_that_is_not_running():
+    portal = Portal(3)
+    portal.run_for(RESTART_AFTER_SECONDS * 3)
+    assert portal.restarts == []
