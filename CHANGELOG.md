@@ -196,6 +196,15 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- EAP ACL rules, rate limits, the multicast filter and Prohibit Wi-Fi Sharing
+  are loaded again after a failure: after 30 seconds, then less often, up to
+  every 10 minutes. Before, one passing failure could leave them off until a
+  setting or a Wi-Fi interface changed.
+- A failed network reload now fails the change in the controller, for an SSID
+  with a VLAN and for IPv6. The agent runs a failed network or Wi-Fi reload
+  again about once a minute. This also covers WLAN schedules and expired PPSK
+  keys, whose clients are disconnected once the reload works.
+- PPSK profiles from a refused configuration are no longer kept.
 - A malformed message from another device on the network no longer stops the
   agent while it looks for a controller or is being adopted. Before, after a
   few such messages the agent stayed off until the next reboot.
