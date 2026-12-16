@@ -2,7 +2,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+import logging
 import time
+
+from .command_runner import CommandRunner
+
+log = logging.getLogger("open_omada.nftables")
 
 RETRY_FIRST_SECONDS = 30.0
 RETRY_MAX_SECONDS = 600.0
@@ -50,3 +55,25 @@ def replace_table_script(family: str, name: str, table: str) -> str:
     ``delete`` cannot fail.
     """
     return f"table {family} {name} {{}}\ndelete table {family} {name}\n{table}"
+
+
+def remove_leftover_tables(runner: CommandRunner, names: set[str]) -> None:
+    """Delete tables an earlier run loaded for features that are off now.
+
+    A feature that is off does not look at its table, so without this the old
+    rules would stay until the AP reboots.
+    """
+    if not names:
+        return
+    listed = runner.run(["nft", "list", "tables"])
+    if listed.returncode != 0:
+        return
+    for line in listed.stdout.splitlines():
+        words = line.split()  # table <family> <name>
+        if len(words) != 3 or words[0] != "table" or words[2] not in names:
+            continue
+        result = runner.run(["nft", "delete", "table", words[1], words[2]])
+        if result.returncode == 0:
+            log.info("Removed the nftables table %s: its feature is off", words[2])
+        else:
+            log.warning("Could not remove the nftables table %s: %s", words[2], (result.stderr or "").strip())

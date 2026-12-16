@@ -372,6 +372,30 @@ def test_switched_off_a_failing_cleanup_does_not_fail_the_set(tmp_path):
     assert len(runner.scripts()) == 1  # not tried again
 
 
+def test_listeners_stay_until_their_redirects_are_gone(tmp_path):
+    class Flaky(_Runner):
+        broken = False
+
+        def run(self, args, input_text=None, **kwargs):
+            result = super().run(args, input_text, **kwargs)
+            return CommandResult(1, "", "busy") if self.broken and args[0] == "nft" else result
+
+    now, spawned, runner = [0.0], [], Flaky()
+    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path), clock=lambda: now[0],
+                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
+    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
+
+    runner.broken = True
+    assert not adapter.reconcile(parse_config_body({"configVersion": 9}), CAPS_ON).applied
+    assert not spawned[0].terminated  # clients still have DNS
+
+    runner.broken = False
+    now[0] = 31.0
+    adapter.sync()
+    assert spawned[0].terminated
+    assert runner.scripts()[-1].count("delete table") == 2
+
+
 def test_no_upstream_dns_leaves_dns_alone(tmp_path, _upstream):
     _upstream.write_text("# Interface lan\n")
     runner, spawned = _Runner(), []
@@ -408,4 +432,4 @@ def test_a_replaced_instance_is_waited_for(tmp_path):
     changed = {**LAB, "urls": ["other.example.com"]}
     assert adapter.reconcile(_update([changed], 2), CAPS_ON).applied
     assert spawned[0].terminated and waited == [2]
-    assert "--port=5354" in spawned[1].command
+    assert "--port=5355" in spawned[1].command  # the old one runs until the new table is in

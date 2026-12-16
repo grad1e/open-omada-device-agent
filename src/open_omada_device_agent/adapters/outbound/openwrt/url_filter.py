@@ -235,7 +235,7 @@ class OpenWrtUrlFilter:
             else:
                 for policies, names in interface_groups(self._state.rules.values(), bridged).items():
                     groups[dnsmasq_options(policies)] = names
-        changed = self._update_instances(set(groups))
+        changed = self._start_instances(set(groups))
         redirects: dict[str, tuple[int, int]] = {}
         for index, (options, names) in enumerate(sorted(groups.items())):
             instance = self._instances.get(options)
@@ -246,38 +246,53 @@ class OpenWrtUrlFilter:
                 redirects[name] = (MARK_BASE + index, instance[0])
         table = build_url_filter_tables(redirects, self._bridge_mac(), self._bridge) if redirects else None
         if table == self._loaded and (table is None or devices == self._loaded_devices):
-            return not error, changed, error
+            return not error, self._stop_unused(set(groups)) or changed, error
         # Swap both tables in one transaction (see replace_table_script).
         script = "".join(f"table {family} {TABLE} {{}}\ndelete table {family} {TABLE}\n" for family in ("netdev", "inet"))
         script += table or ""
         result = self._runner.run(["nft", "-f", "-"], input_text=script)
         if result.returncode != 0:
             message = (result.stderr or result.stdout or "nft failed").strip()
-            if table is None:
+            if table is None and not self._loaded:
                 # Only clearing a table that may not exist (no nft, or no
                 # rule ever): not worth failing the SET, nor retrying.
                 log.info("URL filter: tables not cleared: %s", message)
                 self._loaded = None
                 self._loaded_devices = devices
                 return not error, changed, error
+            # The old redirects are still there, so their instances stay too:
+            # without them clients would have no DNS. Tried again in 30 s.
             log.warning("URL filter table not loaded: %s", message)
             return False, changed, message
         self._loaded = table
         self._loaded_devices = devices
+        self._stop_unused(set(groups))
         log.info("URL filter: %s", f"{len(redirects)} SSID interfaces filtered" if table else "off")
         return not error, True, error
 
-    def _update_instances(self, wanted: set[tuple[str, ...]]) -> bool:
+    def _stop_unused(self, wanted: set[tuple[str, ...]]) -> bool:
+        """Stop instances nothing is redirected to any more."""
+        unused = [options for options in self._instances if options not in wanted]
+        for options in unused:
+            _stop(self._instances.pop(options)[1])
+        return bool(unused)
+
+    def remove_leftovers(self) -> None:
+        """With the feature off: stop instances an earlier agent run left.
+
+        Call it after their redirects are gone.
+        """
+        stop_stale_instances(self._proc)
+        self._cleaned = True
+
+    def _start_instances(self, wanted: set[tuple[str, ...]]) -> bool:
         changed = False
         if not self._cleaned:
             # Instances a previous agent run left behind hold the ports.
             stop_stale_instances(self._proc)
             self._cleaned = True
         for options in list(self._instances):
-            port, process = self._instances[options]
-            if options not in wanted or process.poll() is not None:
-                if process.poll() is None:
-                    _stop(process)
+            if self._instances[options][1].poll() is not None:
                 del self._instances[options]
                 changed = True
         used = {port for port, _ in self._instances.values()}

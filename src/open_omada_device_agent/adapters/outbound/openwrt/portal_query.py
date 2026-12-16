@@ -102,7 +102,9 @@ class PortalJoinWatch:
     """Return the query entries for guests that newly wait at the portal.
 
     Each guest is asked about once while it waits. It is asked again only
-    after it left the portal (logged in, or gone) and came back.
+    after it left the portal (logged in, or gone) and came back, or when a
+    new controller session starts: the answer may have been lost with the old
+    one.
     """
 
     def __init__(
@@ -124,6 +126,9 @@ class PortalJoinWatch:
         self._failures = 0
         self._failing_since = 0.0
         self._next_restart = 0.0
+
+    def session_started(self) -> None:
+        self._asked.clear()
 
     def __call__(self) -> list[dict[str, Any]]:
         now = self._clock()
