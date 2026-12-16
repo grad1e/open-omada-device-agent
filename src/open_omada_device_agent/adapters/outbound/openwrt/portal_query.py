@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .command_runner import CommandRunner, SubprocessRunner
+from .command_runner import TIMED_OUT, CommandRunner, SubprocessRunner
 from .packet_capture import _IW_FREQ, _IW_INTERFACE, _IW_SSID, iw_unescape, radio_id_for
 
 log = logging.getLogger("open_omada.portal_query")
@@ -24,6 +24,9 @@ log = logging.getLogger("open_omada.portal_query")
 # most this long, plus the controller's answer, before the portal can drop.
 CHECK_SECONDS = 2.0
 COMMAND_SECONDS = 5.0
+# How long to leave openNDS alone after it did not answer. Without this, the
+# session loop would spend most of its time waiting for it.
+STUCK_SECONDS = 60.0
 
 
 def omada_mac(mac: str) -> str:
@@ -117,6 +120,10 @@ class PortalJoinWatch:
 
     def _new_queries(self) -> list[dict[str, Any]]:
         result = self._runner.run(["ndsctl", "json"])
+        if result.returncode == TIMED_OUT:
+            log.warning("openNDS does not answer; next portal check in %g s", STUCK_SECONDS)
+            self._next_check = self._clock() + STUCK_SECONDS
+            return []
         waiting = waiting_clients(result.stdout) if result.returncode == 0 else set()
         self._asked &= waiting
         new = waiting - self._asked

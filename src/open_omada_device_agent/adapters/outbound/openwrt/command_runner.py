@@ -31,6 +31,12 @@ class ReconciliationResult:
 # seconds). Long-lived listeners use Popen directly. A command that hangs
 # (ubus waiting on a dead object, a stuck tool) must not block the session.
 COMMAND_TIMEOUT_SECONDS = 120.0
+# ndsctl answers in well under a second, or not at all when openNDS is stuck
+# (Observed: lab Jio, openNDS 10.3.1). The INFORM loop calls it, so a long
+# wait stops the AP from reporting to the controller.
+NDSCTL_TIMEOUT_SECONDS = 10.0
+# What timeout(1) returns.
+TIMED_OUT = 124
 
 
 class SubprocessRunner:
@@ -38,6 +44,9 @@ class SubprocessRunner:
         self._timeout = timeout
 
     def run(self, args: Sequence[str], *, input_text: str | None = None) -> CommandResult:
+        timeout = self._timeout
+        if args[0] == "ndsctl":
+            timeout = min(timeout, NDSCTL_TIMEOUT_SECONDS)
         try:
             completed = subprocess.run(
                 list(args),
@@ -45,11 +54,12 @@ class SubprocessRunner:
                 text=True,
                 capture_output=True,
                 check=False,
-                timeout=self._timeout,
+                timeout=timeout,
             )
         except subprocess.TimeoutExpired:
-            # 124 is what timeout(1) returns.
-            return CommandResult(returncode=124, stderr=f"{args[0]}: timed out after {self._timeout:g} s")
+            return CommandResult(
+                returncode=TIMED_OUT, stderr=f"{args[0]}: timed out after {timeout:g} s"
+            )
         except OSError as exc:
             # A missing tool (no uci off OpenWrt) is a failed command. Raising
             # would end the ECSP session, which treats OSError as a lost

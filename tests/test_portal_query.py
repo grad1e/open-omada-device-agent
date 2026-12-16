@@ -1,7 +1,8 @@
 import json
 
-from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
+from open_omada_device_agent.adapters.outbound.openwrt.command_runner import TIMED_OUT, CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt.portal_query import (
+    STUCK_SECONDS,
     PortalJoinWatch,
     omada_mac,
     waiting_clients,
@@ -98,3 +99,21 @@ def test_no_query_when_opennds_is_not_running():
     runner = FakeRunner()
     runner.run = lambda args, input_text=None: CommandResult(returncode=1)
     assert PortalJoinWatch(runner, clock=lambda: 0.0)() == []
+
+
+def test_waits_longer_after_opennds_did_not_answer():
+    now = [0.0]
+    runner = FakeRunner()
+    runner.nds = _nds(("02:aa:bb:cc:dd:01", "Preauthenticated"))
+    answer = runner.run
+    runner.run = lambda args, input_text=None: CommandResult(returncode=TIMED_OUT)
+    watch = PortalJoinWatch(runner, clock=lambda: now[0], interval=2.0)
+
+    assert watch() == []
+    runner.run = answer
+    now[0] = STUCK_SECONDS - 1
+    assert watch() == []
+    assert runner.calls == []
+
+    now[0] = STUCK_SECONDS
+    assert [query["mac"] for query in watch()] == ["02-AA-BB-CC-DD-01"]
