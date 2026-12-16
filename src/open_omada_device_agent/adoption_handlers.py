@@ -54,7 +54,12 @@ def _log_message(direction: str, message: dict[str, Any], *, dump_json: bool) ->
         )
 
 
+# How long other messages may hold up the one the session waits for.
+EXPECTED_MESSAGE_SECONDS = 120.0
+
+
 def _recv_until(sock: socket.socket, expected: MessageType, *, dump_json: bool) -> dict[str, Any]:
+    deadline = time.monotonic() + EXPECTED_MESSAGE_SECONDS
     while True:
         message, _ = recv_tcp_message(sock)
         _log_message("RX/TCP", message, dump_json=dump_json)
@@ -67,6 +72,8 @@ def _recv_until(sock: socket.socket, expected: MessageType, *, dump_json: bool) 
             expected.name,
             message_type_name(msg_type),
         )
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"the controller did not send {expected.name} in {EXPECTED_MESSAGE_SECONDS:g} s")
 
 
 # Time-based work while connected (the usteer baseline). WLAN schedules run
@@ -133,6 +140,12 @@ def _send_set_response(
     errcode = CONFIG_OK
     failed_keys: tuple[str, ...] = ()
     try:
+        reply_seq = None if request_header.get("seq") is None else int(request_header["seq"])
+    except (TypeError, ValueError, OverflowError):
+        # The controller could not match any answer to this SET.
+        log.error("Ignoring a SET_REQUEST with an unusable header seq")
+        return int(current_config_version or 0), 0, CONFIG_ERROR
+    try:
         update = parse_set_request(request)
         # Check the reply can be built before anything changes on the AP: a SET
         # with a bad version or no sequenceId is refused, not half accepted.
@@ -176,7 +189,7 @@ def _send_set_response(
         ver_cap=services.settings.ecsp_ver_cap,
         # Request/response correlation uses the ECSP header seq, exactly as
         # INFORM_RESPONSE mirrors INFORM_REQUEST.seq.
-        seq=request_header.get("seq"),
+        seq=reply_seq,
         dest=controller_id,
         timestamp=int(time.time() * 1000),
         error=0,

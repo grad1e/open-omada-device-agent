@@ -149,7 +149,9 @@ class OpenWrtUrlFilter:
         self._loaded: str | None = ""
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
         self._lock = threading.Lock()
-        self._cleaned = False
+        # Instances an earlier agent run left: pid -> port. None: not looked
+        # for yet. They stay until nothing is redirected to them.
+        self._stale: dict[int, int] | None = None
 
     @property
     def state(self) -> UrlFilterState:
@@ -246,6 +248,7 @@ class OpenWrtUrlFilter:
                 redirects[name] = (MARK_BASE + index, instance[0])
         table = build_url_filter_tables(redirects, self._bridge_mac(), self._bridge) if redirects else None
         if table == self._loaded and (table is None or devices == self._loaded_devices):
+            self._stop_stale()
             return not error, self._stop_unused(set(groups)) or changed, error
         # Swap both tables in one transaction (see replace_table_script).
         script = "".join(f"table {family} {TABLE} {{}}\ndelete table {family} {TABLE}\n" for family in ("netdev", "inet"))
@@ -253,6 +256,11 @@ class OpenWrtUrlFilter:
         result = self._runner.run(["nft", "-f", "-"], input_text=script)
         if result.returncode != 0:
             message = (result.stderr or result.stdout or "nft failed").strip()
+            if table is None and not self._loaded and (self._enabled or self._stale):
+                # An earlier run's redirects may still be there. Tried again
+                # in 30 s; the SET changed nothing, so it does not fail.
+                log.warning("URL filter: old tables not cleared: %s", message)
+                return not error, changed, error
             if table is None and not self._loaded:
                 # Only clearing a table that may not exist (no nft, or no
                 # rule ever): not worth failing the SET, nor retrying.
@@ -267,6 +275,7 @@ class OpenWrtUrlFilter:
         self._loaded = table
         self._loaded_devices = devices
         self._stop_unused(set(groups))
+        self._stop_stale()
         log.info("URL filter: %s", f"{len(redirects)} SSID interfaces filtered" if table else "off")
         return not error, True, error
 
@@ -282,20 +291,24 @@ class OpenWrtUrlFilter:
 
         Call it after their redirects are gone.
         """
-        stop_stale_instances(self._proc)
-        self._cleaned = True
+        with self._lock:
+            self._stale = stale_instances(self._proc)
+            self._stop_stale()
+
+    def _stop_stale(self) -> None:
+        if self._stale:
+            stop_stale_instances(tuple(self._stale), self._proc)
+        self._stale = {}
 
     def _start_instances(self, wanted: set[tuple[str, ...]]) -> bool:
         changed = False
-        if not self._cleaned:
-            # Instances a previous agent run left behind hold the ports.
-            stop_stale_instances(self._proc)
-            self._cleaned = True
+        if self._stale is None:
+            self._stale = stale_instances(self._proc)
         for options in list(self._instances):
             if self._instances[options][1].poll() is not None:
                 del self._instances[options]
                 changed = True
-        used = {port for port, _ in self._instances.values()}
+        used = {port for port, _ in self._instances.values()} | set(self._stale.values())
         for options in sorted(wanted - set(self._instances)):
             port = next(p for p in range(FIRST_PORT, FIRST_PORT + 1000) if p not in used)
             try:
@@ -371,28 +384,37 @@ class OpenWrtUrlFilter:
             log.warning("Could not save URL filter state to %s: %s", self._state_file, exc)
 
 
-def stop_stale_instances(proc: Path = Path("/proc")) -> int:
-    """Stop dnsmasq instances an earlier agent run started (BusyBox has no pkill)."""
-    stopped = 0
-    killed: list[str] = []
-    signature = dnsmasq_command(0, ())[:3]
+def stale_instances(proc: Path = Path("/proc")) -> dict[int, int]:
+    """dnsmasq instances an earlier agent run started: pid -> port."""
+    found: dict[int, int] = {}
+    signature = tuple(part.encode() for part in dnsmasq_command(0, ())[:3])
     for entry in proc.iterdir() if proc.is_dir() else ():
         if not entry.name.isdigit():
             continue
         try:
-            argv = tuple((entry / "cmdline").read_bytes().split(b"\0")[:3])
+            argv = (entry / "cmdline").read_bytes().split(b"\0")
         except OSError:
             continue
-        if argv == tuple(part.encode() for part in signature):
-            try:
-                os.kill(int(entry.name), signal.SIGTERM)
-                stopped += 1
-                killed.append(entry.name)
-            except OSError:
-                pass
+        if tuple(argv[:3]) == signature:
+            port = argv[3].removeprefix(b"--port=") if len(argv) > 3 else b""
+            found[int(entry.name)] = int(port) if port.isdigit() else 0
+    return found
+
+
+def stop_stale_instances(pids: tuple[int, ...], proc: Path = Path("/proc")) -> int:
+    """Stop these instances (BusyBox has no pkill)."""
+    stopped = 0
+    killed: list[str] = []
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+            stopped += 1
+            killed.append(str(pid))
+        except OSError:
+            pass
     if stopped:
         log.info("URL filter: stopped %d DNS filter instance(s) left by an earlier run", stopped)
-    # Wait for them to free their ports before new instances bind.
+    # Wait for them to free their ports for later instances.
     deadline = time.monotonic() + 2.0
     while killed and time.monotonic() < deadline:
         killed = [pid for pid in killed if (proc / pid).exists()]

@@ -196,6 +196,20 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A Wi-Fi, network or IPv6 reload that is still due is run after an agent
+  restart. Before, the saved setting stayed off until the next change or
+  reboot.
+- Clients whose PPSK key expired are disconnected later when hostapd does not
+  answer at first.
+- PPSK profiles are saved and their rate limits used only after the setting
+  they came with is checked. A key on a VLAN is refused for an existing portal
+  SSID.
+- The DNS filter of an earlier agent run keeps running until clients are no
+  longer sent to it. Rules of features that are off are removed later when the
+  first try fails.
+- A SET the agent could not answer, because of a bad message header, is no
+  longer applied. A controller that sends only other messages no longer holds
+  up a new session for ever.
 - A portal SSID on a VLAN that an older agent set up is now removed also when
   it has a password. Before, only open ones were, and guests of the others got
   online with no login page.
