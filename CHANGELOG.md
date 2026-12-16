@@ -196,6 +196,15 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An IP Settings or management VLAN change made before an agent restart is
+  still checked after it, and a second change waits until the first is kept or
+  undone. Before, the second one could bring the bad address back.
+- The old network config is kept until it is really put back, also when the
+  first try fails or the live file is missing.
+- An IP change is no longer kept when the netmask is wrong or OpenWrt does not
+  say which settings are live.
+- Copies of the network and Wi-Fi config made by an older version are made
+  readable by root only when the agent starts.
 - A guest who logged in earlier and reconnects gets the time that is left, not
   the full session length again.
 - The agent asks the controller again about guests waiting at the portal when

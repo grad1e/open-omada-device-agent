@@ -1500,14 +1500,14 @@ Status: ✅
 - It is applied to `network.<lan>` 2 s after SET_RESPONSE, as on an EAP. `OMADA_CAP_IP_SETTINGS=false` turns this off (on by default since the agent has `uci`).
 - The controller's default is DHCP, so an AP with a static address on OpenWrt moves to DHCP after adoption (Inferred: from the default `lanSetting`).
 - A detached watchdog restores the whole previous `/etc/config/network` (so other network edits made in that window are reverted too) after 180 s unless the agent confirms the change. It starts before the change is committed, so it also works when the agent stops right after the commit.
-- The agent confirms when the reload worked, netifd runs the interface with the new protocol, device and static address, and a TCP connection to the controller opens. A reload that failed is run again until the time is up.
+- The agent confirms when the reload worked, netifd runs the interface with the new protocol, device, static address and netmask, and a TCP connection to the controller opens. A reload that failed is run again until the time is up. When netifd gives no status, the change is not kept. The TCP connection is not tied to one interface, so an AP with a second way to the controller could keep a change that does not work (Inferred).
 - A different IP or VLAN change that arrives while one is being checked fails the SET. The same one sent again is answered as applied.
 - The ECSP session is restarted so it binds to the new address.
 - After a rollback the controller still holds the bad setting and resends it on a full sync, so the agent skips a change it rolled back (until reboot).
 - The rollback survives a reboot. The new config is committed to flash at once, so the copy of the old config and a `pending.<id>` note go to flash too, in `/etc/open-omada/ip-rollback/`, before the commit. The note holds the change's fingerprint and the boot id.
   - If the AP reboots before the change is confirmed, the watchdog is gone. At start the agent finds the note from an earlier boot and guards the change again: a new watchdog and a new 180 s window. If the controller answers, the change is kept. If not, the old config goes back and the change is skipped until the next reboot.
-  - A note whose watchdog still runs is left alone. The agent looks for the watchdog in the process list, so a change left without one is guarded again in the same boot too.
-  - The watchdog writes each old file next to its copy and then moves it into place. It keeps the copies and the note when the reload after that failed.
+  - The agent looks for the watchdog in the process list. When it still runs (only the agent restarted), the agent goes on checking the change and takes no other one until it is kept or undone. A change left without a watchdog is guarded again, in the same boot too.
+  - The watchdog writes each old file next to its copy and then moves it into place. It keeps the copies and the note when the reload after that failed. The agent also keeps them when it could not put the old config back itself after a failed commit.
   - The copies are readable by root only: the wireless one holds Wi-Fi keys.
   - A note whose copy is missing is removed and the config is kept, with an error in the log.
   - The record of a rolled-back change stays in `/tmp`, so a reboot forgets it.
@@ -1516,7 +1516,8 @@ Status: ✅
     - The process was killed right after it committed a static address on an unreachable subnet. The watchdog put the old config back.
     - The same, with the watchdog killed too and the agent service restarted. The agent found the change, guarded it again, and the old config went back 3 minutes later.
     - A good static address was live after 4 s and confirmed after about 90 s, when the lab controller could be reached again.
-  - Not tested: a power cut in the moment between the copy and the uci commit (unit tests only).
+    - The agent service was restarted while the rollback timer ran (2026-12-17). A bad address went back when the time was up. A good one was confirmed by the new agent and kept.
+  - Not tested: a power cut in the moment between the copy and the uci commit, and a failed restore (unit tests only).
   - Known limits, left as they are on purpose (Inferred: code review, 2026-12-09): a power cut before the note is written leaves an unused copy behind. A change that was never applied is still marked as rejected. A restore that fails is tried again on every boot.
   - A Management VLAN change also puts the wireless copy back after a reboot.
     - Validated (lab Jio, OpenWrt 25.12.6, 6.3.0.112, 2026-12-09): Management VLAN 30 was turned on where the uplink does not carry it, and the AP was rebooted 75 s later. After the boot the agent guarded the change again, and 180 s later `/etc/config/network` and `/etc/config/wireless` were back, byte for byte the same as before (same md5). The SSIDs were on `lan` again. The controller's later "off" changed nothing.

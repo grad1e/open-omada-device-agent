@@ -134,6 +134,8 @@ class _Runner:
             return CommandResult(0, WIRELESS_SHOW)
         if args[:3] == ["uci", "-q", "batch"]:
             self.batch = input_text
+        if args[:2] == ["ubus", "call"]:
+            return CommandResult(0, '{"proto": "dhcp"}')
         return CommandResult(0)
 
 

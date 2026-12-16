@@ -1,7 +1,9 @@
+import json
 from pathlib import Path
 
 import pytest
 
+from open_omada_device_agent.adapters.outbound.openwrt import ip_settings
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import (
     parse_config_body,
 )
@@ -17,6 +19,7 @@ from open_omada_device_agent.adapters.outbound.openwrt.ip_settings import (
     interface_is_live,
     lan_setting_report,
     parse_interface_show,
+    static_cidr,
     validate_lan_setting,
 )
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
@@ -154,6 +157,13 @@ class _Runner:
         if args[:3] == ["uci", "-q", "batch"]:
             self.batch = input_text
             return CommandResult(self.batch_rc)
+        if args[:2] == ["ubus", "call"]:  # netifd runs what UCI has
+            live = current_lan_setting(parse_interface_show(self.show, "lan"))
+            status = {"proto": live.mode, "device": "br-lan"}
+            if live.mode == "static":
+                address, mask = static_cidr(live).split("/")
+                status["ipv4-address"] = [{"address": address, "mask": int(mask)}]
+            return CommandResult(0, json.dumps(status))
         return CommandResult(0)
 
 
@@ -493,17 +503,120 @@ def test_reboot_then_reachable_controller_keeps_the_change(tmp_path):
     assert adapter.resets == []
 
 
-def test_recovery_leaves_a_change_whose_watchdog_still_runs(tmp_path):
-    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-0")
-    adapter._watchdog_alive = lambda token: token == "abc"
-    assert adapter.recover_after_reboot() == 0
-    assert (tmp_path / "state" / "pending.abc").exists()
-
-    (tmp_path / "state" / "confirmed.abc").touch()
-    adapter._watchdog_alive = lambda token: False
+def test_recovery_removes_a_confirmed_change(tmp_path):
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-0", confirmed=True)
     assert adapter.recover_after_reboot() == 0
     assert list((tmp_path / "state").iterdir()) == []
     assert spawned == [] and scheduled == []
+
+
+def _running_watchdog(tmp_path, *, reachable, started="started=0.0\ntimeout=60\n"):
+    """The agent restarted; the watchdog of its change still runs."""
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=reachable, boot="boot-0")
+    note = tmp_path / "state" / "pending.abc"
+    note.write_text(note.read_text() + started)
+    adapter._watchdog_alive = lambda token: token == "abc"
+    return adapter, spawned, scheduled
+
+
+def test_a_running_watchdog_blocks_another_change_until_it_is_done(tmp_path):
+    adapter, spawned, scheduled = _running_watchdog(tmp_path, reachable=False)
+    assert adapter.recover_after_reboot() == 1
+    assert not adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).applied
+
+    scheduled[0]()
+    assert spawned == []  # the one that runs is enough
+    assert adapter._clock() >= 60  # free only after the old config is back
+    assert adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).changed
+
+
+def test_a_good_change_is_kept_after_an_agent_restart(tmp_path):
+    adapter, spawned, scheduled = _running_watchdog(tmp_path, reachable=True)
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert (tmp_path / "state" / "confirmed.abc").exists()
+
+
+def test_a_shorter_timer_of_the_running_watchdog_is_respected(tmp_path):
+    adapter, spawned, scheduled = _running_watchdog(tmp_path, reachable=True, started="started=0.0\ntimeout=30\n")
+    adapter._clock.now = 26.0  # its watchdog acts at 30
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert not (tmp_path / "state" / "confirmed.abc").exists()
+
+
+def test_an_answer_after_the_deadline_does_not_keep_the_change(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+
+    def slow(host, port):
+        adapter._clock.now += 58
+        return True
+
+    adapter._connect = slow
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert not list((tmp_path / "state").glob("confirmed.*"))
+
+
+def test_a_note_without_a_start_time_is_only_waited_for(tmp_path):
+    adapter, spawned, scheduled = _running_watchdog(tmp_path, reachable=True, started="")
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert not (tmp_path / "state" / "confirmed.abc").exists()
+    assert adapter._clock() >= 60
+
+
+def test_startup_makes_old_copies_private(tmp_path):
+    adapter, _, _ = _left_by_reboot(tmp_path, reachable=False)
+    copy = tmp_path / "state" / "network.abc"
+    copy.chmod(0o644)
+    (tmp_path / "state").chmod(0o755)
+    adapter.recover_after_reboot()
+    assert copy.stat().st_mode & 0o777 == 0o600
+    assert (tmp_path / "state").stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize("status", [CommandResult(0, ""), CommandResult(4, "", "Not found"), CommandResult(0, "{}")])
+def test_an_unknown_network_status_is_not_confirmed(tmp_path, status):
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            return status if args[:2] == ["ubus", "call"] else super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert not list((tmp_path / "state").glob("confirmed.*"))
+
+
+def test_a_failed_restore_keeps_the_copy_for_the_watchdog(tmp_path, monkeypatch):
+    network = tmp_path / "network"
+
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args[:3] == ["uci", "-q", "batch"]:
+                network.write_text("partly written\n")
+                monkeypatch.setattr(ip_settings, "_durable_copy", full)
+            return super().run(args, input_text=input_text)
+
+    def full(source, target):
+        raise OSError("No space left on device")
+
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, Runner(batch_rc=1), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert list((tmp_path / "state").glob("pending.*")) and list((tmp_path / "state").glob("network.*"))
+    _run_script(spawned[0])
+    assert network.read_text() == "config interface 'lan'\n"
+
+
+def test_watchdog_puts_back_a_missing_config(tmp_path):
+    network = tmp_path / "network"
+    _run_watchdog(tmp_path, network)
+    assert network.read_text().endswith("# old\n")
+    assert network.stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.parametrize("boot", ["boot-0", ""])
@@ -613,6 +726,9 @@ def test_interface_is_live():
     assert not interface_is_live(static, {"proto": "dhcp", "device": "br-lan", **address})
     assert not interface_is_live(static, {"proto": "static", "device": "br-ovlan30", **address})
     assert not interface_is_live(static, {"proto": "static", "device": "br-lan"})
+    wrong_mask = {"ipv4-address": [{"address": "192.0.2.2", "mask": 16}]}
+    assert not interface_is_live(static, {"proto": "static", "device": "br-lan", **wrong_mask})
+    assert not interface_is_live(static, {})
     # On the fallback address DHCP has no lease, but the controller can answer.
     assert interface_is_live({"proto": "dhcp", "device": "br-lan"}, {"up": False, "proto": "dhcp"})
 
