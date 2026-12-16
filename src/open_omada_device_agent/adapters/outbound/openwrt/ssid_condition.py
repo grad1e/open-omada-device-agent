@@ -53,7 +53,11 @@ def ssid_condition_errors(condition: SsidCondition | None, capabilities: Platfor
     if condition is None:
         return []
     if not capabilities.supports_ssid_condition:
-        return ["Conditional SSID Broadcast requested but platform capability is disabled"]
+        # The controller shows the option for every SSID and sends it also to
+        # an EAP that does not support it. That EAP applies the rest and
+        # answers error 0 (Observed: lab EAP225-Outdoor v3), so do the same.
+        log.info("Conditional SSID Broadcast ignored: it is off on this AP (OMADA_CAP_SSID_CONDITION)")
+        return []
     errors = []
     if condition.track not in (SSID_TRACK_UPLINK, SSID_TRACK_INTERNET):
         errors.append(f"unsupported ssidCondCtrl uplinkTrackType {condition.track}")

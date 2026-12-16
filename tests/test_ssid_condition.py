@@ -47,10 +47,17 @@ def test_parse():
     assert parse_config_body(_body()).wlans[0].condition is None
 
 
-def test_refused_without_the_capability_and_for_bad_values():
+def test_ignored_without_the_capability(caplog):
+    # An EAP without the option applies the rest of the SSID (Observed: EAP225).
     update = parse_config_body(_body(SEEN))
-    assert any("Conditional SSID" in e for e in validate_update(update, _caps()))
-    assert validate_update(update, _caps(supports_ssid_condition=True)) == ()
+    with caplog.at_level("INFO"):
+        assert validate_update(update, _caps()) == ()
+    assert "Conditional SSID Broadcast ignored" in caplog.text
+    assert build_uci_batch(update, _caps()) == build_uci_batch(parse_config_body(_body()), _caps())
+
+
+def test_refused_for_bad_values():
+    assert validate_update(parse_config_body(_body(SEEN)), _caps(supports_ssid_condition=True)) == ()
     bad = parse_config_body(_body({**SEEN, "uplinkTrackType": 2, "upDelayTime": 5}))
     errors = validate_update(bad, _caps(supports_ssid_condition=True))
     assert any("uplinkTrackType 2" in e for e in errors) and any("10 to 300" in e for e in errors)
