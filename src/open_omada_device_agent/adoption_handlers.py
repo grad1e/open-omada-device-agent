@@ -134,6 +134,9 @@ def _send_set_response(
     failed_keys: tuple[str, ...] = ()
     try:
         update = parse_set_request(request)
+        # Check the reply can be built before anything changes on the AP: a SET
+        # with a bad version or no sequenceId is refused, not half accepted.
+        _set_response_body(request, current_config_version=current_config_version)
         log.info("Parsed AP SET_REQUEST domains: %s", _describe_config_update(update))
         errcode, failed_keys = _apply_config_update(update, services=services)
     except ValueError as exc:
@@ -151,7 +154,7 @@ def _send_set_response(
         response_body = _set_response_body(
             request, current_config_version=current_config_version, errcode=errcode, failed_keys=failed_keys
         )
-    except (RuntimeError, TypeError, ValueError) as exc:
+    except (RuntimeError, TypeError, ValueError, OverflowError) as exc:
         # For example an incremental SET before any config version is known
         # (an adoption whose first full sync failed), or a version that is
         # not a number. Answer it as failed instead of ending the agent.
@@ -161,7 +164,7 @@ def _send_set_response(
             response_body = _set_response_body(
                 request, current_config_version=current_config_version, errcode=errcode
             )
-        except (RuntimeError, TypeError, ValueError):
+        except (RuntimeError, TypeError, ValueError, OverflowError):
             # No usable sequenceId to answer with, so nothing can be sent.
             return int(current_config_version or 0), 0, CONFIG_ERROR
     SET_RESULTS.record(response_body)

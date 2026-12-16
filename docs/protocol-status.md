@@ -163,6 +163,7 @@ Status: ✅
     - Validated (lab Jio, 2026-12-13, cabled only to the Mac, on 192.168.0.254): before, every DISCOVERY failed with `Network unreachable`. After, the log shows each one sent to `192.168.0.255:29810`, and none to the guest network `br-guest`.
     - Not tested: a controller on 192.168.0.x receiving it. The Mac on the cable had no address in that subnet.
   - Limit: a cloud controller still cannot find the AP. An EAP learns that from its own settings or the Discovery Utility.
+- Malformed messages are dropped and discovery goes on: a wrong JSON type, a number that is not finite (`1e999`), or a garbled reply while the AP is being adopted. Tested with unit tests.
 
 ### Pre-adopt
 
@@ -378,6 +379,7 @@ Status: ✅
 - The agent ACKs the envelope and version, and parses the AP domains.
 - One-off commands without a version (`rogueApScan`) keep the current version.
 - Unsupported keys return a local error instead of fake success, after the supported keys in the same SET are applied (Validated: a SET with `macFilterAssoc` and an SSID change used to leave the SSID unchanged).
+- A SET whose `sequenceId` or version cannot be used is refused before anything is applied. Without a usable `sequenceId` the agent cannot send a reply. Tested with unit tests only; no controller was seen sending one.
 - A failed full sync (`configVersion`) is retried.
   - Observed (lab, 6.3.0.112): the Jio refused a full sync because of a WPA-Enterprise SSID it could not run. The controller did not resend it. The next incremental SET (`configVersionInc` 1) was answered with the old version plus 1, so the controller treated the AP as in sync. An SSID from the failed sync only arrived after Force Provision.
   - Now the agent saves version 0 after a failed full sync, so a restart asks for a full sync. After the next incremental SET that applies, it reconnects and asks for a full sync again. Reporting version 0 at reconnect brings a full sync (Observed, see [Site roaming settings](#site-roaming-settings-wireless-features)).
