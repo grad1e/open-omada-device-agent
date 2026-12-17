@@ -130,6 +130,9 @@ Keep protocol changes small enough to review. A good PR has:
 5. A `CHANGELOG.md` entry under **Unreleased** for user-visible changes.
 6. What it was tested on: controller version, AP hardware, OpenWrt version.
 
+Review findings are fixed only when they matter in real use. See "Which
+findings to fix" in AGENTS.md.
+
 Don't include real controller addresses, MAC addresses, SSIDs, account names,
 passwords, session cookies, tokens or production packet captures. Use
 `02:aa:bb:cc:dd:01`-style MACs and `192.0.2.x` addresses in examples.

@@ -22,7 +22,8 @@ repo=$(sed -E 's#https://github\.com/([^/]+/[^/]+)/pull/.*#\1#' <<<"$url")
 
 msg="PR #${num} was just created: ${url}. Before doing anything else, review it for correctness bugs: \
 read the diff with \`gh pr diff ${num} -R ${repo}\`, \
-follow the \"Reviewing pull requests\" section of AGENTS.md, and report the findings to the user. \
+follow the \"Reviewing pull requests\" section of AGENTS.md, and report only the findings worth fixing \
+(see \"Which findings to fix\" there) to the user. \
 Do not post comments on the PR or push fixes unless the user asks."
 
 jq -n --arg ctx "$msg" --arg sys "Auto code review queued for PR #${num}" \

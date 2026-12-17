@@ -169,11 +169,46 @@ creating it, before doing anything else:
    types, units), OpenWrt changes that could cut the AP off its network,
    shell injection in commands run on the device, secrets in code or logs,
    and missing tests. Check the Rules and Commits sections above.
-3. Report only real problems, with file and line, to the person you are
-   working with. Do not post PR comments or push fixes unless they ask.
+3. Sort what you found with "Which findings to fix" below. Report only the
+   findings worth fixing, with file and line, to the person you are working
+   with. Say in one line how many you left out and why. Do not post PR
+   comments or push fixes unless they ask.
 
 Claude Code runs this automatically through `.claude/hooks/review-new-pr.sh`;
 other agents follow this section.
+
+### Which findings to fix
+
+This applies to your own reviews and to findings from an outside reviewer.
+Check each finding against the code first. For each one, name the trigger,
+how many separate failures it needs, and what happens then.
+
+Fix a finding when one of these is true:
+
+- It happens in normal use, or it was seen in real logs (lab or home).
+- An attacker can reach it: injection, a bypass, a leaked secret.
+- One ordinary failure on its own, such as a crash, a full disk or a network
+  drop, can lose data, cut the AP off its network or leave a revoked key
+  working.
+- The fix is small and clear, such as a wrong message or a missing check.
+
+Do not fix a finding, and say why, when it:
+
+- needs two or more rare failures at the same time
+- needs a race in a window of milliseconds
+- needs an attacker who is already root on the AP
+- is style or taste that no rule here asks for
+- would add more code and risk than the problem it prevents
+
+When it is not clear, fix it only if how likely it is, times how bad it is,
+is more than what the fix costs. When the same area gives new findings round
+after round, stop adding fixes. Make the area simpler, or write its limits in
+`docs/protocol-status.md`.
+
+Why: in December 2026, seven rounds of outside review fixed rare cases in the
+IP rollback, UCI saving and PPSK code. None had been seen on an AP. Each
+round's fixes led to the next round's findings, and all of it was reverted
+(PR 332).
 
 ## Verifying on hardware
 
