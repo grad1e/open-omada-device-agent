@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from .command_runner import NOT_STARTED, CommandResult, CommandRunner
 from .uci_syntax import parse_uci_show
@@ -25,7 +26,7 @@ def committed_configs(result: CommandResult) -> tuple[str, ...]:
     return result.committed if isinstance(result, FailedBatch) else ()
 
 
-def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
+def run_uci_batch(runner: CommandRunner, lines: Sequence[str], *, file: Path | None = None) -> CommandResult:
     """Run ``lines`` through ``uci -q batch``; fail if a ``commit`` in it failed.
 
     ``uci batch`` exits 0 even when a commit inside it cannot write the
@@ -34,8 +35,14 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
     So after the batch, every committed config must have no staged changes
     left. If one has, its changes are reverted and the batch counts as
     failed, so callers that undo their work on failure do so.
+
+    With ``file``, uci reads the lines from that file. Its name then shows in
+    the process list, and without the file uci does nothing.
     """
-    result = runner.run(["uci", "-q", "batch"], input_text="\n".join(lines) + "\n")
+    if file is None:
+        result = runner.run(["uci", "-q", "batch"], input_text="\n".join(lines) + "\n")
+    else:
+        result = runner.run(["uci", "-q", "-f", str(file), "batch"])
     if result.returncode == NOT_STARTED:
         return result
     configs = list(dict.fromkeys(line.split()[1] for line in lines if _is_commit(line)))

@@ -12,6 +12,20 @@ import stat
 from pathlib import Path
 
 
+def read_private(path: Path) -> str | None:
+    """The text of a file in a private directory; None when there is none.
+
+    The directory is checked before the file is read.
+    """
+    if not os.path.lexists(path.parent):
+        return None
+    try:
+        private_dir(path.parent)
+        return path.read_text()
+    except (OSError, ValueError):
+        return None
+
+
 def private_dir(path: Path) -> Path:
     """Make ``path`` a directory of ours with mode 0700, and return it.
 

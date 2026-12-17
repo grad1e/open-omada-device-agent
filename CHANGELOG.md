@@ -196,6 +196,13 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A rollback of IP Settings or the Management VLAN that was cut off, for
+  example by a reboot, is always finished. Before, the agent could keep a mix
+  of the old and the new config when the controller answered.
+- A slow `uci` can no longer save the new address after the rollback.
+- A network reload that hangs after a rollback no longer blocks new IP
+  settings from the controller.
+- The agent does not use a fallback address record that another user made.
 - PPSK profiles also stay in step after a stop when no key is active or only
   the rate limits changed.
 - When saving is stopped halfway, the agent finds out which settings were

@@ -21,7 +21,8 @@ controller, so every change is guarded:
    confirm window, then the same rollback.
    The agent and the watchdog decide by renaming the same note, so only one
    of them can. After a rollback the agent takes no other change until the
-   watchdog has ended.
+   watchdog has ended. A rollback that was cut off, or a change that was not
+   saved completely, is always undone, also when the controller answers.
 6. If only the agent restarted, the watchdog still runs. The agent goes on
    checking that change, and takes no other one until it is kept or undone.
 
@@ -55,7 +56,8 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpSetting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
-from .private_dir import private_dir
+from .owed_reload import OwedReloadNote
+from .private_dir import private_dir, read_private
 from .uci_batch import run_uci_batch
 from .management_vlan import build_management_vlan_batch, moves_lan
 from .uci_syntax import parse_uci_show, uci_quote
@@ -66,6 +68,11 @@ log = logging.getLogger("open_omada.ip_settings")
 APPLY_DELAY = 2.0  # let SET_RESPONSE reach the controller first
 CONFIRM_TIMEOUT = 180.0
 CONFIRM_INTERVAL = 5.0
+# How long the watchdog waits for one reload, and for a uci it stopped (seconds).
+RELOAD_TIMEOUT = 90
+WRITER_TIMEOUT = 30
+# The files of one change in the state directory, each named <kind>.<id>.
+FILES = ("pending", "rolling", "confirmed", "committed", "commit", "network", "wireless")
 ROLLBACK_SETTLE = 15.0  # after the watchdog restored the config and reloaded
 RETRY_INTERVAL = 30.0  # for a rollback that did not work
 
@@ -316,6 +323,9 @@ class OpenWrtIpSettings:
         self._on_address_changed = on_address_changed
         self._busy = threading.Lock()  # held from scheduling until confirm or rollback
         self._pending = ""  # fingerprint of the change that holds the lock
+        # A reload that is due after the old config was put back.
+        self._owed = OwedReloadNote(runtime_dir / "reload.json")
+        self._reload_due: dict[str, Any] = {}
 
     def current(self) -> LanIpSetting | None:
         shown = self._runner.run(["uci", "-q", "show", f"network.{self._interface}"])
@@ -432,12 +442,16 @@ class OpenWrtIpSettings:
         Returns how many changes are guarded. Call it once at startup.
         """
         self._make_private()
+        if due := self._owed.load():
+            self._owe_reload(due)
         try:
-            notes = [note for kind in ("pending", "rolling", "confirmed") for note in self._state_dir.glob(f"{kind}.*")]
+            files = [(kind, path.name.split(".", 1)[1]) for kind in FILES for path in self._state_dir.glob(f"{kind}.*")]
         except OSError:
             return 0
         boot = self._boot_id()
-        tokens = sorted({note.name.split(".", 1)[1] for note in notes})
+        tokens = sorted({token for kind, token in files if kind in ("pending", "rolling", "confirmed")})
+        for token in {token for _, token in files} - set(tokens):
+            self._forget(token)  # left from before the change began, or after it ended
         for token in tokens:
             if (self._state_dir / f"confirmed.{token}").exists():
                 self._forget(token)
@@ -446,6 +460,9 @@ class OpenWrtIpSettings:
             running = self._watchdog_alive(token)
             fields = _read_note(self._state_dir / f"pending.{token}") or _read_note(self._state_dir / f"rolling.{token}")
             wireless = fields.get("wireless") == "1"
+            # A change that was not saved completely, such as the network
+            # without the wireless config, must not be kept.
+            complete = fields.get("steps") != "1" or (self._state_dir / f"committed.{token}").exists()
             if not running and not self._copies_exist(token, wireless=wireless):
                 log.error(
                     "IP Settings: an unconfirmed change was found, but its "
@@ -470,6 +487,8 @@ class OpenWrtIpSettings:
                     # unknown, so the agent only waits for it.
                     started = None
                 log.warning("IP Settings: found a change that is still being checked; its rollback timer runs")
+            elif not complete or (self._state_dir / f"rolling.{token}").exists():
+                log.warning("IP Settings: found a change that was not undone completely; putting the old config back")
             else:
                 log.warning(
                     "IP Settings: found a change that was never confirmed; "
@@ -479,11 +498,12 @@ class OpenWrtIpSettings:
             self._pending = fields.get("fingerprint", "")
 
             def job(token: str = token, fields: dict[str, str] = fields, started: float | None = started,
-                    reload: bool = reload, wireless: bool = wireless) -> None:
+                    reload: bool = reload, wireless: bool = wireless, complete: bool = complete) -> None:
                 try:
                     self._see_through(
                         token, started=started, reload=reload, wireless=wireless,
                         moved=fields.get("moved") == "1", fingerprint=fields.get("fingerprint", ""),
+                        may_keep=complete,
                     )
                 finally:
                     self._busy.release()
@@ -507,7 +527,7 @@ class OpenWrtIpSettings:
             log.warning("IP Settings: could not restrict %s: %s", self._state_dir, exc)
 
     def _forget(self, token: str) -> None:
-        for name in ("pending", "rolling", "confirmed", "network", "wireless"):
+        for name in FILES:
             (self._state_dir / f"{name}.{token}").unlink(missing_ok=True)
 
     def _copies_exist(self, token: str, *, wireless: bool) -> bool:
@@ -515,10 +535,7 @@ class OpenWrtIpSettings:
         return all((self._state_dir / f"{name}.{token}").exists() for name in names)
 
     def _rolled_back(self, fingerprint: str) -> bool:
-        try:
-            return self._rejected_file.read_text().strip() == fingerprint
-        except OSError:
-            return False
+        return bool(fingerprint) and (read_private(self._rejected_file) or "").strip() == fingerprint
 
     def _apply(self, batch: list[str], *, moved: bool = True) -> None:
         token = uuid.uuid4().hex[:12]
@@ -541,17 +558,23 @@ class OpenWrtIpSettings:
             "moved": "1" if moved else "0",
             "started": repr(self._clock()),
             "timeout": repr(self._confirm_timeout),
+            "steps": "1",  # ``committed`` says when the change is saved completely
         })
+        commits = ["commit network", *(["commit wireless"] if wireless else [])]
+        # The watchdog removes this file and stops the uci that reads it, so
+        # nothing is committed after it puts the old config back.
+        commit_file = self._state_dir / f"commit.{token}"
         # Started before the commit: if the agent stops at any point after it,
         # the old config still goes back. Without a note it does nothing.
         try:
+            with open(os.open(commit_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+                handle.write("\n".join([*batch, *commits]) + "\n")
             started = self._start_watchdog(token, wireless=wireless, fingerprint=fingerprint)
         except BaseException:
             self._forget(token)
             raise
-        commits = ["commit network", *(["commit wireless"] if wireless else [])]
 
-        result = run_uci_batch(self._runner, [*batch, *commits])
+        result = run_uci_batch(self._runner, [*batch, *commits], file=commit_file)
         if result.returncode != 0:
             self._runner.run(["uci", "revert", "network"])
             if wireless:
@@ -560,6 +583,15 @@ class OpenWrtIpSettings:
             # written, wireless not). Nothing would guard that change, so the
             # copies taken above go back.
             restored = []
+            try:
+                os.rename(note, self._state_dir / f"rolling.{token}")
+            except OSError:
+                # The watchdog was faster and puts the old config back.
+                self._see_through(
+                    token, started=started, reload=True, wireless=wireless, moved=moved,
+                    fingerprint=fingerprint, may_keep=False,
+                )
+                return
             try:
                 for copy, config in (
                     (rollback, self._network_config),
@@ -581,6 +613,12 @@ class OpenWrtIpSettings:
                 log.warning("IP Settings: uci batch failed; nothing changed")
             self._forget(token)
             return
+        try:
+            (self._state_dir / f"committed.{token}").touch(mode=0o600)
+            _sync_dir(self._state_dir)
+        except OSError as exc:
+            log.warning("IP Settings: could not note that the change is saved: %s", exc)
+        commit_file.unlink(missing_ok=True)
         release_vlan_bridges(self._runner, batch)
         self._see_through(
             token, started=started, reload=True, wireless=wireless, moved=moved, fingerprint=fingerprint
@@ -605,38 +643,47 @@ class OpenWrtIpSettings:
         rollback copy.
         """
         note = self._state_dir / f"pending.{token}"
+        rolling = self._state_dir / f"rolling.{token}"
+        undo = not may_keep
+        tries = 0
         while True:
-            if may_keep and started is not None and self._confirm(
+            # Once an undo began, a part of the old config may be back. Such a
+            # mix is never kept, also when the controller answers.
+            undo = undo or rolling.exists()
+            if not undo and started is not None and self._confirm(
                 token, started, wireless=wireless, moved=moved, reload=reload
             ):
                 return
-            # However long its restore and reload take.
             while self._watchdog_alive(token):
                 self._sleep(CONFIRM_INTERVAL)
-            rolling = self._state_dir / f"rolling.{token}"
-            if rolling.exists():
-                os.replace(rolling, note)  # it stopped halfway
-            if not note.exists():
+            undo = undo or rolling.exists()
+            if not note.exists() and not rolling.exists():
+                self._forget(token)  # a marker this process wrote late
                 break  # undone
             if not self._copies_exist(token, wireless=wireless):
-                log.error("IP Settings: the rollback copy is missing; the current network config is kept")
+                if not rolling.exists():  # else it was about to remove its note too
+                    log.error("IP Settings: the rollback copy is missing; the current network config is kept")
                 self._forget(token)
                 break
-            if self._rolled_back(fingerprint):
-                # The old config is back, but its reload failed.
-                reloads = _reload_commands(wireless)
-                while reloads := self._run_reloads(reloads):
-                    self._sleep(RETRY_INTERVAL)
+            if undo and self._rolled_back(fingerprint):
+                # The old config is back on flash, only its reload failed. That
+                # must not keep a better setting from the controller away.
+                self._owe_reload({"network": True, "wifi": wireless, "moved": moved})
                 self._forget(token)
-                log.warning("IP Settings: the reload after the rollback worked now")
-                break
+                return
             if started is not None:
                 log.error("IP Settings: the rollback did not work; trying again")
                 reload = True
+            if undo and tries:
+                self._sleep(RETRY_INTERVAL)
+            tries += 1
             try:
                 started = self._clock()
-                self._note_start(note, started)
-                self._start_watchdog(token, wireless=wireless, fingerprint=fingerprint)
+                if not undo:
+                    self._note_start(note, started)
+                self._start_watchdog(
+                    token, wireless=wireless, fingerprint=fingerprint, timeout=0 if undo else self._confirm_timeout
+                )
             except OSError as exc:
                 log.error("IP Settings: the rollback timer did not start: %s", exc)
                 self._sleep(RETRY_INTERVAL)
@@ -644,6 +691,30 @@ class OpenWrtIpSettings:
             # The controller session has to use the old address again.
             self._sleep(ROLLBACK_SETTLE)
             self._on_address_changed()
+
+    def _owe_reload(self, due: dict[str, Any]) -> None:
+        """Reload in the background until it works. It does not hold the lock."""
+        self._reload_due = due
+        self._owed.save(due)
+        self._schedule(self._retry_reload)
+
+    def _retry_reload(self) -> None:
+        while due := self._reload_due:
+            # A change that is being checked reloads the network itself.
+            if not self._busy.locked() and not self._run_reloads(_reload_commands(bool(due.get("wifi")))):
+                if self._reload_due is due:
+                    self._reload_done()
+                log.warning("IP Settings: the reload after the rollback worked now")
+                if due.get("moved"):
+                    self._sleep(ROLLBACK_SETTLE)
+                    self._on_address_changed()
+                return
+            self._sleep(RETRY_INTERVAL)
+
+    def _reload_done(self) -> None:
+        if self._reload_due:
+            self._reload_due = {}
+            self._owed.save({})
 
     def _note_start(self, note: Path, started: float) -> None:
         """Tell a later agent run when the watchdog acts."""
@@ -656,7 +727,9 @@ class OpenWrtIpSettings:
         except OSError as exc:
             log.warning("IP Settings: could not update %s: %s", note, exc)
 
-    def _start_watchdog(self, token: str, *, wireless: bool, fingerprint: str) -> float:
+    def _start_watchdog(
+        self, token: str, *, wireless: bool, fingerprint: str, timeout: float | None = None
+    ) -> float:
         """Start the watchdog shell; returns when it started."""
         rollback = self._state_dir / f"network.{token}"
         wireless_rollback = self._state_dir / f"wireless.{token}"
@@ -668,7 +741,7 @@ class OpenWrtIpSettings:
             confirm=confirm,
             network_config=self._network_config,
             wireless=(wireless_rollback, self._wireless_config) if wireless else None,
-            timeout=self._confirm_timeout,
+            timeout=self._confirm_timeout if timeout is None else timeout,
             rejected=self._rejected_file,
             fingerprint=fingerprint,
             note=self._state_dir / f"pending.{token}",
@@ -698,6 +771,7 @@ class OpenWrtIpSettings:
             if reloads:
                 reloads = self._run_reloads(reloads)
                 continue
+            self._reload_done()  # one that was due from before is done with this
             if not self._is_live():
                 continue
             endpoint = self._endpoint()
@@ -873,10 +947,14 @@ def _watchdog_script(
 ) -> str:
     # The watchdog and the agent decide by renaming the same note, so only one
     # of them can: to ``rolling`` (undo) here, to ``confirm`` (keep) there.
+    # Once it is ``rolling``, only the undo goes on: at the next agent start too.
+    # Then the uci that writes the change is stopped, so it cannot commit after
+    # this. The name of its file is in quotes in two parts, so that this
+    # script does not look like that uci in the process list.
+    # OpenWrt has no timeout command, so ``run`` stops a reload that hangs.
     # The change is recorded as rolled back only when the old config was really
     # put back. The copies and the note stay until the reload worked too, so
-    # the agent guards the change again at its next start, or a person can
-    # restore it.
+    # the agent goes on at its next start, or a person can restore it.
     # Each file is written next to its copy first and then moved over the live
     # one, so a power cut leaves no half-written config.
     # The wireless copy, when there is one, goes back first: the network
@@ -889,24 +967,33 @@ def _watchdog_script(
     )
     move = " && ".join(f"mv '{copy}.new' '{config}'" for copy, config in files)
     leftover = " ".join(f"'{copy}.new'" for copy, _ in files)
-    network_reload = "{ /etc/init.d/network reload || { sleep 5; /etc/init.d/network reload; }; }"
-    reload = network_reload + (" && wifi reload" if wireless else "")
+    network_reload = "{ run /etc/init.d/network reload || { sleep 5; run /etc/init.d/network reload; }; }"
+    reload = network_reload + (" && run wifi reload" if wireless else "")
+    directory, token = rollback.parent, rollback.name.split(".", 1)[1]
+    revert = "; ".join(f"run uci -q revert {config.name}" for _, config in files)
+    committed = f"'{directory}/committed.{token}'"
     remove = " ".join(f"'{copy}'" for copy, _ in files)
-    undecide = f"mv '{rolling}' '{note}' 2>/dev/null; "
     return (
         f"sleep {int(timeout)}; umask 077; "
-        f"if ! mv '{note}' '{rolling}' 2>/dev/null; then "
-        f"if [ -f '{confirm}' ]; then rm -f {remove} '{confirm}' '{rejected}'; exit 0; fi; "
+        f"run() {{ \"$@\" & p=$!; n=0; while kill -0 $p 2>/dev/null; do "
+        f"[ $n -lt {RELOAD_TIMEOUT} ] || {{ kill -9 $p; wait $p; return 1; }}; sleep 1; n=$((n+1)); done; wait $p; }}; "
+        f"writers() {{ grep -l 'commit[.]{token}' /proc/[0-9]*/cmdline 2>/dev/null; }}; "
+        f"if [ ! -f '{rolling}' ] && ! mv '{note}' '{rolling}' 2>/dev/null; then "
+        f"if [ -f '{confirm}' ]; then rm -f {remove} {committed} '{confirm}' '{rejected}'; exit 0; fi; "
         # No note: the change was never committed, or the agent cleaned up.
         # A note that cannot be renamed (flash full) does not stop the rollback.
         f"[ -f '{note}' ] || exit 0; fi; "
+        f"rm -f '{directory}/commit''.{token}'; n=0; while w=$(writers); [ -n \"$w\" ]; do "
+        "for c in $w; do c=${c#/proc/}; kill -9 ${c%/cmdline} 2>/dev/null; done; "
+        f"[ $n -lt {WRITER_TIMEOUT} ] || {{ logger -t open-omada 'IP Settings: uci does not stop'; exit 1; }}; "
+        f"n=$((n+1)); sleep 1; done; {revert}; "
         f"if {stage} && sync && {move}; then "
         f"sync; echo {fingerprint} > '{rejected}'; "
-        f"if {reload}; then rm -f {remove} '{rolling}' '{note}'; "
+        f"if {reload}; then rm -f {remove} {committed} '{rolling}' '{note}'; "
         "logger -t open-omada 'IP Settings rolled back: change not confirmed'; "
-        f"else {undecide}"
+        "else "
         "logger -t open-omada 'IP Settings rolled back, but the reload FAILED: reboot the AP'; fi; "
-        f"else rm -f {leftover}; {undecide}"
+        f"else rm -f {leftover}; "
         f"logger -t open-omada 'IP Settings rollback FAILED: restore {network_config} from {rollback} by hand'; "
         "fi"
     )
