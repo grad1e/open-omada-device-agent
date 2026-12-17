@@ -467,12 +467,17 @@ def test_a_mark_that_is_only_staged_is_no_commit(tmp_path):
     assert runner.staged == ""  # or the next commit would save it
 
 
+def _ssid_alone():
+    return parse_config_body({key: value for key, value in _body([_psk(KEY_A)], full=False).items() if key != "ppskV3"})
+
+
+@pytest.mark.parametrize("change", [lambda: _profile_alone(_psk("made-up-key-three")), _ssid_alone])
 @pytest.mark.parametrize("command", [("uci", "-q", "show", "wireless"), ("uci", "changes", "wireless")])
-def test_new_profiles_wait_until_the_earlier_change_is_settled(tmp_path, command):
+def test_new_profiles_wait_until_the_earlier_change_is_settled(tmp_path, command, change):
     store, mark = _interrupted(tmp_path)
     runner = FlakyRunner(_section_show("0") + mark, fail=[command])
     adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store)
-    result = adapter.reconcile(_profile_alone(_psk("made-up-key-three")), _caps())
+    result = adapter.reconcile(change(), _caps())
     assert not result.applied and "earlier PPSK change" in result.error
     assert store.interrupted is not None and (tmp_path / "ppsk.json.staged").exists()
 
