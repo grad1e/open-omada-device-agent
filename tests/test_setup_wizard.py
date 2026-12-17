@@ -65,13 +65,13 @@ case "$last" in
   *omada-device-account*)
     # Whether the agent saved the site Device Account.
     [ -e "$FAKE_DIR/account-saved" ] || exit 2 ;;
-  "iw list")
-    [ -e "$FAKE_DIR/iw-list" ] && cat "$FAKE_DIR/iw-list"
-    exit 0 ;;
   "sh -s"*)
     body=$(cat)
     case "$body" in
       *openwrt_release*) cat "$FAKE_DIR/detect" ;;
+      *"iw reg get"*)
+        printf '%s\\n' "$body" > "$FAKE_DIR/radios-script"
+        [ -e "$FAKE_DIR/iw-list" ] && cat "$FAKE_DIR/iw-list" ;;
       *jsonfilter*)
         # One answer per call from $FAKE_DIR/check; the last one repeats.
         head -n 1 "$FAKE_DIR/check"
@@ -657,6 +657,8 @@ def test_check_step_shows_the_model_the_agent_will_report(fake):
     result = run_wizard(fake, GENERIC_DETECT, GENERIC_ANSWERS)
     assert result.returncode == 0, result.stdout + result.stderr
     assert _model_line(result.stdout).split("Shown as model")[1].strip() == "EAP683 UR"
+    # The power limits depend on the country, so the AP looks under DE.
+    assert "C='DE'" in (fake / "radios-script").read_text()
     # The agent still picks it at start, so the .env keeps auto.
     assert "OMADA_DEVICE_MODEL=auto" in (fake / "env-at-deploy-1").read_text()
 

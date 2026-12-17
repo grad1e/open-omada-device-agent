@@ -381,6 +381,21 @@ fi
 true
 '
 
+# `iw list` as it will be under country $C. The power limits it shows depend
+# on the Wi-Fi country, and the model match uses them, so the AP's country is
+# set for a moment if it differs (a fresh AP has none yet), then put back.
+# shellcheck disable=SC2016
+RADIOS_SCRIPT='
+cur=$(iw reg get 2>/dev/null | sed -n "s/^country \([A-Z0-9]*\):.*/\1/p" | head -n 1)
+if [ -n "$C" ] && [ "$cur" != "$C" ]; then
+    iw reg set "$C" && sleep 2
+    iw list
+    iw reg set "${cur:-00}"
+else
+    iw list
+fi
+'
+
 # ---- the steps ------------------------------------------------------------
 
 connect() {
@@ -590,7 +605,7 @@ review_and_write() {
     local model_line="auto (the closest Omada model to its radios; the install shows which)" found
     if is_jidu6101 "$BOARD"; then
         model_line="EAP683 UR"
-    elif found="$(ap -n "iw list" 2>/dev/null \
+    elif found="$(printf "C='%s'\n%s" "$COUNTRY" "$RADIOS_SCRIPT" | ap "sh -s" 2>/dev/null \
             | python3 -I "$PROJECT_ROOT/scripts/omada_model.py" "$BANDS" 2>/dev/null)" \
             && [ -n "$found" ]; then
         # The same match the agent makes at start (OMADA_DEVICE_MODEL=auto).
