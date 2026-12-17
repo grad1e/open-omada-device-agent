@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- When the AP has no internet and your computer downloads its packages, the
+  install now shows one line per package with its size, and the total size
+  before the copy to the AP.
+
 - Clients of a WPA-Enterprise SSID show the user name they logged in with in
   the controller (`radiusUsername` in INFORM). The agent reads it from
   hostapd's control socket.

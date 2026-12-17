@@ -133,13 +133,54 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$PROJECT_ROOT" -cf - src/open_omada_devic
     scripts/openwrt/udhcpc-option-138.sh \
     | ssh $SSH_OPTS "$OPENWRT_HOST" "mkdir -p '$REMOTE_DIR' && tar -C '$REMOTE_DIR' -xf -"
 
+# --- offline download helpers (tests/test_offline_download_progress.py) ---
+# 1234567 -> "1.2 MB", 4321 -> "5 KB".
+human_size() {
+    awk -v b="$1" 'BEGIN { if (b >= 1048576) printf "%.1f MB", b / 1048576; else printf "%d KB", (b + 1023) / 1024 }'
+}
+
+# Downloads each package in $3 from the first feed in $2 that has it, into
+# $1/files. Prints one line per package, so a slow download shows how far it
+# got. Sets FETCHED_COUNT and FETCHED_BYTES.
+fetch_package_files() {
+    local work=$1 feeds=$2 names=$3 total i=0 file url base rel found bytes
+    total=$(printf '%s\n' "$names" | grep -c . || true)
+    FETCHED_COUNT=0
+    FETCHED_BYTES=0
+    echo "Downloading $total packages on this computer"
+    for file in $names; do
+        i=$((i + 1))
+        found=0
+        for url in $feeds; do
+            base=${url%packages.adb}
+            rel=${base#*://}
+            mkdir -p "$work/files/$rel"
+            if bytes=$(curl -fsS -w '%{size_download}' -o "$work/files/$rel$file" "$base$file" 2>/dev/null); then
+                found=1
+                break
+            fi
+            rm -f "$work/files/$rel$file"
+        done
+        if [ "$found" -eq 1 ]; then
+            bytes=${bytes%%.*}
+            bytes=${bytes:-0}
+            FETCHED_COUNT=$((FETCHED_COUNT + 1))
+            FETCHED_BYTES=$((FETCHED_BYTES + bytes))
+            printf '[%*d/%d] %s  %s\n' "${#total}" "$i" "$total" "$file" "$(human_size "$bytes")"
+        else
+            echo "Warning: could not download $file" >&2
+        fi
+    done
+}
+# --- end of offline download helpers ---
+
 # The AP has no internet (a new AP cabled only to this computer): this
 # computer downloads the AP's package indexes and the packages it needs, and
 # copies them to $OFFLINE_DIR on the AP. An apk wrapper there points apk at
 # those local copies. The indexes are signed, so apk still checks every
 # package. apk (OpenWrt 25.12 and later) only.
 offline_packages() {
-    local work feeds url rel names name ver file base found
+    local work feeds url rel names
     command -v curl >/dev/null 2>&1 || { echo "Warning: curl is not installed on this computer" >&2; return 1; }
     # shellcheck disable=SC2086
     feeds=$(ssh $SSH_OPTS "$OPENWRT_HOST" "cat /etc/apk/repositories.d/*.list /etc/apk/repositories 2>/dev/null" | grep -E '^https?://' || true)
@@ -183,21 +224,8 @@ SIMULATE
     names=$(printf '%s\n' "$names" | awk '{ for (i = 1; i < NF; i++) if ($i ~ /^(Installing|Upgrading|Replacing|Downgrading)$/) { v = $NF; gsub(/[()]/, "", v); print $(i + 1) "-" v ".apk"; break } }' | sort -u)
     rm -rf "$work/files"
     mkdir -p "$work/files"
-    for file in $names; do
-        found=0
-        for url in $feeds; do
-            base=${url%packages.adb}
-            rel=${base#*://}
-            mkdir -p "$work/files/$rel"
-            if curl -fsS -o "$work/files/$rel$file" "$base$file" 2>/dev/null; then
-                found=1
-                break
-            fi
-            rm -f "$work/files/$rel$file"
-        done
-        [ "$found" -eq 1 ] || echo "Warning: could not download $file" >&2
-    done
-    echo "Copying $(printf '%s\n' "$names" | grep -c . || true) packages to the AP"
+    fetch_package_files "$work" "$feeds" "$names"
+    echo "Copying $FETCHED_COUNT packages ($(human_size "$FETCHED_BYTES")) to the AP"
     # shellcheck disable=SC2086
     if ! COPYFILE_DISABLE=1 tar -C "$work/files" -cf - . | ssh $SSH_OPTS "$OPENWRT_HOST" "tar -C '$OFFLINE_DIR' -xf -"; then
         echo "Warning: could not copy the packages to the AP" >&2
