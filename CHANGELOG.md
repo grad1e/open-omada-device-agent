@@ -196,6 +196,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- PPSK profiles also stay in step after a stop when no key is active or only
+  the rate limits changed.
+- When saving is stopped halfway, the agent finds out which settings were
+  saved, and leaves no half-made change behind.
 - A failed save that stored the network settings but not the Wi-Fi settings
   still runs the network reload, also after an agent restart. An IPv6 reload
   that is due no longer waits for the controller.

@@ -20,10 +20,9 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
-from ....contexts.wireless.ppsk import PpskProfile
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandResult, CommandRunner, ReconciliationResult, SubprocessRunner
-from .uci_batch import committed_configs, run_uci_batch, run_uci_batch_if_changed
+from .uci_batch import committed_configs, run_uci_batch, run_uci_batch_if_changed, with_mark
 from .owed_reload import OwedReloadNote
 from .ppsk_profiles import NO_KEY_ACTIVE, PpskProfileStore, active_label, disconnect_clients, section_ifnames
 from .management_vlan import management_vlan_id, untagged_network
@@ -35,7 +34,7 @@ from .vlan_bridge import (
     stale_vlan_bridge_lines,
     vlan_bridge_lines,
 )
-from .uci_syntax import WirelessState, _normal_mac, _set, _slug, parse_uci_show
+from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
     _radio_advanced_lines,
     _radio_lines,
@@ -53,7 +52,6 @@ from .uci_security import (
     PPSK_IFACE_OPTION,
     PPSK_PROFILE_OPTION,
     _ppsk_lines,
-    ANY_STATION_MAC,
     ppsk_key_errors,
     ppsk_station_lines,
     stale_ppsk_station_lines,
@@ -302,13 +300,12 @@ class OpenWrtUciAdapter:
         # as it was, skip the commit and the reload (no flash write, no
         # hostapd restart).
         # Noted before the commit, in case the agent stops before the reload.
-        if self._ppsk is not None:
-            self._ppsk.stage()
+        mark = self._ppsk.stage() if self._ppsk is not None else []
         self._save_note(wifi=True, network="commit network" in batch or self._network_reload_owed)
         if self._skip_unchanged_reload:
-            result, written = run_uci_batch_if_changed(self._runner, batch)
+            result, written = run_uci_batch_if_changed(self._runner, batch, mark=mark)
         else:
-            result, written = run_uci_batch(self._runner, batch), True
+            result, written = run_uci_batch(self._runner, with_mark(batch, mark)), True
         if result.returncode != 0:
             # One config may be saved although the other failed.
             committed = self._note_failed_batch(result)
@@ -557,34 +554,12 @@ class OpenWrtUciAdapter:
             return True
 
     def _settle_interrupted_profiles(self) -> None:
-        """Decide about PPSK profiles an agent run staged and then stopped.
-
-        Their SET reached UCI when an SSID has the keys of the staged profile
-        and not those of the saved one.
-        """
+        """Decide about PPSK profiles an agent run staged and then stopped."""
         if self._ppsk is None or self._ppsk.interrupted is None:
             return
         result = self._runner.run(["uci", "-q", "show", "wireless"])
-        if result.returncode != 0:
-            return  # on the next tick or SET
-        state = parse_uci_show(result.stdout)
-        saved, staged = self._ppsk.profiles, self._ppsk.interrupted
-        committed = False
-        for section, options in state.items():
-            profile_id = options.get(PPSK_PROFILE_OPTION, "")
-            if not profile_id.isdigit() or saved.get(int(profile_id)) == staged.get(int(profile_id)):
-                continue
-            written = {
-                (station.get("key"), station.get("mac"), station.get("vid"))
-                for station in state.values()
-                if station.get(".type") == "wifi-station" and station.get(PPSK_IFACE_OPTION) == section
-            }
-            label = options.get(PPSK_ACTIVE_OPTION, "")
-            if written == _station_keys(staged.get(int(profile_id)), label) != _station_keys(
-                saved.get(int(profile_id)), label
-            ):
-                committed = True
-        self._ppsk.settle_interrupted(committed=committed)
+        if result.returncode == 0:  # else on the next tick or SET
+            self._ppsk.settle_interrupted(parse_uci_show(result.stdout))
 
     def tick(self) -> ReconciliationResult | None:
         """Turn scheduled SSIDs off or back on, and write PPSK v3 keys whose
@@ -1162,19 +1137,6 @@ def _load_wireless_state(state_file: Path | None) -> tuple[MacFilterState, Sched
     except (KeyError, ValueError, TypeError, AttributeError) as exc:
         log.warning("Ignoring unreadable WLAN schedule state in %s: %s", state_file, exc)
     return mac_filter, schedule
-
-
-def _station_keys(profile: PpskProfile | None, label: str) -> set[tuple[str | None, str | None, str | None]] | None:
-    """(key, mac, vid) of each station the profile gives an SSID with these active keys."""
-    if profile is None or label == NO_KEY_ACTIVE:
-        return None
-    numbers = [int(number) for number in label.split(",") if number.isdigit()]
-    if any(number >= len(profile.keys) for number in numbers):
-        return None
-    return {
-        (key.key.reveal(), _normal_mac(key.mac) if key.mac else ANY_STATION_MAC, str(key.vlan) if key.vlan else None)
-        for key in (profile.keys[number] for number in numbers)
-    }
 
 
 def _managed_ssid_sections(wireless_state: WirelessState) -> tuple[tuple[str, int | None, int], ...]:

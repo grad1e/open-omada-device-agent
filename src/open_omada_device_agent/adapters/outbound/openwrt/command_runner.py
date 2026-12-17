@@ -37,6 +37,8 @@ COMMAND_TIMEOUT_SECONDS = 120.0
 NDSCTL_TIMEOUT_SECONDS = 10.0
 # What timeout(1) returns.
 TIMED_OUT = 124
+# What a shell returns for "command not found".
+NOT_STARTED = 127
 
 
 class SubprocessRunner:
@@ -63,8 +65,8 @@ class SubprocessRunner:
         except OSError as exc:
             # A missing tool (no uci off OpenWrt) is a failed command. Raising
             # would end the ECSP session, which treats OSError as a lost
-            # socket. 127 is what a shell returns for "command not found".
-            return CommandResult(returncode=127, stderr=f"{args[0]}: {exc.strerror or exc}")
+            # socket.
+            return CommandResult(returncode=NOT_STARTED, stderr=f"{args[0]}: {exc.strerror or exc}")
         return CommandResult(
             returncode=completed.returncode,
             stdout=completed.stdout,

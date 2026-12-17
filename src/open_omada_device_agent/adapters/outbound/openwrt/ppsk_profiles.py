@@ -50,6 +50,10 @@ RATE_TABLE = "openomada_ppsk_rates"
 # A client's meter is forgotten after this long without traffic.
 METER_TIMEOUT = "5m"
 NO_KEY_ACTIVE = "none"
+# A section no part of OpenWrt reads. It names the last profile change that
+# was saved together with the wireless config.
+MARK_SECTION = "openomada_ppsk"
+MARK_OPTION = "change"
 
 # Profile id -> (down, up) Kbps
 ProfileLimits = dict[int, tuple[int, int]]
@@ -81,6 +85,7 @@ class PpskProfileStore:
         self._staged_file = self._state_file.with_name(self._state_file.name + ".staged") if self._state_file else None
         # What an earlier agent run staged and never published or dropped.
         self._interrupted: dict[int, PpskProfile] | None = None
+        self._interrupted_mark = ""
         self._load()
         if not self._closed_key:
             self._closed_key = secrets.token_urlsafe(48)[:63]
@@ -136,23 +141,30 @@ class PpskProfileStore:
             self._drop_staged_file()
             log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
 
-    def stage(self) -> None:
+    def stage(self) -> list[str]:
         """Write staged profiles next to the file, before the wireless commit.
 
-        If the agent stops between the commit and ``publish()``, the next run
-        compares them with the keys in UCI (``interrupted``).
+        Returns the UCI lines to save in that commit. If the agent stops
+        between the commit and ``publish()``, the next run finds the same mark
+        in UCI and in the file, or not (``settle_interrupted``).
         """
-        if self._staged:
-            self._save(self._staged_file)
+        mark = secrets.token_hex(8)
+        if not self._staged or self._staged_file is None or not self._save(self._staged_file, mark=mark):
+            return []
+        return [
+            f"set wireless.{MARK_SECTION}=openomada",
+            f"set wireless.{MARK_SECTION}.{MARK_OPTION}='{mark}'",
+        ]
 
     @property
     def interrupted(self) -> dict[int, PpskProfile] | None:
         return self._interrupted
 
-    def settle_interrupted(self, *, committed: bool) -> None:
-        """Use or drop what an earlier agent run staged."""
+    def settle_interrupted(self, wireless_state: Mapping[str, Mapping[str, str]]) -> None:
+        """Use what an earlier agent run staged if its wireless commit happened, else drop it."""
         profiles, self._interrupted = self._interrupted, None
-        if committed and profiles is not None:
+        mark = wireless_state.get(MARK_SECTION, {}).get(MARK_OPTION)
+        if profiles is not None and mark and mark == self._interrupted_mark:
             log.info("PPSK v3: using the profiles of a change the agent was stopped in")
             self._profiles = profiles
             self._staged = True
@@ -245,10 +257,11 @@ class PpskProfileStore:
             self._rates.set_limits(self.limits())
 
     def _load(self) -> None:
-        self._profiles = self._read(self._state_file) or {}
-        self._interrupted = self._read(self._staged_file)
+        self._profiles, _ = self._read(self._state_file) or ({}, "")
+        self._interrupted, self._interrupted_mark = self._read(self._staged_file) or (None, "")
 
-    def _read(self, path: Path | None) -> dict[int, PpskProfile] | None:
+    def _read(self, path: Path | None) -> tuple[dict[int, PpskProfile], str] | None:
+        """The profiles in the file and its mark."""
         if path is None or not path.exists():
             return None
         try:
@@ -258,9 +271,9 @@ class PpskProfileStore:
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log.warning("Ignoring unreadable PPSK profiles %s: %s", path, exc)
             return None
-        return {profile.profile_id: profile for profile in profiles}
+        return {profile.profile_id: profile for profile in profiles}, str(data.get("mark") or "")
 
-    def _save(self, path: Path | None) -> bool:
+    def _save(self, path: Path | None, *, mark: str = "") -> bool:
         if path is None:
             return True
         data = {
@@ -272,7 +285,7 @@ class PpskProfileStore:
             tmp = path.with_name(path.name + ".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as handle:
-                handle.write(json.dumps(data, sort_keys=True) + "\n")
+                handle.write(json.dumps({**data, "mark": mark} if mark else data, sort_keys=True) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(tmp, path)

@@ -1,5 +1,7 @@
+import pytest
+
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
-from open_omada_device_agent.adapters.outbound.openwrt.uci_batch import run_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.uci_batch import committed_configs, run_uci_batch
 
 
 class _Runner:
@@ -40,8 +42,53 @@ def test_a_commit_that_left_changes_fails_and_reverts_them() -> None:
     assert ("uci", "revert", "network") not in runner.calls
 
 
-def test_a_failed_batch_is_returned_as_it_is() -> None:
-    runner = _Runner(batch_rc=1)
+LINES = [
+    "set network.vlan30=interface", "set network.vlan30.device='br-lan.30'", "commit network",
+    "delete wireless.old", "set wireless.a=wifi-iface", "set wireless.a.ssid='it'\\''s'",
+    "add_list wireless.a.maclist='02:aa:bb:cc:dd:01'", "delete wireless.a.key", "commit wireless",
+]
+NETWORK = "network.vlan30=interface\nnetwork.vlan30.device='br-lan.30'\n"
+WIRELESS = "wireless.a=wifi-iface\nwireless.a.ssid='it'\\''s'\nwireless.a.maclist='02:aa:bb:cc:dd:01'\n"
 
-    assert run_uci_batch(runner, ["commit system"]).returncode == 1
+
+class _Stopped(_Runner):
+    """The batch ends early with this exit code; ``shown`` is what is saved then."""
+
+    def __init__(self, code: int, shown: dict[str, str], left: dict[str, str] | None = None) -> None:
+        super().__init__(batch_rc=code, left=left)
+        self.shown = shown
+
+    def run(self, args, *, input_text=None):
+        result = super().run(args, input_text=input_text)
+        if tuple(args[:3]) == ("uci", "-q", "show"):
+            text = self.shown.get(args[3])
+            return CommandResult(1) if text is None else CommandResult(0, text)
+        return result
+
+
+@pytest.mark.parametrize("code", [1, 124, -9])
+@pytest.mark.parametrize(("shown", "committed"), [
+    ({"network": "", "wireless": "wireless.old=wifi-iface\n"}, ()),  # stopped before it did anything
+    ({"network": NETWORK, "wireless": "wireless.old=wifi-iface\n"}, ("network",)),
+    ({"network": NETWORK, "wireless": WIRELESS + "wireless.old=wifi-iface\n"}, ("network",)),
+    ({"network": NETWORK, "wireless": WIRELESS}, ("network", "wireless")),
+    ({"network": NETWORK}, ("network", "wireless")),  # cannot be read: better one reload too many
+])
+def test_a_stopped_batch_reports_what_it_saved(code, shown, committed) -> None:
+    result = run_uci_batch(_Stopped(code, shown), LINES)
+    assert result.returncode == code
+    assert committed_configs(result) == committed
+
+
+def test_a_stopped_batch_leaves_nothing_staged() -> None:
+    runner = _Stopped(124, {"network": NETWORK, "wireless": ""}, left={"wireless": "wireless.a='wifi-iface'\n"})
+    assert committed_configs(run_uci_batch(runner, LINES)) == ("network",)
+    assert ("uci", "revert", "wireless") in runner.calls
+    assert ("uci", "revert", "network") not in runner.calls
+
+
+def test_a_batch_that_did_not_start_saved_nothing() -> None:
+    runner = _Runner(batch_rc=127)
+    result = run_uci_batch(runner, ["commit system"])
+    assert result.returncode == 127 and committed_configs(result) == ()
     assert runner.calls == [("uci", "-q", "batch")]
