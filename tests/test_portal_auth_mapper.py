@@ -44,4 +44,4 @@ def test_a_login_that_is_over_by_the_controllers_clock_gets_no_full_session():
     start = 1795666583
     user = {"rst": 1, "start": start, "end": start + 3600}
     for now in (start + 3600, start + 9000):
-        assert _session(user, timestamp=now * 1000) == 1
+        assert _session(user, timestamp=now * 1000) == 0

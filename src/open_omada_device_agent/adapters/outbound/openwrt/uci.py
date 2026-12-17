@@ -434,27 +434,26 @@ class OpenWrtUciAdapter:
         # An open SSID whose MAC authentication is refused would otherwise
         # stay up open with no MAC check.
         controller_host = self._controller_host()
-        refused = {
+        wlans = _active_wlans(update, capabilities)
+        insecure = {
             _wlan_section(wlan)
-            for wlan in _active_wlans(update, capabilities)
+            for wlan in wlans
             if _security_mode_errors(wlan, capabilities, controller_host)
-            or _portal_vlan_errors(wlan)
             or mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled, controller_host=controller_host)
         }
-        if not refused:
+        portal_on_vlan = {_wlan_section(wlan) for wlan in wlans if _portal_vlan_errors(wlan)}
+        if not insecure and not portal_on_vlan:
             return ReconciliationResult(applied=False, changed=False, error=error)
         result = self._runner.run(["uci", "-q", "show", "wireless"])
         if result.returncode != 0:
             log.warning("uci show wireless failed; cannot check refused SSIDs for open sections")
             return ReconciliationResult(applied=False, changed=False, error=error)
         wireless_state = parse_uci_show(result.stdout)
-        portal_on_vlan = {_wlan_section(wlan) for wlan in _active_wlans(update, capabilities) if _portal_vlan_errors(wlan)}
         stale = sorted(
-            section
-            for section in refused
-            if _open_agent_ssid(wireless_state.get(section, {}))
+            {section for section in insecure if _open_agent_ssid(wireless_state.get(section, {}))}
             # With a password too: its clients are online with no login page.
-            or (section in portal_on_vlan and self._bypasses_portal(section, wireless_state))
+            # One that still works on the portal network stays, also when open.
+            | {section for section in portal_on_vlan if self._bypasses_portal(section, wireless_state)}
         )
         if not stale:
             return ReconciliationResult(applied=False, changed=False, error=error)

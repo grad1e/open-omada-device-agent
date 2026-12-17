@@ -6,6 +6,8 @@ import socket
 import threading
 import time
 
+import pytest
+
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 from open_omada_device_agent.adapters.outbound.openwrt import portal_logout
@@ -60,11 +62,14 @@ class FakeRunner:
         self.firewall = firewall
         self.options.setdefault("opennds.@opennds[0].gatewayinterface", "br-guest")
         self.uplink = "br-lan"
+        self.guard = 'iifname != "br-guest" accept'
         self.calls: list[tuple[list[str], str | None]] = []
 
     def run(self, args, input_text=None):
         args = list(args)
         self.calls.append((args, input_text))
+        if args[:3] == ["nft", "list", "table"]:
+            return CommandResult(0, self.guard)
         if args[:4] == ["ip", "-4", "-o", "addr"]:
             return CommandResult(0, f"9: br-guest    inet {GATEWAY}/24 brd 10.77.0.255 scope global br-guest\n")
         if args == ["ip", "-4", "route", "show", "default"]:
@@ -295,11 +300,30 @@ def test_opennds_on_the_uplink_is_never_started_for_log_out():
     assert runner.batches() == []  # the firewall neither
 
 
-def test_nothing_is_written_while_the_uplink_is_not_known():
-    runner = FakeRunner()
+ALLOWED = f"'allow udp port 53' 'allow udp port 67' '{OPENNDS_LOGOUT_RULE}'"
+
+
+@pytest.mark.parametrize("listed", ["", ALLOWED])
+def test_nothing_is_written_while_the_uplink_is_not_known(listed):
+    runner = FakeRunner({"opennds.@opennds[0].users_to_router": listed} if listed else None)
     runner.uplink = ""
     result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest")
     assert not result.applied and "guest Log Out off" in result.error
+    assert runner.batches() == []
+
+
+def test_nothing_is_written_when_opennds_works_on_another_bridge():
+    runner = FakeRunner({"opennds.@opennds[0].users_to_router": ALLOWED})
+    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-other", "guest")
+    assert not result.applied and "not on br-other" in result.error
+    assert runner.batches() == []
+
+
+def test_nothing_is_written_without_the_guest_guard():
+    runner = FakeRunner({"opennds.@opennds[0].users_to_router": ALLOWED})
+    runner.guard = 'iifname != "br-old" accept'
+    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest")
+    assert not result.applied and "keep guests off the AP" in result.error
     assert runner.batches() == []
 
 

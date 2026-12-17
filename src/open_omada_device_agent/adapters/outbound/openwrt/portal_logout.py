@@ -35,8 +35,8 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.clients.domain import ClientOperationCode
 from ....shared.domain import MacAddress
 from .command_runner import CommandRunner, SubprocessRunner
-from .guest_guard import LOGOUT_PORT, ensure_guest_guard_loaded, users_to_router_lines
-from .opennds import OpenNdsPortalAdapter, protected_devices, uplink_capture_message
+from .guest_guard import LOGOUT_PORT, users_to_router_lines
+from .opennds import OpenNdsPortalAdapter
 from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.portal_logout")
@@ -300,15 +300,15 @@ class OpenWrtPortalLogout:
             )
         # First, before anything is written: on the uplink, the redirect below
         # would take the AP's own web page away from the LAN.
-        if gateway_interface in protected_devices(self._runner, self._controller_host()):
-            return PortalLogoutResult(
-                applied=False,
-                error=f"guest Log Out off: {uplink_capture_message(gateway_interface, gateway_interface)}",
-            )
+        opennds = OpenNdsPortalAdapter(self._runner, controller_host=self._controller_host)
+        error = opennds.uplink_capture_error()
+        if error is None and opennds.gateway_interface() != gateway_interface:
+            error = f"openNDS works on {opennds.gateway_interface()}, not on {gateway_interface}"
+        if error := error or opennds.guest_guard_error():
+            return PortalLogoutResult(applied=False, error=f"guest Log Out off: {error}")
         self._gateway = gateway
         changed = False
         steps: tuple[Callable[[], PortalLogoutResult], ...] = (
-            # Before the firewall: it refuses while the uplink is not known.
             self._ensure_opennds,
             lambda: self._ensure_firewall(gateway, zone),
             lambda: self._ensure_dns(gateway),
@@ -380,14 +380,6 @@ class OpenWrtPortalLogout:
         lines = users_to_router_lines(path, listed, (OPENNDS_LOGOUT_RULE,))
         if not lines:
             return PortalLogoutResult(applied=True)
-        # The restart below would start openNDS even where bootstrap left it
-        # off, such as on the bridge the AP reaches its controller through.
-        if error := OpenNdsPortalAdapter(
-            self._runner, controller_host=self._controller_host
-        ).uplink_capture_error():
-            return PortalLogoutResult(applied=False, error=f"guest Log Out off: {error}")
-        if error := ensure_guest_guard_loaded(self._runner):
-            return PortalLogoutResult(applied=False, error=error)
         lines.append("commit opennds")
         result = run_uci_batch(self._runner, lines)
         if result.returncode != 0:

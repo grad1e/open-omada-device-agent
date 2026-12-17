@@ -114,7 +114,8 @@ def test_portal_ssid_with_a_ppsk_key_on_a_vlan_is_removed_with_its_keys():
     assert f"delete {station}" in runner.batches[0]
 
 
-def test_a_working_portal_ssid_stays_when_a_vlan_is_refused():
-    runner = Runner(RADIOS + PSK_SECTION.replace("openomada_vlan30", "guest"))
-    assert not _apply(runner, portal=True, vlanId=30, **PSK).applied
+@pytest.mark.parametrize(("section", "ssid"), [(PSK_SECTION, PSK), (OLD_SECTION, {})])
+def test_a_working_portal_ssid_stays_when_a_vlan_is_refused(section, ssid):
+    runner = Runner(RADIOS + section.replace("openomada_vlan30", "guest"))
+    assert not _apply(runner, portal=True, vlanId=30, **ssid).applied
     assert runner.batches == []
