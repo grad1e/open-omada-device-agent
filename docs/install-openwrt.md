@@ -49,6 +49,9 @@ The wizard also:
   asks yes or no. With more than one it lists them and you pick one, or none.
 - lets you say no to the factory state, for an AP that is already set up. It
   then keeps its address and Wi-Fi.
+- shows the Omada model the AP will report, before it installs anything. It
+  works this out on your computer with Python 3.11 or newer. Without it, the
+  install shows the model instead (`Shows in the controller as: ...`).
 - saves each run to `logs/setup-<date>-<time>.log` in the repository folder:
   what it and the installer print, and your answers. Passwords you type at a
   hidden prompt are not in it. Send this file when you report a problem. To

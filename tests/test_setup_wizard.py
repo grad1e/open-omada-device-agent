@@ -65,6 +65,9 @@ case "$last" in
   *omada-device-account*)
     # Whether the agent saved the site Device Account.
     [ -e "$FAKE_DIR/account-saved" ] || exit 2 ;;
+  "iw list")
+    [ -e "$FAKE_DIR/iw-list" ] && cat "$FAKE_DIR/iw-list"
+    exit 0 ;;
   "sh -s"*)
     body=$(cat)
     case "$body" in
@@ -639,3 +642,26 @@ def test_ctrl_c_still_shows_where_the_log_is(fake):
     os.killpg(proc.pid, signal.SIGINT)
     out, _ = proc.communicate(timeout=30)
     assert "Log of this run:" in out
+
+
+GENERIC_ANSWERS = ["192.0.2.5", "", "n", "", "n"]
+IW_LIST = Path(__file__).parent / "fixtures" / "iw_list_jio_6101_ax3000.txt"
+
+
+def _model_line(out: str) -> str:
+    return next(line for line in out.splitlines() if "Shown as model" in line)
+
+
+def test_check_step_shows_the_model_the_agent_will_report(fake):
+    shutil.copy(IW_LIST, fake / "iw-list")
+    result = run_wizard(fake, GENERIC_DETECT, GENERIC_ANSWERS)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _model_line(result.stdout).split("Shown as model")[1].strip() == "EAP683 UR"
+    # The agent still picks it at start, so the .env keeps auto.
+    assert "OMADA_DEVICE_MODEL=auto" in (fake / "env-at-deploy-1").read_text()
+
+
+def test_check_step_falls_back_when_the_radios_cannot_be_read(fake):
+    result = run_wizard(fake, GENERIC_DETECT, GENERIC_ANSWERS)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "auto (the closest Omada model to its radios; the install shows which)" in _model_line(result.stdout)
