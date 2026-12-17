@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The setup wizard shows which Omada model the AP will report, and the
+  install prints it too (`Shows in the controller as: ...`).
+
 - The lab testing guide explains why a reset AP may not show as Pending when
   the controller is on Wi-Fi, and how to adopt it.
 

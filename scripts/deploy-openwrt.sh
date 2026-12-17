@@ -130,7 +130,7 @@ echo "Deploying Open Omada agent source to $OPENWRT_HOST:$REMOTE_DIR"
 # shellcheck disable=SC2086
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$PROJECT_ROOT" -cf - src/open_omada_device_agent agent.py pyproject.toml README.md docs \
     .env.example scripts/openwrt/open-omada-agent.init scripts/openwrt/full-wpad.sh \
-    scripts/openwrt/udhcpc-option-138.sh \
+    scripts/openwrt/udhcpc-option-138.sh scripts/omada_model.py \
     | ssh $SSH_OPTS "$OPENWRT_HOST" "mkdir -p '$REMOTE_DIR' && tar -C '$REMOTE_DIR' -xf -"
 
 # --- offline download helpers (tests/test_offline_download_progress.py) ---
@@ -497,6 +497,25 @@ else
     rm -f "$NEW_SERVICE"
 fi
 SETUP
+
+# The model the controller will show: the .env's, or with auto the agent's
+# own match for the radios (scripts/omada_model.py).
+# shellcheck disable=SC2086
+model=$(ssh $SSH_OPTS "$OPENWRT_HOST" "REMOTE_DIR='$REMOTE_DIR' REMOTE_PYTHON='$REMOTE_PYTHON' /bin/ash -s" <<'MODEL' 2>/dev/null || true
+# --- model line (tests/test_omada_model_script.py) ---
+cd "$REMOTE_DIR" 2>/dev/null || exit 0
+m=$(sed -n 's/^OMADA_DEVICE_MODEL=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
+case "$m" in
+    (""|auto|AUTO|Auto)
+        bands=$(sed -n 's/^OMADA_RADIO_BANDS=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
+        iw list 2>/dev/null | "$REMOTE_PYTHON" -I scripts/omada_model.py "$bands" 2>/dev/null | cut -f1
+        ;;
+    (*) echo "$m" ;;
+esac
+# --- end of model line ---
+MODEL
+)
+[ -n "$model" ] && echo "Shows in the controller as: $model"
 
 if [ "$FACTORY_RESET" -eq 1 ]; then
     echo "Putting the AP in factory state; it reboots in a few seconds"

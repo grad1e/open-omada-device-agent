@@ -587,8 +587,18 @@ details() {
 
 review_and_write() {
     step "Check and save"
-    local model_line="auto (closest Omada model to the radios)"
-    is_jidu6101 "$BOARD" && model_line="EAP683 UR"
+    local model_line="auto (the closest Omada model to its radios; the install shows which)" found
+    if is_jidu6101 "$BOARD"; then
+        model_line="EAP683 UR"
+    elif found="$(ap -n "iw list" 2>/dev/null \
+            | python3 -I "$PROJECT_ROOT/scripts/omada_model.py" "$BANDS" 2>/dev/null)" \
+            && [ -n "$found" ]; then
+        # The same match the agent makes at start (OMADA_DEVICE_MODEL=auto).
+        case "$found" in
+            *"	exact") model_line="${found%%	*}" ;;
+            *) model_line="${found%%	*} (the closest match to its radios)" ;;
+        esac
+    fi
     echo "  AP address        $AP"
     echo "  Shown as model    $model_line"
     echo "  Radios            $BANDS"
