@@ -76,7 +76,11 @@ class PpskProfileStore:
         self._rates = rates
         self._profiles: dict[int, PpskProfile] = {}
         self._closed_key = ""
-        self._unpublished = False
+        self._staged = False  # taken from a SET that is not checked yet
+        self._unsaved = False  # in use, but the file could not be written
+        self._staged_file = self._state_file.with_name(self._state_file.name + ".staged") if self._state_file else None
+        # What an earlier agent run staged and never published or dropped.
+        self._interrupted: dict[int, PpskProfile] | None = None
         self._load()
         if not self._closed_key:
             self._closed_key = secrets.token_urlsafe(48)[:63]
@@ -112,24 +116,64 @@ class PpskProfileStore:
         if profiles == self._profiles:
             return False
         self._profiles = profiles
-        self._unpublished = True
+        self._staged = True
         if publish:
             self.publish()
         return True
 
     def publish(self) -> None:
         """Save the profiles and use their rate limits."""
-        if not self._unpublished:
-            return
-        self._unpublished = False
-        log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
-        self._save()
-        self._update_rates()
+        if self._staged:
+            self._staged = False
+            self._unsaved = True
+            self._update_rates()
+        self.save_again()
+
+    def save_again(self) -> None:
+        """Save profiles that are in use but not in the file yet."""
+        if self._unsaved and self._save(self._state_file):
+            self._unsaved = False
+            self._drop_staged_file()
+            log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
+
+    def stage(self) -> None:
+        """Write staged profiles next to the file, before the wireless commit.
+
+        If the agent stops between the commit and ``publish()``, the next run
+        compares them with the keys in UCI (``interrupted``).
+        """
+        if self._staged:
+            self._save(self._staged_file)
+
+    @property
+    def interrupted(self) -> dict[int, PpskProfile] | None:
+        return self._interrupted
+
+    def settle_interrupted(self, *, committed: bool) -> None:
+        """Use or drop what an earlier agent run staged."""
+        profiles, self._interrupted = self._interrupted, None
+        if committed and profiles is not None:
+            log.info("PPSK v3: using the profiles of a change the agent was stopped in")
+            self._profiles = profiles
+            self._staged = True
+            self.publish()
+        else:
+            self._drop_staged_file()
+
+    def _drop_staged_file(self) -> None:
+        self._interrupted = None
+        if self._staged_file is not None:
+            try:
+                self._staged_file.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not remove %s: %s", self._staged_file, exc)
 
     def restore(self, profiles: dict[int, PpskProfile]) -> None:
         """Put back the profiles from before a refused SET, which was not published."""
         self._profiles = dict(profiles)
-        self._unpublished = False
+        if self._staged:
+            self._staged = False
+            self._drop_staged_file()
 
     def resolve(
         self, update: ApplyDeviceConfigurationCommand, *, publish: bool = True
@@ -201,34 +245,41 @@ class PpskProfileStore:
             self._rates.set_limits(self.limits())
 
     def _load(self) -> None:
-        if self._state_file is None or not self._state_file.exists():
-            return
-        try:
-            data = json.loads(self._state_file.read_text())
-            self._closed_key = str(data.get("closedKey") or "")
-            for item in data.get("profiles") or []:
-                profile = _profile_from_dict(item)
-                self._profiles[profile.profile_id] = profile
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            log.warning("Ignoring unreadable PPSK profiles %s: %s", self._state_file, exc)
-            self._profiles = {}
+        self._profiles = self._read(self._state_file) or {}
+        self._interrupted = self._read(self._staged_file)
 
-    def _save(self) -> None:
-        if self._state_file is None:
-            return
+    def _read(self, path: Path | None) -> dict[int, PpskProfile] | None:
+        if path is None or not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text())
+            profiles = [_profile_from_dict(item) for item in data.get("profiles") or []]
+            self._closed_key = self._closed_key or str(data.get("closedKey") or "")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            log.warning("Ignoring unreadable PPSK profiles %s: %s", path, exc)
+            return None
+        return {profile.profile_id: profile for profile in profiles}
+
+    def _save(self, path: Path | None) -> bool:
+        if path is None:
+            return True
         data = {
             "closedKey": self._closed_key,
             "profiles": [_profile_to_dict(profile) for _, profile in sorted(self._profiles.items())],
         }
         try:
-            self._state_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self._state_file.with_name(self._state_file.name + ".tmp")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as handle:
                 handle.write(json.dumps(data, sort_keys=True) + "\n")
-            os.replace(tmp, self._state_file)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, path)
         except OSError as exc:
-            log.warning("Could not save PPSK profiles to %s: %s", self._state_file, exc)
+            log.warning("Could not save PPSK profiles to %s: %s", path, exc)
+            return False
+        return True
 
 
 def _profile_to_dict(profile: PpskProfile) -> dict[str, Any]:
@@ -479,7 +530,7 @@ def section_ifnames(status_json: str) -> dict[str, tuple[str, ...]]:
 def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int | None:
     """Disconnect every client of these interfaces; clients with a valid key join again.
 
-    None when hostapd did not answer for one of them.
+    None when one client, or the list of an interface, failed.
     """
     count = 0
     failed = False
@@ -496,4 +547,6 @@ def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int | N
             payload = json.dumps({"addr": mac, "reason": 2, "deauth": True, "ban_time": 0})
             if runner.run(["ubus", "call", f"hostapd.{ifname}", "del_client", payload]).returncode == 0:
                 count += 1
+            else:
+                failed = True
     return None if failed else count

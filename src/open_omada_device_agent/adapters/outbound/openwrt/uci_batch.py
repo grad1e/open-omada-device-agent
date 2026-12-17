@@ -2,8 +2,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
-from .command_runner import CommandResult, CommandRunner
+from .command_runner import TIMED_OUT, CommandResult, CommandRunner
+
+
+@dataclass(frozen=True)
+class FailedBatch(CommandResult):
+    """A batch that failed after some of its commits may have worked."""
+
+    committed: tuple[str, ...] = ()
+
+
+def committed_configs(result: CommandResult) -> tuple[str, ...]:
+    """The configs a failed batch has saved all the same."""
+    return result.committed if isinstance(result, FailedBatch) else ()
 
 
 def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
@@ -17,21 +30,24 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
     failed, so callers that undo their work on failure do so.
     """
     result = runner.run(["uci", "-q", "batch"], input_text="\n".join(lines) + "\n")
-    if result.returncode != 0:
+    if result.returncode not in (0, TIMED_OUT):
         return result
-    configs = [line.split()[1] for line in lines if line.startswith("commit ") and len(line.split()) == 2]
+    configs = list(dict.fromkeys(line.split()[1] for line in lines if _is_commit(line)))
     failed: list[str] = []
-    for config in dict.fromkeys(configs):
+    for config in configs:
         changes = runner.run(["uci", "changes", config])
         if changes.returncode == 0 and changes.stdout.strip():
             failed.append(config)
+    committed = tuple(config for config in configs if config not in failed)
+    if result.returncode != 0:  # stopped in the middle: what is not staged may be saved
+        return FailedBatch(result.returncode, result.stdout, result.stderr, committed)
     if not failed:
         return result
     for config in failed:
         runner.run(["uci", "revert", config])
     detail = (result.stderr or result.stdout).strip()
     message = f"uci commit failed for {', '.join(failed)}; staged changes reverted"
-    return CommandResult(returncode=1, stdout=result.stdout, stderr=f"{message}: {detail}" if detail else message)
+    return FailedBatch(1, result.stdout, f"{message}: {detail}" if detail else message, committed)
 
 
 def run_uci_batch_if_changed(runner: CommandRunner, lines: Sequence[str]) -> tuple[CommandResult, bool]:

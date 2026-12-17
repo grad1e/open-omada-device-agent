@@ -196,6 +196,17 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A failed save that stored the network settings but not the Wi-Fi settings
+  still runs the network reload, also after an agent restart. An IPv6 reload
+  that is due no longer waits for the controller.
+- PPSK profiles stay in step with the Wi-Fi settings when the agent is stopped
+  in the middle of a change or the profile file cannot be written. New
+  profiles are refused when the AP's SSIDs cannot be read to check them.
+- A client whose PPSK key expired is tried again when hostapd does not drop it.
+- Stopping an old DNS filter can no longer hit another program that got its
+  process number.
+- A message from the controller that ends after its time limit is not used.
+- The agent does not use a directory in `/tmp` that another user made.
 - A portal SSID is refused when its clients would join another bridge than
   openNDS works on, or when the rules that keep guests off the AP are for
   another bridge.

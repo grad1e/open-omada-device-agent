@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+import threading
 from pathlib import Path
 
 from ....application.commands import ApplyDeviceConfigurationCommand
@@ -25,7 +26,7 @@ from ....contexts.networking.domain import LanIpv6Setting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .addresses import is_plain_ip
 from .owed_reload import OwedReloadNote
-from .uci_batch import run_uci_batch
+from .uci_batch import committed_configs, run_uci_batch
 from .uci_syntax import uci_quote
 
 log = logging.getLogger("open_omada.ipv6")
@@ -149,6 +150,8 @@ class OpenWrtIpv6Settings:
         self._enabled: bool | None = None
         self._note = OwedReloadNote(reload_note)
         self._reload_owed = bool(self._note.load().get("network"))
+        # SETs run on the session thread, the retry on its own.
+        self._lock = threading.Lock()
 
     def enabled(self) -> bool:
         if self._enabled is None:
@@ -174,6 +177,10 @@ class OpenWrtIpv6Settings:
             return ReconciliationResult(applied=True, changed=False)
         if error := validate_ipv6_setting(setting):
             return ReconciliationResult(applied=False, changed=False, error=error)
+        with self._lock:
+            return self._apply(setting)
+
+    def _apply(self, setting: LanIpv6Setting) -> ReconciliationResult:
         current = self._current()
         wanted = wanted_options(setting, self._device)
         if current == wanted:
@@ -184,6 +191,7 @@ class OpenWrtIpv6Settings:
         self._note.save({"network": True})  # in case the agent stops before the reload
         result = run_uci_batch(self._runner, build_batch(wanted, bool(current)))
         if result.returncode != 0:
+            self._reload_owed = self._reload_owed or "network" in committed_configs(result)
             self._note.save({"network": self._reload_owed})
             self._runner.run(["uci", "revert", "network"])
             return ReconciliationResult(
@@ -197,8 +205,9 @@ class OpenWrtIpv6Settings:
 
     def tick(self) -> None:
         """Run a reload that failed again; called about once a minute."""
-        if self._reload_owed:
-            self._reload()
+        with self._lock:
+            if self._reload_owed:
+                self._reload()
 
     def _reload(self) -> str:
         result = self._runner.run(["ubus", "call", "network", "reload"])
