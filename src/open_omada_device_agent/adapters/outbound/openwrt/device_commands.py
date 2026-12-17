@@ -277,9 +277,6 @@ class OpenWrtClientControlAdapter:
                 # to a portal query): nothing to undo. Logging it out would
                 # restart its portal visit.
                 continue
-            if not item.unauthenticated and item.session_timeout_seconds == 0:
-                log.info("Portal: the login of a guest is already over; not let in")
-                continue
             result = (
                 self._deauthenticate_portal_client(mac)
                 if item.unauthenticated

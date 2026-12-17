@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import threading
 from pathlib import Path
 
 from ....application.commands import ApplyDeviceConfigurationCommand
@@ -25,8 +24,7 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import LanIpv6Setting
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .addresses import is_plain_ip
-from .owed_reload import OwedReloadNote
-from .uci_batch import maybe_committed_configs, run_uci_batch
+from .uci_batch import run_uci_batch
 from .uci_syntax import uci_quote
 
 log = logging.getLogger("open_omada.ipv6")
@@ -142,16 +140,11 @@ class OpenWrtIpv6Settings:
         device: str,
         runner: CommandRunner | None = None,
         if_inet6: Path = Path("/proc/net/if_inet6"),
-        reload_note: Path | None = None,
     ) -> None:
         self._device = device
         self._runner = runner or SubprocessRunner()
         self._if_inet6 = if_inet6
         self._enabled: bool | None = None
-        self._note = OwedReloadNote(reload_note)
-        self._reload_owed = bool(self._note.load().get("network"))
-        # SETs run on the session thread, the retry on its own.
-        self._lock = threading.Lock()
 
     def enabled(self) -> bool:
         if self._enabled is None:
@@ -177,47 +170,23 @@ class OpenWrtIpv6Settings:
             return ReconciliationResult(applied=True, changed=False)
         if error := validate_ipv6_setting(setting):
             return ReconciliationResult(applied=False, changed=False, error=error)
-        with self._lock:
-            return self._apply(setting)
-
-    def _apply(self, setting: LanIpv6Setting) -> ReconciliationResult:
         current = self._current()
         wanted = wanted_options(setting, self._device)
         if current == wanted:
             self._enabled = bool(wanted)
-            if self._reload_owed and (error := self._reload()):
-                return ReconciliationResult(applied=False, changed=False, error=error)
             return ReconciliationResult(applied=True, changed=False)
-        self._note.save({"network": True})  # in case the agent stops before the reload
         result = run_uci_batch(self._runner, build_batch(wanted, bool(current)))
         if result.returncode != 0:
-            self._reload_owed = self._reload_owed or "network" in maybe_committed_configs(result)
-            self._note.save({"network": self._reload_owed})
             self._runner.run(["uci", "revert", "network"])
             return ReconciliationResult(
                 applied=False, changed=False, error=f"IPv6 setting not saved: {result.stderr.strip()}"
             )
         self._enabled = bool(wanted)
-        if error := self._reload():
-            return ReconciliationResult(applied=False, changed=True, error=error, command_count=2)
+        reload = self._runner.run(["ubus", "call", "network", "reload"])
+        if reload.returncode != 0:
+            log.warning("IPv6: network reload failed: %s", reload.stderr.strip())
         log.info("IPv6 %s", f"on ({setting.mode})" if wanted else "off")
         return ReconciliationResult(applied=True, changed=True, command_count=2)
-
-    def tick(self) -> None:
-        """Run a reload that failed again; called about once a minute."""
-        with self._lock:
-            if self._reload_owed:
-                self._reload()
-
-    def _reload(self) -> str:
-        result = self._runner.run(["ubus", "call", "network", "reload"])
-        self._reload_owed = result.returncode != 0
-        self._note.save({"network": self._reload_owed})
-        if not self._reload_owed:
-            return ""
-        error = f"IPv6: network reload failed: {(result.stderr or result.stdout).strip()}"
-        log.warning("%s", error)
-        return error
 
     def _current(self) -> dict[str, str | tuple[str, ...]]:
         result = self._runner.run(["uci", "-q", "show", SECTION])

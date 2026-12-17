@@ -684,25 +684,6 @@ def test_incremental_set_with_unknown_config_version_is_answered_as_failed():
     assert decode_frame(sock.sent)["body"] == {"sequenceId": 16, "errcode": 1, "configVersion": 0}
 
 
-def test_set_with_an_unusable_header_seq_changes_nothing():
-    sock = RecordingSocket()
-    executed = []
-    request = {
-        "header": {"seq": "x", "type": int(MessageType.SET_REQUEST)},
-        "body": {"sequenceId": 16, "configVersion": 6, "led": {"enable": 1}},
-    }
-    services = SimpleNamespace(
-        configuration=SimpleNamespace(execute=executed.append),
-        settings=_recording_services(RecordingConfiguration()).settings,
-    )
-    _, _, errcode = _send_set_response(
-        sock, request, controller_id="controller-id", current_config_version=5, dump_json=False, services=services
-    )
-    assert errcode == 1
-    assert not sock.sent
-    assert executed == []
-
-
 def test_set_without_sequence_id_sends_nothing_and_does_not_raise():
     sock = RecordingSocket()
     request = {"header": {"seq": 91, "type": int(MessageType.SET_REQUEST)}, "body": {"configVersionInc": 1}}

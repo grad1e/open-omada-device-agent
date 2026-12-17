@@ -132,10 +132,8 @@ class _Runner:
             return CommandResult(0, NETWORK_SHOW)
         if args == ["uci", "-q", "show", "wireless"]:
             return CommandResult(0, WIRELESS_SHOW)
-        if args[-1] == "batch":
-            self.batch = Path(args[3]).read_text()
-        if args[:2] == ["ubus", "call"]:
-            return CommandResult(0, '{"proto": "dhcp"}')
+        if args[:3] == ["uci", "-q", "batch"]:
+            self.batch = input_text
         return CommandResult(0)
 
 
@@ -156,7 +154,6 @@ def _adapter(tmp_path: Path, runner, scheduled, spawned, reachable=True):
         state_dir=tmp_path / "state",
         runtime_dir=tmp_path / "run",
         boot_id=lambda: "boot-1",
-        watchdog_alive=lambda token: False,
         confirm_timeout=60,
         on_address_changed=lambda: resets.append(clock[0]),
     )
@@ -182,7 +179,7 @@ def test_adapter_applies_with_the_ip_settings_rollback(tmp_path):
     assert ["wifi", "reload"] in runner.calls
     (script,) = spawned
     # The watchdog puts the wireless config back too.
-    assert f"cat '{tmp_path / 'state'}/wireless." in script and "wifi reload" in script
+    assert f"cp '{tmp_path / 'state'}/wireless." in script and "wifi reload" in script
     # The address moved to another VLAN, so the session starts again.
     assert adapter.resets
 

@@ -19,7 +19,6 @@ from .addresses import is_plain_ip
 from .command_runner import CommandRunner, SubprocessRunner
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
-from .guest_guard import ensure_guest_guard_loaded
 from .opennds_themespec import build_openomada_redirect_themespec
 from .vlan_bridge import LAN_BRIDGE
 
@@ -152,7 +151,9 @@ class OpenNdsPortalAdapter:
 
     def uplink_capture_error(self) -> str | None:
         """Why openNDS must not run here, or None when its gateway is safe."""
-        interface = self.gateway_interface()
+        # Unset means openNDS falls back to its built-in default, br-lan
+        # (Inferred from the openNDS defaults), which is the uplink on a dumb AP.
+        interface = self._gateway_interface() or OPENNDS_DEFAULT_GATEWAY
         protected = protected_devices(self._runner, self._controller_host())
         if not protected:
             return uplink_capture_message(interface, None)
@@ -160,14 +161,8 @@ class OpenNdsPortalAdapter:
             return uplink_capture_message(interface, interface)
         return None
 
-    def guest_guard_error(self) -> str | None:
-        """Why guests could reach the AP's own services, or None when they cannot."""
-        return ensure_guest_guard_loaded(self._runner, self.gateway_interface())
-
     def apply(self, policy: OpenNdsPortalPolicy) -> OpenNdsPortalResult:
         if error := self.uplink_capture_error():
-            return OpenNdsPortalResult(applied=False, error=error)
-        if error := self.guest_guard_error():
             return OpenNdsPortalResult(applied=False, error=error)
         delete_commands = [
             ["uci", "-q", "delete", "opennds.@opennds[0].walledgarden_fqdn_list"],
@@ -270,10 +265,6 @@ class OpenNdsPortalAdapter:
         up once a portal SSID is attached, so the first portal SSID SET has to
         start it.
         """
-        # Also for a running openNDS: something may have removed the table.
-        guard_error = self.guest_guard_error()
-        if guard_error:
-            return OpenNdsPortalResult(applied=False, error=guard_error)
         status = self._runner.run(["ndsctl", "status"])
         if status.returncode == 0:
             return OpenNdsPortalResult(applied=True, changed=False)
@@ -287,15 +278,7 @@ class OpenNdsPortalAdapter:
             )
         return OpenNdsPortalResult(applied=True, changed=True)
 
-    def gateway_interface(self) -> str:
-        """The bridge openNDS captures.
-
-        Unset means openNDS falls back to its built-in default, br-lan
-        (Inferred from the openNDS defaults), which is the uplink on a dumb AP.
-        """
-        return self._configured_gateway() or OPENNDS_DEFAULT_GATEWAY
-
-    def _configured_gateway(self) -> str:
+    def _gateway_interface(self) -> str:
         try:
             result = self._runner.run(["uci", "-q", "get", "opennds.@opennds[0].gatewayinterface"])
         except OSError:

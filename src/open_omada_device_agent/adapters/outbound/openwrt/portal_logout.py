@@ -20,14 +20,11 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import socket
 import threading
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlencode, urlparse
 
 from ....application.commands import ApplyDeviceConfigurationCommand
@@ -36,9 +33,7 @@ from ....contexts.clients.domain import ClientOperationCode
 from ....shared.domain import MacAddress
 from .command_runner import CommandRunner, SubprocessRunner
 from .guest_guard import LOGOUT_PORT, users_to_router_lines
-from .opennds import OpenNdsPortalAdapter
-from .owed_reload import OwedReloadNote
-from .uci_batch import maybe_committed_configs, run_uci_batch
+from .uci_batch import run_uci_batch
 
 log = logging.getLogger("open_omada.portal_logout")
 
@@ -165,17 +160,8 @@ def controller_portal_base(
     return f"http://{hostname}:{portal_ports[0] or 8088}"
 
 
-# Open requests to the Log Out page. The page is one short GET, so a phone
-# needs one or two. Any guest can open connections and leave them idle, and
-# each one holds a thread in the agent.
-LOGOUT_TIMEOUT_SECONDS = 10
-MAX_REQUESTS = 32
-MAX_REQUESTS_PER_GUEST = 4
-
-
 class _LogoutHandler(BaseHTTPRequestHandler):
     server: _LogoutServer
-    timeout = LOGOUT_TIMEOUT_SECONDS
 
     def do_GET(self) -> None:  # noqa: N802 (http.server API)
         if urlparse(self.path).path.rstrip("/") != LOGOUT_PATH:
@@ -213,58 +199,6 @@ class _LogoutServer(ThreadingHTTPServer):
     def __init__(self, address: tuple[str, int], redirect_for: Callable[[str], str | None]) -> None:
         super().__init__(address, _LogoutHandler)
         self.redirect_for = redirect_for
-        self._open: Counter[str] = Counter()
-        self._open_lock = threading.Lock()
-
-    def process_request(self, request: Any, client_address: Any) -> None:
-        guest = client_address[0]
-        with self._open_lock:
-            full = self._open.total() >= MAX_REQUESTS or self._open[guest] >= MAX_REQUESTS_PER_GUEST
-            if not full:
-                self._open[guest] += 1
-        if full:
-            self.shutdown_request(request)
-            return
-        try:
-            super().process_request(request, client_address)
-        except BaseException:
-            self._closed(guest)
-            raise
-
-    def process_request_thread(self, request: Any, client_address: Any) -> None:
-        # However slowly a guest sends its request, the connection ends here.
-        deadline = threading.Timer(LOGOUT_TIMEOUT_SECONDS, _hang_up, (request,))
-        deadline.daemon = True
-        deadline.start()
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            deadline.cancel()
-            self._closed(client_address[0])
-
-    def _closed(self, guest: str) -> None:
-        with self._open_lock:
-            self._open[guest] -= 1
-            if self._open[guest] <= 0:
-                del self._open[guest]
-
-    def handle_error(self, request: Any, client_address: Any) -> None:
-        # A guest that hangs up is normal; the default prints its address.
-        log.debug("Guest Log Out request ended early", exc_info=True)
-
-
-def _hang_up(request: socket.socket) -> None:
-    try:
-        request.shutdown(socket.SHUT_RDWR)
-    except OSError:
-        pass  # already closed
-
-
-_SERVICES = {
-    "firewall": ("/etc/init.d/firewall", "reload"),
-    "dnsmasq": ("/etc/init.d/dnsmasq", "reload"),
-    "opennds": ("/etc/init.d/opennds", "restart"),
-}
 
 
 class OpenWrtPortalLogout:
@@ -279,14 +213,7 @@ class OpenWrtPortalLogout:
         controller_host: Callable[[], str | None] = lambda: None,
         portal_ports: Callable[[], tuple[int | None, int | None]] = lambda: (None, None),
         arp_table: str = ARP_TABLE,
-        reload_note: Path | None = None,
     ) -> None:
-        # Services that must still read their new config: name -> True. Kept
-        # over an agent restart, when UCI already has what is wanted.
-        self._note = OwedReloadNote(reload_note)
-        self._owed = {name for name, due in self._note.load().items() if due and name in _SERVICES}
-        # The start runs on its own thread, SETs on the session thread.
-        self._lock = threading.RLock()
         self._runner = runner or SubprocessRunner()
         self.tokens = tokens or PortalLogoutTokens()
         self._ap_mac = ap_mac
@@ -294,7 +221,7 @@ class OpenWrtPortalLogout:
         self._portal_ports = portal_ports
         self._arp_table = arp_table
         self._gateway: str | None = None
-        self._domain: str | None = None  # read from UCI first: the controller may not send it again
+        self._domain = DEFAULT_LOGOUT_DOMAIN
         self._server: _LogoutServer | None = None
 
     def redirect_for(self, address: str) -> str | None:
@@ -307,29 +234,17 @@ class OpenWrtPortalLogout:
 
     def start(self, gateway_interface: str, zone: str) -> PortalLogoutResult:
         """Set up DNS, firewall and openNDS for the guest network, then listen."""
-        with self._lock:
-            return self._start(gateway_interface, zone)
-
-    def _start(self, gateway_interface: str, zone: str) -> PortalLogoutResult:
         gateway = interface_ipv4(self._runner, gateway_interface)
         if gateway is None:
             return PortalLogoutResult(
                 applied=False,
                 error=f"guest Log Out off: {gateway_interface} has no IPv4 address",
             )
-        # First, before anything is written: on the uplink, the redirect below
-        # would take the AP's own web page away from the LAN.
-        opennds = OpenNdsPortalAdapter(self._runner, controller_host=self._controller_host)
-        error = opennds.uplink_capture_error()
-        if error is None and opennds.gateway_interface() != gateway_interface:
-            error = f"openNDS works on {opennds.gateway_interface()}, not on {gateway_interface}"
-        if error := error or opennds.guest_guard_error():
-            return PortalLogoutResult(applied=False, error=f"guest Log Out off: {error}")
         self._gateway = gateway
         changed = False
         steps: tuple[Callable[[], PortalLogoutResult], ...] = (
-            self._ensure_opennds,
             lambda: self._ensure_firewall(gateway, zone),
+            self._ensure_opennds,
             lambda: self._ensure_dns(gateway),
         )
         for step in steps:
@@ -347,7 +262,7 @@ class OpenWrtPortalLogout:
             threading.Thread(
                 target=self._server.serve_forever, name="portal-logout", daemon=True
             ).start()
-            log.info("Guest Log Out: %s/portal/logout on %s", self._logout_domain(), gateway)
+            log.info("Guest Log Out: %s/portal/logout on %s", self._domain, gateway)
         return PortalLogoutResult(applied=True, changed=changed)
 
     def reconcile(
@@ -357,51 +272,12 @@ class OpenWrtPortalLogout:
     ) -> PortalLogoutResult:
         self.tokens.record(update)
         domain = update.portal_logout_domain
-        if domain is None:
+        if domain is None or domain == self._domain:
             return PortalLogoutResult(applied=True)
-        with self._lock:
-            self._domain = domain
-            if self._gateway is None:
-                return PortalLogoutResult(applied=True)
-            return self._ensure_dns(self._gateway)  # writes only what is different
-
-    def tick(self) -> None:
-        """Run a reload that failed again; called about once a minute."""
-        with self._lock:
-            if self._server is None:
-                return  # start() is tried again by itself
-            for service in sorted(self._owed):
-                if error := self._run_service(service).error:
-                    log.warning("Guest Log Out: %s", error)
-
-    def _save_and_run(self, lines: list[str], service: str) -> PortalLogoutResult:
-        """Save ``lines`` and let the service read them; only the service when there are none."""
-        if not lines:
-            return self._run_service(service) if service in self._owed else PortalLogoutResult(applied=True)
-        due = service in self._owed
-        self._owe(service, True)  # before the commit, in case the agent stops after it
-        result = run_uci_batch(self._runner, lines)
-        if result.returncode != 0:
-            if not due and not maybe_committed_configs(result):
-                self._owe(service, False)
-            return PortalLogoutResult(
-                applied=False, error=(result.stderr or result.stdout or "uci batch failed").strip()
-            )
-        return self._run_service(service)
-
-    def _run_service(self, service: str) -> PortalLogoutResult:
-        command = _SERVICES[service]
-        done = self._runner.run(list(command))
-        if done.returncode != 0:
-            return PortalLogoutResult(
-                applied=False, changed=True, error=(done.stderr or done.stdout or f"{command[0]} failed").strip()
-            )
-        self._owe(service, False)
-        return PortalLogoutResult(applied=True, changed=True)
-
-    def _owe(self, service: str, due: bool) -> None:
-        (self._owed.add if due else self._owed.discard)(service)
-        self._note.save({name: True for name in sorted(self._owed)})
+        self._domain = domain
+        if self._gateway is None:
+            return PortalLogoutResult(applied=True)
+        return self._ensure_dns(self._gateway)
 
     def _ensure_firewall(self, gateway: str, zone: str) -> PortalLogoutResult:
         wanted = {
@@ -420,21 +296,15 @@ class OpenWrtPortalLogout:
             f"firewall.{FIREWALL_REDIRECT_SECTION}.dest_port": str(LOGOUT_PORT),
             f"firewall.{FIREWALL_REDIRECT_SECTION}.target": "DNAT",
         }
-        return self._ensure_options("firewall", wanted, "firewall")
-
-    def _logout_domain(self) -> str:
-        if self._domain is None:
-            saved = self._runner.run(["uci", "-q", "get", f"dhcp.{DNS_SECTION}.name"])
-            self._domain = (saved.returncode == 0 and saved.stdout.strip()) or DEFAULT_LOGOUT_DOMAIN
-        return self._domain
+        return self._ensure_options("firewall", wanted, ("/etc/init.d/firewall", "reload"))
 
     def _ensure_dns(self, gateway: str) -> PortalLogoutResult:
         wanted = {
             f"dhcp.{DNS_SECTION}": "domain",
-            f"dhcp.{DNS_SECTION}.name": self._logout_domain(),
+            f"dhcp.{DNS_SECTION}.name": self._domain,
             f"dhcp.{DNS_SECTION}.ip": gateway,
         }
-        return self._ensure_options("dhcp", wanted, "dnsmasq")
+        return self._ensure_options("dhcp", wanted, ("/etc/init.d/dnsmasq", "reload"))
 
     def _ensure_opennds(self) -> PortalLogoutResult:
         path = "opennds.@opennds[0].users_to_router"
@@ -442,23 +312,49 @@ class OpenWrtPortalLogout:
         # DNS and DHCP plus the logout port, never SSH or HTTPS (see
         # ``guest_guard``). An empty list would mean openNDS's defaults.
         lines = users_to_router_lines(path, listed, (OPENNDS_LOGOUT_RULE,))
-        if lines:
-            lines.append("commit opennds")
+        if not lines:
+            return PortalLogoutResult(applied=True)
+        lines.append("commit opennds")
+        result = run_uci_batch(self._runner, lines)
+        if result.returncode != 0:
+            return PortalLogoutResult(
+                applied=False, error=(result.stderr or result.stdout or "uci batch failed").strip()
+            )
         # A restart logs every guest out (Inferred), so this runs once, when
         # the rule is first added.
-        return self._save_and_run(lines, "opennds")
+        restart = self._runner.run(["/etc/init.d/opennds", "restart"])
+        if restart.returncode != 0:
+            return PortalLogoutResult(
+                applied=False,
+                changed=True,
+                error=(restart.stderr or restart.stdout or "openNDS restart failed").strip(),
+            )
+        return PortalLogoutResult(applied=True, changed=True)
 
     def _ensure_options(
-        self, config: str, wanted: dict[str, str], service: str
+        self, config: str, wanted: dict[str, str], reload: tuple[str, ...]
     ) -> PortalLogoutResult:
         lines = []
         for path, value in wanted.items():
             current = self._runner.run(["uci", "-q", "get", path])
             if current.returncode != 0 or current.stdout.strip() != value:
                 lines.append(f"set {path}='{value}'")
-        if lines:
-            lines.append(f"commit {config}")
-        return self._save_and_run(lines, service)
+        if not lines:
+            return PortalLogoutResult(applied=True)
+        lines.append(f"commit {config}")
+        result = run_uci_batch(self._runner, lines)
+        if result.returncode != 0:
+            return PortalLogoutResult(
+                applied=False, error=(result.stderr or result.stdout or "uci batch failed").strip()
+            )
+        reloaded = self._runner.run(list(reload))
+        if reloaded.returncode != 0:
+            return PortalLogoutResult(
+                applied=False,
+                changed=True,
+                error=(reloaded.stderr or reloaded.stdout or f"{reload[0]} failed").strip(),
+            )
+        return PortalLogoutResult(applied=True, changed=True)
 
 
 def interface_ipv4(runner: CommandRunner, interface: str) -> str | None:

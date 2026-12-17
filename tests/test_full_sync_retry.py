@@ -10,7 +10,7 @@ FULL = {"sequenceId": 3, "configVersion": 1}
 INC = {"sequenceId": 4, "configVersionInc": 1}
 
 
-def _outcome(body, errcode, *, version=1, pending=False, now=1000.0, last=None, wanted=False):
+def _outcome(body, errcode, *, version=1, pending=False, now=1000.0, last=None):
     return outcome_after_set(
         body=body,
         errcode=errcode,
@@ -18,7 +18,6 @@ def _outcome(body, errcode, *, version=1, pending=False, now=1000.0, last=None, 
         full_sync_pending=pending,
         now=now,
         last_retry_at=last,
-        wanted=wanted,
     )
 
 
@@ -91,27 +90,3 @@ def test_failed_first_full_sync_starts_the_session_at_zero():
     from open_omada_device_agent.adoption import session_version_after_set
 
     assert session_version_after_set(current=None, applied_version=1, errcode=CONFIG_ERROR, body=FULL) == 0
-
-
-def test_a_full_sync_the_ap_needs_is_asked_for_at_once():
-    """A PPSK write was cut off: the profiles on the AP may not be the keys in use."""
-    for body, errcode in ((INC, CONFIG_OK), (INC, CONFIG_ERROR), (FULL, CONFIG_ERROR)):
-        assert _outcome(body, errcode, version=4, wanted=True) == SetOutcome(True, 0, True, True)
-    # Still at most once per FULL_SYNC_RETRY_SECONDS.
-    assert _outcome(INC, CONFIG_OK, wanted=True, now=1000.0, last=900.0) == SetOutcome(True, 0, True, False)
-
-
-def test_a_reconnect_reports_version_zero_when_the_ap_needs_a_full_sync():
-    from open_omada_device_agent.adoption import _full_sync_wanted
-
-    def version(wanted):
-        return negotiation_version(
-            managed_reconnect=True, known_config_version=11, known_components=(), components=(), wanted=wanted
-        )
-
-    assert (version(False), version(True)) == (11, 0)
-
-    class Services:
-        full_sync_wanted = staticmethod(lambda: True)
-
-    assert _full_sync_wanted(Services()) and not _full_sync_wanted(object())

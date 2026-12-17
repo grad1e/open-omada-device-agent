@@ -33,7 +33,7 @@ from pathlib import Path
 
 from .acl import wifi_devices
 from .command_runner import CommandRunner, SubprocessRunner
-from .nftables import FailedLoad, replace_table_script
+from .nftables import replace_table_script
 from .ppsk_profiles import section_ifnames
 from .vlan_bridge import with_client_vlan_interfaces
 
@@ -142,7 +142,9 @@ class WifiSharingBlock:
         self._warned_no_ethtool = False
         self._loaded: str | None = ""
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
-        self._failed = FailedLoad()
+        # (table, devices) of the last failed load: retried once either
+        # changes, such as after a Wi-Fi reload that removed an interface.
+        self._failed: tuple[str, tuple[tuple[str, str], ...]] | None = None
         self._lock = threading.Lock()
 
     def start(self, interval: float = CHECK_SECONDS, sleep: Callable[[float], None] = time.sleep) -> threading.Thread:
@@ -213,7 +215,7 @@ class WifiSharingBlock:
         devices = wifi_devices(self._sys_net)
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return False
-        if self._failed.holds_back(table, devices):
+        if self._failed == ((table or ""), devices):
             return False
         if table is None:
             script = f"table netdev {TABLE} {{}}\ndelete table netdev {TABLE}\n"
@@ -223,9 +225,9 @@ class WifiSharingBlock:
         if result.returncode != 0:
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("Prohibit Wi-Fi Sharing table not loaded: %s", error)
-            self._failed.record(error, table, devices)
+            self._failed = (table or "", devices)
             return False
-        self._failed.clear()
+        self._failed = None
         was_loaded = bool(self._loaded)
         self._loaded = table
         self._loaded_devices = devices

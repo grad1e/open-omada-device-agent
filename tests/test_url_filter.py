@@ -223,58 +223,7 @@ def test_stale_instances_are_found_by_command_line(tmp_path, monkeypatch):
         (tmp_path / str(pid)).rmdir()
 
     monkeypatch.setattr(url_filter.os, "kill", kill)
-    assert url_filter.stale_instances(tmp_path) == {100: (5354, "")}
-    assert url_filter.stop_stale_instances({100: (5354, "")}, tmp_path) == 1
-    assert killed == [100]
-
-
-@pytest.mark.parametrize("reused_by", ["another program", "a newer instance"])
-def test_a_reused_pid_is_not_stopped(tmp_path, monkeypatch, reused_by):
-    from open_omada_device_agent.adapters.outbound.openwrt import url_filter
-
-    killed = _left_by_an_earlier_run(tmp_path, monkeypatch)
-    entry = tmp_path / "proc" / "100"
-    stat = "100 (dns masq) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {} 1 1"
-    (entry / "stat").write_text(stat.format(500))
-    stale = url_filter.stale_instances(tmp_path / "proc")
-    assert stale == {100: (5354, "500")}
-    (entry / "stat").write_text(stat.format(900))
-    if reused_by == "another program":
-        (entry / "cmdline").write_bytes(b"/usr/sbin/dropbear\0-F\0")
-    assert url_filter.stop_stale_instances(stale, tmp_path / "proc") == 0
-    assert killed == []
-
-
-def _left_by_an_earlier_run(tmp_path, monkeypatch):
-    from open_omada_device_agent.adapters.outbound.openwrt import url_filter
-
-    entry = tmp_path / "proc" / "100"
-    entry.mkdir(parents=True)
-    (entry / "cmdline").write_bytes(b"\0".join(a.encode() for a in dnsmasq_command(5354, ())) + b"\0")
-    killed = []
-
-    def kill(pid, sig):
-        killed.append(pid)
-        (entry / "cmdline").unlink()
-        entry.rmdir()
-
-    monkeypatch.setattr(url_filter.os, "kill", kill)
-    return killed
-
-
-@pytest.mark.parametrize("rules", [[LAB], []])
-def test_listeners_of_an_earlier_run_stay_until_the_new_table_is_in(tmp_path, monkeypatch, rules):
-    killed = _left_by_an_earlier_run(tmp_path, monkeypatch)
-    now, spawned, runner = [100.0], [], _FailingNft()
-    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path), clock=lambda: now[0],
-                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
-    adapter.reconcile(_update(rules), CAPS_ON)
-    assert killed == []  # clients are still redirected to it
-    assert all("--port=5355" in process.command for process in spawned)  # its port is taken
-
-    adapter._runner = _Runner()
-    now[0] = 131.0
-    adapter.sync()
+    assert url_filter.stop_stale_instances(tmp_path) == 1
     assert killed == [100]
 
 
@@ -423,30 +372,6 @@ def test_switched_off_a_failing_cleanup_does_not_fail_the_set(tmp_path):
     assert len(runner.scripts()) == 1  # not tried again
 
 
-def test_listeners_stay_until_their_redirects_are_gone(tmp_path):
-    class Flaky(_Runner):
-        broken = False
-
-        def run(self, args, input_text=None, **kwargs):
-            result = super().run(args, input_text, **kwargs)
-            return CommandResult(1, "", "busy") if self.broken and args[0] == "nft" else result
-
-    now, spawned, runner = [0.0], [], Flaky()
-    adapter = OpenWrtUrlFilter(None, runner=runner, sys_net=_sys_net(tmp_path), clock=lambda: now[0],
-                               spawn=lambda cmd: spawned.append(_Process(cmd)) or spawned[-1], proc=tmp_path / "proc")
-    assert adapter.reconcile(_update([LAB]), CAPS_ON).applied
-
-    runner.broken = True
-    assert not adapter.reconcile(parse_config_body({"configVersion": 9}), CAPS_ON).applied
-    assert not spawned[0].terminated  # clients still have DNS
-
-    runner.broken = False
-    now[0] = 31.0
-    adapter.sync()
-    assert spawned[0].terminated
-    assert runner.scripts()[-1].count("delete table") == 2
-
-
 def test_no_upstream_dns_leaves_dns_alone(tmp_path, _upstream):
     _upstream.write_text("# Interface lan\n")
     runner, spawned = _Runner(), []
@@ -483,4 +408,4 @@ def test_a_replaced_instance_is_waited_for(tmp_path):
     changed = {**LAB, "urls": ["other.example.com"]}
     assert adapter.reconcile(_update([changed], 2), CAPS_ON).applied
     assert spawned[0].terminated and waited == [2]
-    assert "--port=5355" in spawned[1].command  # the old one runs until the new table is in
+    assert "--port=5354" in spawned[1].command

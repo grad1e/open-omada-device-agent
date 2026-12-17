@@ -8,9 +8,6 @@ from open_omada_device_agent.adapters.outbound.openwrt.portal_runtime import Ope
 
 # A safe AP: openNDS on a guest bridge, uplink on another device.
 SAFE_UPLINK_ANSWERS = {
-    ("nft", "list", "table", "inet", "openomada_guest_guard"): 'iifname != "br-guest" accept\n',
-    ("uci", "-q", "get", "network.guest.device"): "br-guest\n",
-    ("uci", "-q", "get", "network.lan.device"): "br-lan\n",
     ("uci", "-q", "get", "opennds.@opennds[0].gatewayinterface"): "br-guest\n",
     ("ip", "-4", "route", "show", "default"): "default via 192.0.2.1 dev wan\n",
 }
@@ -106,11 +103,7 @@ def test_portal_runtime_leaves_enforcement_to_opennds_when_available():
 
     assert result.applied is True
     assert result.changed is False
-    assert [command for command, _ in runner.calls] == [
-        ("uci", "-q", "get", "opennds.@opennds[0].gatewayinterface"),
-        ("nft", "list", "table", "inet", "openomada_guest_guard"),
-        ("ndsctl", "status"),
-    ]
+    assert [command for command, _ in runner.calls] == [("ndsctl", "status")]
 
 
 def test_portal_runtime_starts_opennds_when_the_first_portal_ssid_arrives():
@@ -322,23 +315,12 @@ def test_portal_runtime_preflight_passes_without_a_portal_ssid():
 def test_portal_runtime_preflight_passes_with_opennds_on_a_guest_bridge():
     update = parse_config_body({"ssid_2G": {"ssid": [{"ssidName": "guest", "portal": True}]}})
 
-    error = OpenWrtPortalRuntime(RecordingRunner(), interface="", ssid_network=lambda: "guest").preflight(
+    error = OpenWrtPortalRuntime(RecordingRunner(), interface="").preflight(
         update,
         _caps(has_opennds=True, has_nft=False),
     )
 
     assert error is None
-
-
-def test_portal_ssid_on_another_bridge_than_opennds_is_refused():
-    # openNDS was set up by hand on a guest bridge, but no portal network is
-    # set: the SSID would join the LAN, and openNDS would never see a client.
-    update = parse_config_body({"ssid_2G": {"ssid": [{"ssidName": "guest", "portal": True}]}})
-    for network, bridge in (("lan", "br-lan"), ("other", "an unknown bridge")):
-        error = OpenWrtPortalRuntime(RecordingRunner(), interface="", ssid_network=lambda network=network: network).preflight(
-            update, _caps(has_opennds=True, has_nft=False)
-        )
-        assert bridge in error and "openNDS works on br-guest" in error
 
 
 @dataclass

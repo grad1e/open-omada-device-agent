@@ -17,13 +17,11 @@ from ..adapters.outbound.openwrt.bootstrap import (
     OpenWrtStartupBootstrap,
 )
 from ..adapters.outbound.openwrt.client_block import HostapdClientBlocklist
-from ..adapters.outbound.openwrt.client_rates import NFT_CLIENT_RATE_TABLE, ClientRateLimits
+from ..adapters.outbound.openwrt.client_rates import ClientRateLimits
 from ..adapters.outbound.openwrt.portal_logout import OpenWrtPortalLogout, firewall_zone_for_network
 from ..adapters.outbound.openwrt.command_runner import SubprocessRunner
-from ..adapters.outbound.openwrt.nftables import remove_leftover_tables, run_until_done
-from ..adapters.outbound.openwrt.owed_reload import NOTE_DIR
-from ..adapters.outbound.openwrt.ppsk_profiles import RATE_TABLE as PPSK_RATE_TABLE, PpskProfileStore, PpskRateLimits
-from ..adapters.outbound.openwrt.ssid_rates import RATE_TABLE as SSID_RATE_TABLE, OpenWrtSsidRateLimits
+from ..adapters.outbound.openwrt.ppsk_profiles import PpskProfileStore, PpskRateLimits
+from ..adapters.outbound.openwrt.ssid_rates import OpenWrtSsidRateLimits
 from ..adapters.outbound.openwrt.local_radius import LocalRadiusServer
 from ..adapters.outbound.openwrt.lan_multicast import LanMulticastStats
 from ..adapters.outbound.openwrt.lan_traffic import LanTraffic
@@ -32,7 +30,7 @@ from ..adapters.outbound.openwrt.status_led import find_status_led
 from ..adapters.outbound.openwrt.uci import OpenWrtUciAdapter
 from ..adapters.outbound.openwrt.capabilities import detect_platform_capabilities
 from ..adapters.outbound.openwrt.portal_runtime import OpenWrtPortalRuntime
-from ..adapters.outbound.openwrt.acl import TABLE as ACL_TABLE, OpenWrtAcl
+from ..adapters.outbound.openwrt.acl import OpenWrtAcl
 from ..adapters.outbound.openwrt.reboot import OpenWrtReboot
 from ..adapters.outbound.openwrt.rogue_ap_scan import OpenWrtRogueApScanner
 from ..adapters.outbound.openwrt.network_check import OpenWrtNetworkCheck
@@ -54,16 +52,16 @@ from ..adapters.outbound.openwrt.timezone import OpenWrtTimeZoneAdapter
 from ..adapters.outbound.openwrt.dhcp_fallback import DhcpFallback, start_dhcp_fallback
 from ..adapters.outbound.openwrt.ip_settings import OpenWrtIpSettings
 from ..adapters.outbound.openwrt.ipv6_settings import OpenWrtIpv6Settings
-from ..adapters.outbound.openwrt.guest_network import TABLE as GUEST_NETWORK_TABLE, GuestNetworkFilter
-from ..adapters.outbound.openwrt.multicast_filter import TABLE as MULTICAST_TABLE, MulticastFilter
-from ..adapters.outbound.openwrt.wifi_sharing import TABLE as WIFI_SHARING_TABLE, WifiSharingBlock
+from ..adapters.outbound.openwrt.guest_network import GuestNetworkFilter
+from ..adapters.outbound.openwrt.multicast_filter import MulticastFilter
+from ..adapters.outbound.openwrt.wifi_sharing import WifiSharingBlock
 from ..adapters.outbound.openwrt.ssid_condition import SsidConditionWatch
 from ..adapters.outbound.openwrt.factory_reset import FactoryReset
 from ..controller_link import CONTROLLER_LINK
 from ..adapters.outbound.openwrt.uci_schedule import WlanScheduleWatch
 from ..adapters.outbound.openwrt.coa_relay import CoaRelay
 from ..adapters.outbound.openwrt.dhcp_option82 import DhcpOption82Relay
-from ..adapters.outbound.openwrt.url_filter import TABLE as URL_FILTER_TABLE, OpenWrtUrlFilter
+from ..adapters.outbound.openwrt.url_filter import OpenWrtUrlFilter
 from ..application.notifications import OutboundNotifications
 from ..adapters.outbound.openwrt.portal_query import PortalJoinWatch
 from ..adapters.outbound.openwrt.client_snoop import BridgeClientSnooper
@@ -108,8 +106,6 @@ class AgentRuntime:
     portal_queries: Callable[[], list[dict[str, Any]]] | None = None
     # Runs after a resetting Forget (OMADA_CAP_FACTORY_RESET).
     factory_reset: FactoryReset | None = None
-    # True while the AP needs every setting again (a PPSK write was cut off).
-    full_sync_wanted: Callable[[], bool] | None = None
 
 
 @lru_cache(maxsize=1)
@@ -222,31 +218,6 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         WifiSharingBlock().start()
     acl = OpenWrtAcl(settings.acl_state_file or config.ACL_STATE_FILE)
     url_filter = OpenWrtUrlFilter(config.URL_FILTER_STATE_FILE, bridge=settings.openwrt_lan_bridge or "br-lan")
-    if capabilities.has_nft:
-        leftovers = {
-                name
-                for name, on in (
-                    (ACL_TABLE, capabilities.supports_acl),
-                    (URL_FILTER_TABLE, capabilities.supports_url_filter),
-                    (PPSK_RATE_TABLE, capabilities.supports_ppsk_v3),
-                    (SSID_RATE_TABLE, capabilities.supports_ssid_rate_limits),
-                    (MULTICAST_TABLE, capabilities.supports_mcast_mgmt),
-                    (GUEST_NETWORK_TABLE, capabilities.supports_guest_network),
-                    (WIFI_SHARING_TABLE, capabilities.supports_prohibit_wifi_share),
-                    (NFT_CLIENT_RATE_TABLE, capabilities.supports_client_rate_limits),
-                )
-                if not on
-        }
-
-        def remove_leftovers() -> bool:
-            if not remove_leftover_tables(SubprocessRunner(), leftovers):
-                return False
-            if not capabilities.supports_url_filter:
-                # Only now: while the redirects are there, clients need them.
-                url_filter.remove_leftovers()
-            return True
-
-        run_until_done(remove_leftovers)
     if capabilities.supports_url_filter:
         # Start the saved rules' DNS filter now, even while the controller is away.
         url_filter.start(enabled=True)
@@ -283,9 +254,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     client_activity = ClientActivity()
     settings = resolve_model(settings, capabilities)
     lan_traffic = LanTraffic(settings.openwrt_lan_bridge)
-    ipv6_settings = OpenWrtIpv6Settings(
-        device=settings.openwrt_lan_bridge, reload_note=NOTE_DIR / "ipv6.json"
-    )
+    ipv6_settings = OpenWrtIpv6Settings(device=settings.openwrt_lan_bridge)
     profile = GenericOpenWrtAccessPointProfile(
         settings,
         ip_address=lambda: get_device_ip(
@@ -307,15 +276,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ppsk_profiles=ppsk_profiles,
         controller_host=controller_host,
         skip_unchanged_reload=True,
-        reload_note=NOTE_DIR / "wireless.json",
     )
     if capabilities.supports_wlan_config:
         # WLAN schedules and PPSK key expiry keep running while the controller is away.
         WlanScheduleWatch(wireless.tick).start()
-    if capabilities.supports_ipv6_settings:
-        # Runs a network reload that is due while the controller is away too:
-        # the AP may need it to reach the controller.
-        WlanScheduleWatch(ipv6_settings.tick).start()
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
         SsidConditionWatch(wireless.condition_tick, controller_up=CONTROLLER_LINK.up).start()
@@ -354,25 +318,19 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ap_mac=settings.mac,
         controller_host=controller_host,
         portal_ports=controller_portal_ports,
-        reload_note=NOTE_DIR / "logout.json",
     )
     portal_network = settings.portal_network or startup_bootstrap.portal_network()
     if capabilities.supports_portal_logout and portal_network:
         zone = firewall_zone_for_network(SubprocessRunner(), portal_network)
-        logged: list[str] = []
-
-        def start_logout() -> bool:
-            started = portal_logout.start(startup_bootstrap.opennds_interface(), zone or "")
-            if not started.applied and started.error not in logged:
-                logged.append(started.error)
-                log.warning("%s", started.error)
-            return started.applied
-
-        if zone is None:
+        started = (
+            portal_logout.start(startup_bootstrap.opennds_interface(), zone)
+            if zone
+            else None
+        )
+        if started is None:
             log.warning("Guest Log Out off: no firewall zone holds network %s", portal_network)
-        else:
-            # Again later: right after a boot the uplink may not be known yet.
-            run_until_done(start_logout, name="portal-logout-start")
+        elif not started.applied:
+            log.warning("%s", started.error)
     return AgentRuntime(
         configuration=ApplyDeviceConfiguration(
             capability_detector=lambda: capabilities,
@@ -383,7 +341,6 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     redirect_port=settings.portal_redirect_port,
                     controller_host=controller_host,
                     portal_ports=controller_portal_ports,
-                    ssid_network=wireless.portal_ssid_network,
                 ),
             ),
             command_ports=(
@@ -421,10 +378,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 url_filter,
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
-            background_ticks=(
-                *((wireless,) if capabilities.supports_wlan_config else ()),
-                *((ipv6_settings,) if capabilities.supports_ipv6_settings else ()),
-            ),
+            background_ticks=(wireless,) if capabilities.supports_wlan_config else (),
         ),
         inform=InformAssembler(
             device_info=profile.device_info,
@@ -462,7 +416,6 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         capabilities=capabilities,
         notifications=notifications,
         session_reset=session_reset,
-        full_sync_wanted=lambda: ppsk_profiles.needs_full_sync,
         factory_reset=(
             FactoryReset(
                 mac=settings.mac,

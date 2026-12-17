@@ -29,7 +29,7 @@ from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.ssid_rate_limit import PER_CLIENT, SsidLimits, merge_ssid_limits
 from .acl import CHECK_SECONDS, RECHECK_SECONDS
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
-from .nftables import FailedLoad, replace_table_script
+from .nftables import replace_table_script
 from .ppsk_profiles import METER_TIMEOUT, kbps_to_bytes_per_second, net_devices, section_ifnames
 
 log = logging.getLogger("open_omada.openwrt.ssid_rates")
@@ -129,7 +129,7 @@ class OpenWrtSsidRateLimits:
         # The kernel drops a netdev chain's hook when its interface goes away
         # (see PpskRateLimits), so a new interface list loads the table again.
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
-        self._failed = FailedLoad(clock)
+        self._failed: tuple[str, str] | None = None
         self._lock = threading.Lock()
 
     @property
@@ -152,7 +152,6 @@ class OpenWrtSsidRateLimits:
                 self._write()
             # Read the interfaces again now: the same SET may have rebuilt the SSIDs.
             self._devices = None
-            self._failed.retry_now()
             ok, changed, error = self._sync_locked(net_devices(self._sys_net))
         if not ok:
             return ReconciliationResult(applied=False, changed=changed, error=error)
@@ -201,8 +200,8 @@ class OpenWrtSsidRateLimits:
         self._devices = devices
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return True, False, ""
-        if self._failed.holds_back(table, devices):
-            return False, False, self._failed.error
+        if self._failed is not None and self._failed[0] == (table or ""):
+            return False, False, self._failed[1]
         if table is None:
             script = f"table netdev {RATE_TABLE} {{}}\ndelete table netdev {RATE_TABLE}\n"
         else:
@@ -211,9 +210,9 @@ class OpenWrtSsidRateLimits:
         if result.returncode != 0:
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("SSID rate table not loaded: %s", error)
-            self._failed.record(error, table, devices)
+            self._failed = (table or "", error)
             return False, False, error
-        self._failed.clear()
+        self._failed = None
         self._loaded = table
         self._loaded_devices = devices
         if table is None:
