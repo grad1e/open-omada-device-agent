@@ -691,7 +691,7 @@ class OpenWrtIpSettings:
             self._schedule(self._retry_reload)
 
     def _retry_reload(self) -> None:
-        while due := self._reload_due:
+        while (due := self._reload_due) and (due.get("network") or due.get("wifi")):
             commands = _reload_commands(bool(due.get("wifi")), network=bool(due.get("network")))
             # A change that is being checked reloads the network itself.
             if not self._busy.locked() and not self._run_reloads(commands):
