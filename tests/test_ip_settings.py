@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -154,8 +155,8 @@ class _Runner:
         self.calls.append(list(args))
         if args[:3] == ["uci", "-q", "show"]:
             return CommandResult(0, self.show)
-        if args[:3] == ["uci", "-q", "batch"]:
-            self.batch = input_text
+        if args[:2] == ["uci", "-q"] and args[-1] == "batch":
+            self.batch = Path(args[3]).read_text()
             return CommandResult(self.batch_rc)
         if args[:2] == ["ubus", "call"]:  # netifd runs what UCI has
             live = current_lan_setting(parse_interface_show(self.show, "lan"))
@@ -271,7 +272,7 @@ def _run_script(script, reload="true"):
     import re
     import subprocess
 
-    script = re.sub(r"^sleep \d+", "sleep 0", script).replace("sleep 5", "sleep 0")
+    script = re.sub(r"^sleep \d+", "sleep 0", script).replace("sleep 5", "sleep 0").replace("sleep 1;", "sleep 0.02;")
     script = script.replace("/etc/init.d/network reload", reload).replace("wifi reload", "true")
     subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
 
@@ -302,9 +303,9 @@ class _SavedThenFailedRunner(_Runner):
         self.network = network
 
     def run(self, args, *, input_text=None):
-        if args[:3] == ["uci", "-q", "batch"]:
+        if args[-1] == "batch":
             self.calls.append(list(args))
-            self.batch = input_text
+            self.batch = Path(args[3]).read_text()
             self.network.write_text("config interface 'lan'\n\toption proto 'static'\n")
             return CommandResult(0, "", "uci: I/O error")
         if args[:2] == ["uci", "changes"]:
@@ -459,7 +460,7 @@ def test_watchdog_keeps_the_copy_when_the_restore_fails(tmp_path):
 
     assert not rejected.exists()  # the agent may retry; nothing was rolled back
     assert rollback.exists()  # kept for a manual restore
-    assert (tmp_path / "pending").exists()
+    assert (tmp_path / "rolling").exists()  # the decision to undo stays
 
 
 def test_change_leaves_a_pending_note_on_flash(tmp_path):
@@ -680,9 +681,31 @@ def test_a_rollback_whose_reload_failed_is_reloaded_until_it_works(tmp_path):
     adapter.watchdogs.reload = "false"
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
-    assert len(spawned) == 1 and adapter._clock() >= 200
+    assert len(spawned) == 1 and adapter._clock() < 200
     assert list((tmp_path / "state").iterdir()) == []
     assert (tmp_path / "run" / "rolled-back").exists()  # still refused
+    # The old config is back on flash, so a better setting is taken meanwhile.
+    assert not adapter._busy.locked()
+
+    resets = len(adapter.resets)
+    restarted, _ = _adapter(tmp_path, Runner(), reachable=True, scheduled=(later := []))
+    restarted.recover_after_reboot()
+    assert len(later) == 1  # the agent restarted: the reload is still due
+
+    scheduled[1]()
+    assert adapter._clock() >= 200 and len(adapter.resets) == resets + 1
+    assert not (tmp_path / "run" / "reload.json").exists()
+
+
+def test_a_new_change_does_the_reload_that_was_due(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+    adapter._owe_reload({"network": True, "wifi": False, "moved": False})
+    assert adapter.reconcile(_static(), _caps()).changed
+    scheduled[1]()
+    reloads = adapter._runner.calls.count(["/etc/init.d/network", "reload"])
+    scheduled[0]()
+    assert adapter._runner.calls.count(["/etc/init.d/network", "reload"]) == reloads == 1
 
 
 def test_recovery_goes_on_with_a_rollback_that_was_cut_off(tmp_path):
@@ -730,7 +753,7 @@ def test_a_failed_restore_keeps_the_copy_for_the_watchdog(tmp_path, monkeypatch)
 
     class Runner(_Runner):
         def run(self, args, *, input_text=None):
-            if args[:3] == ["uci", "-q", "batch"]:
+            if args[-1] == "batch":
                 network.write_text("partly written\n")
                 monkeypatch.setattr(ip_settings, "_durable_copy", full)
             return super().run(args, input_text=input_text)
@@ -771,7 +794,7 @@ def test_watchdog_starts_before_the_change_is_committed(tmp_path):
 
     class Runner(_Runner):
         def run(self, args, *, input_text=None):
-            if args[:3] == ["uci", "-q", "batch"]:
+            if args[-1] == "batch":
                 order.append("commit")
                 raise SystemExit  # the agent dies here
             return super().run(args, input_text=input_text)
@@ -810,7 +833,7 @@ def test_watchdog_keeps_the_copy_when_the_reload_fails(tmp_path):
     rollback, rejected = _run_watchdog(tmp_path, network, reload="false")
     assert network.read_text().endswith("# old\n")
     assert rejected.exists()
-    assert rollback.exists() and (tmp_path / "pending").exists()
+    assert rollback.exists() and (tmp_path / "rolling").exists()
 
 
 def test_failed_reload_is_run_again_before_the_change_is_confirmed(tmp_path):
@@ -1020,3 +1043,135 @@ def test_lan_component_is_listed_only_with_ip_settings():
     assert "lan" not in ap_components_v2(PlatformCapabilities("openwrt"))
     on = PlatformCapabilities("openwrt", supports_ip_settings=True)
     assert ap_components_v2(on)["lan"] == "1.0"
+
+
+def _wireless_left_by_reboot(tmp_path, *, reachable, note, network="new", wireless="new", extra=""):
+    """A change of network and wireless that an earlier run did not finish."""
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=reachable, boot="boot-2")
+    state = tmp_path / "state"
+    (state / "pending.abc").unlink()
+    (state / f"{note}.abc").write_text("fingerprint=f00d\nboot=boot-0\nwireless=1\nmoved=1\n" + extra)
+    (state / "wireless.abc").write_text("old wireless\n")
+    (tmp_path / "wireless").write_text(f"{wireless} wireless\n")
+    (tmp_path / "network").write_text(f"{network} network\n")
+    adapter._wireless_config = tmp_path / "wireless"
+    return adapter, spawned, scheduled
+
+
+@pytest.mark.parametrize(("note", "network", "wireless", "extra"), [
+    ("rolling", "new", "old", ""),  # the undo put back one of two files
+    ("pending", "new", "old", "steps=1\n"),  # power went between the two commits
+])
+def test_a_half_written_config_is_undone_also_when_the_controller_answers(tmp_path, note, network, wireless, extra):
+    adapter, spawned, scheduled = _wireless_left_by_reboot(
+        tmp_path, reachable=True, note=note, network=network, wireless=wireless, extra=extra
+    )
+    assert adapter.recover_after_reboot() == 1
+    scheduled[0]()
+    assert (tmp_path / "network").read_text() == "config interface 'lan'  # old\n"
+    assert (tmp_path / "wireless").read_text() == "old wireless\n"
+    assert list((tmp_path / "state").iterdir()) == []
+    (script,) = spawned
+    assert script.startswith("sleep 0;")  # nothing to wait for
+
+
+def test_a_complete_change_is_still_kept_after_a_reboot(tmp_path):
+    adapter, _, scheduled = _wireless_left_by_reboot(tmp_path, reachable=True, note="pending", extra="steps=1\n")
+    (tmp_path / "state" / "committed.abc").touch()
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert (tmp_path / "network").read_text() == "new network\n"
+    assert (tmp_path / "state" / "confirmed.abc").exists()
+
+
+def test_an_undo_that_fails_is_tried_again_and_never_kept(tmp_path):
+    adapter, spawned, scheduled = _wireless_left_by_reboot(tmp_path, reachable=True, note="rolling", wireless="old")
+    real, adapter._wireless_config = adapter._wireless_config, tmp_path / "missing" / "wireless"
+
+    def sleep(seconds):
+        adapter._clock.now += seconds
+        if len(spawned) == 3:
+            adapter._wireless_config = real
+
+    adapter._sleep = sleep
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert len(spawned) == 4 and adapter._clock() >= 60  # with a pause between them
+    assert (tmp_path / "network").read_text() == "config interface 'lan'  # old\n"
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_a_uci_that_is_late_writes_nothing(tmp_path):
+    """uci starts only after the watchdog put the old config back."""
+    network = tmp_path / "network"
+
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args[-1] == "batch":
+                adapter._clock.now = 100.0
+                adapter.watchdogs.alive("")
+                if not Path(args[3]).exists():
+                    return CommandResult(1, "", "uci: I/O error")
+                network.write_text("late\n")
+            return super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert network.read_text() == "config interface 'lan'\n"
+    assert list((tmp_path / "state").iterdir()) == []
+    assert len(spawned) == 1
+
+
+def test_the_watchdog_stops_a_uci_that_still_runs(tmp_path):
+    """The process list is made up: macOS has no /proc."""
+    import subprocess
+
+    writer = subprocess.Popen(["/bin/sh", "-c", "sleep 30; :", "uci", "-f", "/x/commit.abc"])
+    proc = tmp_path / "proc" / str(writer.pid)
+    proc.mkdir(parents=True)
+    (proc / "cmdline").write_bytes(b"uci\0-q\0-f\0/x/commit.abc\0batch\0")
+    script = ip_settings._watchdog_script(
+        rollback=tmp_path / "network.abc", confirm=tmp_path / "confirmed.abc", network_config=tmp_path / "network",
+        timeout=0, rejected=tmp_path / "rolled-back", fingerprint="f00d", note=tmp_path / "pending.abc",
+        rolling=tmp_path / "rolling.abc",
+    )
+    assert "commit.abc" not in script  # or the watchdog would find itself
+    (tmp_path / "network.abc").write_text("old\n")
+    (tmp_path / "pending.abc").touch()
+    (tmp_path / "network").write_text("new\n")
+    script = script.replace("/proc/", f"{tmp_path}/proc/").replace("n=$((n+1)); sleep 1; done;", f"rm -rf '{proc}'; done;")
+    _run_script(script)
+    assert writer.wait(5) == -9
+    assert (tmp_path / "network").read_text() == "old\n"
+
+
+def test_the_watchdog_does_not_wait_for_a_reload_that_hangs(tmp_path, monkeypatch):
+    monkeypatch.setattr(ip_settings, "RELOAD_TIMEOUT", 3)
+    network = tmp_path / "network"
+    network.write_text("new\n")
+    started = time.monotonic()
+    rollback, rejected = _run_watchdog(tmp_path, network, reload="sleep 30")
+    assert time.monotonic() - started < 20
+    assert network.read_text().endswith("# old\n") and rejected.exists()
+    assert rollback.exists() and (tmp_path / "rolling").exists()  # the agent goes on
+
+
+def test_a_rejected_change_in_a_directory_of_another_user_is_not_believed(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+    assert adapter.reconcile(_static(), _caps()).changed
+    (tmp_path / "victim").mkdir()
+    (tmp_path / "victim" / "rolled-back").write_text(adapter._pending)
+    (tmp_path / "run").symlink_to(tmp_path / "victim")
+    adapter._busy.release()
+    assert adapter.reconcile(_static(), _caps()).changed
+
+
+def test_files_without_a_note_are_removed_at_startup(tmp_path):
+    adapter, _, scheduled = _left_by_reboot(tmp_path, reachable=True)
+    (tmp_path / "state" / "pending.abc").unlink()
+    (tmp_path / "state" / "commit.def").touch()
+    assert adapter.recover_after_reboot() == 0 and scheduled == []
+    assert list((tmp_path / "state").iterdir()) == []

@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from .private_dir import private_dir
+from .private_dir import private_dir, read_private
 
 log = logging.getLogger("open_omada.owed_reload")
 
@@ -26,12 +26,9 @@ class OwedReloadNote:
     def load(self) -> dict[str, Any]:
         if self._path is None:
             return {}
-        if not self._path.parent.exists():
-            return {}
         try:
-            private_dir(self._path.parent)
-            note = json.loads(self._path.read_text())
-        except (OSError, ValueError):
+            note = json.loads(read_private(self._path) or "{}")
+        except ValueError:
             return {}
         return note if isinstance(note, dict) else {}
 

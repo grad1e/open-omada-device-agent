@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from open_omada_device_agent.adapters.outbound.openwrt.dhcp_fallback import DhcpFallback
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
 
@@ -201,3 +203,40 @@ def test_swap_after_an_agent_restart_does_not_wait(tmp_path):
     fallback.check()
     assert ap.ip[:2] == ["addr del 192.0.2.254/24 dev br-lan", "addr add 192.0.2.253/24 dev br-lan"]
     assert changes == [100]
+
+
+@pytest.mark.parametrize("record", [
+    "192.0.2.50/24 eth9 192.0.2.1\n",  # another device, from an older version
+    "192.0.2.50/24 br-lan - wan\n",
+    "192.0.2.50/24 br-lan;reboot - lan\n",
+    "nonsense/24 br-lan - lan\n",
+])
+def test_a_record_that_is_not_for_the_lan_removes_nothing(tmp_path, record):
+    (tmp_path / "fallback").write_text(record)
+    ap = _Ap()
+    ap.lease = "192.0.2.130"
+    fallback, _, _ = _fallback(tmp_path, ap)
+    fallback.check()
+    assert ap.ip == [] and not (tmp_path / "fallback").exists()
+
+
+def test_a_record_in_a_directory_of_another_user_is_not_read(tmp_path):
+    (tmp_path / "victim").mkdir()
+    (tmp_path / "victim" / "fallback").write_text("192.0.2.130/24 br-lan 192.0.2.1 lan\n")
+    (tmp_path / "run").symlink_to(tmp_path / "victim")
+    ap = _Ap()
+    ap.lease = "192.0.2.130"
+    fallback, _, _ = _fallback(tmp_path, ap)
+    fallback._state_file = tmp_path / "run" / "fallback"
+    fallback.check()
+    assert ap.ip == []
+    assert (tmp_path / "victim" / "fallback").exists()
+
+
+def test_the_record_follows_the_lan_to_another_device(tmp_path):
+    (tmp_path / "fallback").write_text("192.0.2.254/24 br-ovlan30 - lan\n")  # management VLAN, now off
+    ap = _Ap()
+    ap.lease = "192.0.2.130"
+    fallback, _, _ = _fallback(tmp_path, ap)
+    fallback.check()
+    assert ap.ip == ["addr del 192.0.2.254/24 dev br-ovlan30"]

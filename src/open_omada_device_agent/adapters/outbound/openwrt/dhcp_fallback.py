@@ -25,8 +25,10 @@ agent restart.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -34,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .ip_settings import FALLBACK_GATEWAY_OPTION, FALLBACK_OPTION, parse_interface_show
-from .private_dir import private_dir
+from .private_dir import private_dir, read_private
 from .command_runner import CommandRunner, SubprocessRunner
 
 log = logging.getLogger("open_omada.ip_settings")
@@ -42,6 +44,7 @@ log = logging.getLogger("open_omada.ip_settings")
 FALLBACK_DELAY = 30.0
 CHECK_INTERVAL = 5.0
 ROUTE_METRIC = "1000"
+_DEVICE = re.compile(r"[A-Za-z0-9_.-]{1,15}")
 
 
 @dataclass(frozen=True)
@@ -49,16 +52,24 @@ class _Fallback:
     address: str  # a.b.c.d/len
     device: str
     gateway: str | None = None  # set only when the agent added the default route
+    interface: str = ""  # empty in a record of an older version
 
     def dump(self) -> str:
-        return " ".join((self.address, self.device, self.gateway or "-")) + "\n"
+        return " ".join((self.address, self.device, self.gateway or "-", self.interface)).rstrip() + "\n"
 
     @classmethod
     def load(cls, text: str) -> _Fallback | None:
         parts = text.split()
-        if len(parts) != 3:
+        if len(parts) not in (3, 4) or not _DEVICE.fullmatch(parts[1]) or "/" not in parts[0]:
             return None
-        return cls(parts[0], parts[1], None if parts[2] == "-" else parts[2])
+        gateway = None if parts[2] == "-" else parts[2]
+        try:
+            ipaddress.IPv4Interface(parts[0])
+            if gateway is not None:
+                ipaddress.IPv4Address(gateway)
+        except ValueError:
+            return None
+        return cls(parts[0], parts[1], gateway, parts[3] if len(parts) == 4 else "")
 
 
 class DhcpFallback:
@@ -91,7 +102,7 @@ class DhcpFallback:
         status = self._status()
         has_lease = bool(status.get("ipv4-address"))
         device = status.get("l3_device") or status.get("device")
-        active = self._active()
+        active = self._active(device)
 
         if not address or has_lease or not device:
             self._without_lease_since = None
@@ -143,11 +154,19 @@ class DhcpFallback:
             return {}
         return status if isinstance(status, dict) else {}
 
-    def _active(self) -> _Fallback | None:
-        try:
-            return _Fallback.load(self._state_file.read_text())
-        except OSError:
+    def _active(self, device: str | None) -> _Fallback | None:
+        """The fallback in use. A record that is not for the managed LAN is dropped."""
+        text = read_private(self._state_file)
+        if text is None:
             return None
+        active = _Fallback.load(text)
+        # The LAN's device changes with the management VLAN, its name does not.
+        if active is not None and (active.interface == self._interface or (not active.interface and active.device == device)):
+            return active
+        if active is None or active.interface or device:
+            log.warning("IP Settings: ignoring a fallback address record that is not for %s", self._interface)
+            self._state_file.unlink(missing_ok=True)
+        return None
 
     def _keep_secondaries(self, device: str) -> None:
         try:
@@ -169,7 +188,7 @@ class DhcpFallback:
             if added.returncode == 0:
                 route_added = gateway
         private_dir(self._state_file.parent)
-        self._state_file.write_text(_Fallback(address, device, route_added).dump())
+        self._state_file.write_text(_Fallback(address, device, route_added, self._interface).dump())
         return None
 
     def _remove(self, active: _Fallback) -> None:
