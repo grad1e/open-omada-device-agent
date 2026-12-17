@@ -47,7 +47,11 @@ def _run_snippet(tmp_path: Path, env_lines: str) -> str:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     iw = bin_dir / "iw"
-    iw.write_text(f"#!/bin/sh\ncat '{IW_LIST}'\n")
+    iw.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = reg ]; then printf "global\\ncountry DE: DFS-ETSI\\n"; exit 0; fi\n'
+        f"cat '{IW_LIST}'\n"
+    )
     iw.chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
                REMOTE_DIR=str(remote), REMOTE_PYTHON=sys.executable)
@@ -63,3 +67,15 @@ def test_deploy_shows_the_matched_model_with_auto(tmp_path):
 
 def test_deploy_shows_a_model_set_in_the_env(tmp_path):
     assert _run_snippet(tmp_path, 'OMADA_DEVICE_MODEL="EAP650"\n') == "EAP650\n"
+
+
+def test_deploy_shows_the_model_when_the_country_is_already_set(tmp_path):
+    env = "OMADA_DEVICE_MODEL=auto\nOMADA_RADIO_BANDS=2g,5g\nOMADA_WIFI_COUNTRY=de\n"
+    assert _run_snippet(tmp_path, env) == "EAP683 UR\n"
+
+
+def test_deploy_says_nothing_before_the_agent_sets_another_country(tmp_path):
+    # Power limits change with the country, and the match uses them: a fresh
+    # D-Link M30 matched AP7650 with no country and EAP650 under IN.
+    env = "OMADA_DEVICE_MODEL=auto\nOMADA_RADIO_BANDS=2g,5g\nOMADA_WIFI_COUNTRY=IN\n"
+    assert _run_snippet(tmp_path, env) == ""
