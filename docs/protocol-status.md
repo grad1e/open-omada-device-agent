@@ -1704,10 +1704,11 @@ Every open item below, sorted by where it can be done. Each links to its own sec
 
 Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 
-Lab with a phone:
+Lab, needs the owner there (a phone, cables or a second AP):
 
 1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
-2. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) Est. 30 min in the lab, then 1 to 2 h to build.
+2. [Mesh](#mesh): a second AP and an unplugged uplink. It also unblocks [Speed test](#speed-test-and-l3-accessibility).
+3. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) Est. 30 min in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1721,6 +1722,8 @@ Needs the owner's decision first:
 2. Non-Stick: try the client's own pick first (est. 1.5 h). The back-off is done (2026-12-14).
 3. [Ping-Pong Suppression](#ping-pong-suppression) and [AI Roaming](#ai-roaming): what to build is Unknown.
 4. [Switch and other device profiles](#switch-and-other-device-profiles) (est. 1 day, needs a switch).
+5. Wi-Fi Calling and EoGRE: build them or not. The Jio's model does not have them. See [SSID options the controller does not send](#ssid-options-the-controller-does-not-send).
+6. mDNS reflector (component `mdns`, est. 1 day). See [SET keys not seen yet](#set-keys-not-seen-yet).
 
 Needs other gear, or waits on someone else:
 
@@ -1729,6 +1732,8 @@ Needs other gear, or waits on someone else:
 3. [RadSec](#radsec).
 4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
 5. Driver counters the Jio's mt76 driver does not give: `ps` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
+6. SMS portal login: needs an SMS provider account. See [Captive portal](#captive-portal).
+7. `multicastRateLimit` (no page in the controller sets it) and `loadBalance` thresholds (what an EAP does with them is Unknown). See [SET keys not seen yet](#set-keys-not-seen-yet).
 
 Parity order: all five items that needed only the lab controller and the lab EAP225 are done (2026-12-11 to 2026-12-12): [INFORM differences from the EAP225](#inform-differences-from-the-eap225), [GET and NOTIFY from the controller](#get-and-notify-from-the-controller), the WLAN schedule while the controller is down, EAP ACL IPv6 rules and port groups, and the [SET keys not seen yet](#set-keys-not-seen-yet). The Pick-up list above links every open item.
 
@@ -2042,6 +2047,8 @@ Narrowed on 2026-12-12 (Controller 6.3.0.112). The controller sends most of thes
 
 A real EAP683 UR is never sent the others (Wi-Fi Calling, EoGRE, WIDS/WIPS, RRM, power and energy saving, OUI-based VLAN, wired 802.1X, speed test, remote reset, loopback, uplink port, port bandwidth control, full channel detect, spectral scan), so they are not parity work for the Jio.
 
+Captured on 2026-12-17 with a test build that reported `wifiCallingProfile` and `greTunnel`: `wifiCall` and `greTunnel`, see [SSID options the controller does not send](#ssid-options-the-controller-does-not-send). The EAP683 UR does not report either component, so they are not parity work.
+
 Captured on 2026-12-12 with a test build that reported the six components (lab Jio, Controller 6.3.0.112). The agent does not report them, so a normal Jio still gets none of these keys:
 
 - `lanPortSettings`, `bindVlans`: never sent, to the EAP225 or the test build, in four days of controller logs (Observed). An AP with one LAN port and an empty `lanVlanPorts` gets nothing to set. Nothing to build.
@@ -2223,15 +2230,17 @@ What would unblock it:
 
 ### SSID options the controller does not send
 
-Why it is parked:
+Status: closed for the Jio (2026-12-17). Nothing to build unless the owner decides to.
 
-- These SSID options were saved in the lab controller, but no SET reached the agent (Observed: lab, 6.3.0.111, 2026-11-27): Wi-Fi Calling and EoGRE tunnels. MLO needs Wi-Fi 7 hardware.
-- The controller likely decides from what the agent reports it supports (Inferred). The Client and SSID Rate Limit profiles were in this list until the agent reported `ssidRateLimit` (see [SSID rate limits](#ssid-rate-limits)).
-
-What would unblock it (est. 2 h research per option, then 1 to 3 h to build):
-
-1. Find what makes the controller send each option, then capture the SET.
-2. Build on OpenWrt: rate limits with nftables (the client rate limiter exists), EoGRE with `gretap`, Wi-Fi Calling with DSCP marking.
+- Wi-Fi Calling and EoGRE tunnels are sent only to an AP that reports their component: `wifiCallingProfile` and `greTunnel` (Observed: lab Jio, Controller 6.3.0.112, 2026-12-17, a test build that reported both, never pushed). MLO needs Wi-Fi 7 hardware.
+- The controller's model templates list `wifiCallingProfile` only for Wi-Fi 7 EAPs (EAP7xx and some AP models), and `greTunnel` for those and some Wi-Fi 6 EAPs, for example the EAP610, EAP620 HD and EAP660 HD. The EAP683 UR, the model the Jio reports, has neither (Observed: lab controller data). So a real EAP683 UR never gets these keys either.
+- What the test build received (Observed, values made up in the lab):
+  - `wifiCall` `{"profiles": [{"profileId", "profileName", "epdgs": [{"carrierName", "domain", "priority"}], "operation": 1}]}`. An ePDG of type IP also arrives in `domain` (`"198.51.100.10"`). `priority` was 3 for Voice and 2 for Video. Background and Best Effort were not captured.
+  - `wifiCall` `{"assoc": [{"ssidId", "band", "profileId", "operation"}]}`, one entry per SSID and band. `band` 0 is 2.4 GHz and 1 is 5 GHz. An SSID without Wi-Fi Calling is listed with `profileId` -1 and `operation` 2. Turning it off again was not captured.
+  - `greTunnel` `{"tnlMtu": 1400, "aliveIntl": 30, "aliveCnt": 4, "priWAG": "198.51.100.20", "secWAG": "198.51.100.21", "option82En": false}`, from Device Config, EoGRE Tunnel.
+  - The SSID's own switch is `greEn` in `ssid_2G`/`ssid_5G`.
+- A normal agent still gets `greEn` true in the SSID when EoGRE is on, but no `greTunnel` key (Observed, same day, after the test build was removed). It applies the SSID as a local one, with no tunnel. A real EAP683 UR most likely does the same, since it lacks the component (Inferred).
+- To build either one (est. 1 to 3 h each, and only if the owner wants it): Wi-Fi Calling by marking traffic to the ePDG addresses with DSCP for the given priority, EoGRE with a `gretap` interface to `priWAG` bridged to the SSID. Then report the component (Rule 3).
 
 ### Full sync reloads Wi-Fi with no change
 
