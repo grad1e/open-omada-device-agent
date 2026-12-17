@@ -578,12 +578,23 @@ class OpenWrtIpSettings:
         commit_file.unlink(missing_ok=True)
         if result.returncode != 0:
             copies = [(rollback, self._network_config), *([(wireless_rollback, self._wireless_config)] if wireless else [])]
-            if all(_same_file(copy, config) for copy, config in copies) and self._keep(token):
+            # Something still staged would be saved by the next commit.
+            staged = [self._runner.run(["uci", "changes", config.name]) for _, config in copies]
+            if (
+                all(_same_file(copy, config) for copy, config in copies)
+                and all(result.returncode == 0 and not result.stdout.strip() for result in staged)
+                and self._keep(token)
+            ):
                 log.warning("IP Settings: uci batch failed; nothing changed")
                 return
             # A part may be saved. Only the watchdog puts files back, so that
-            # two of them never do it at once. Nothing is reloaded until then.
-            log.error("IP Settings: uci batch failed; the old config goes back when the timer is up")
+            # two of them never do it at once. It does it now: meanwhile a Wi-Fi
+            # change from the controller would be lost.
+            log.error("IP Settings: uci batch failed; the old config goes back")
+            try:
+                os.rename(self._state_dir / f"pending.{token}", self._state_dir / f"rolling.{token}")
+            except OSError:
+                pass  # the watchdog has it, or does it when the timer is up
             self._see_through(
                 token, started=started, reload=True, wireless=wireless, moved=moved,
                 fingerprint=fingerprint, may_keep=False,
@@ -688,7 +699,7 @@ class OpenWrtIpSettings:
                 if due.get("moved"):
                     self._sleep(ROLLBACK_SETTLE)
                     self._on_address_changed()
-                return
+                continue  # a later rollback may have added one
             self._sleep(RETRY_INTERVAL)
 
     def _reload_done(self, service: str) -> None:
@@ -951,7 +962,8 @@ def _watchdog_script(
     committed = f"'{directory}/committed.{token}'"
     remove = " ".join(f"'{copy}'" for copy, _ in files)
     return (
-        f"sleep {int(timeout)}; umask 077; "
+        # The agent renames the note to ``rolling`` to have the undo now.
+        f"n=0; while [ $n -lt {int(timeout)} ] && [ ! -f '{rolling}' ]; do sleep 1; n=$((n+1)); done; umask 077; "
         f"run() {{ \"$@\" & p=$!; n=0; while kill -0 $p 2>/dev/null; do "
         f"[ $n -lt {RELOAD_TIMEOUT} ] || {{ kill -9 $p; wait $p; return 1; }}; sleep 1; n=$((n+1)); done; wait $p; }}; "
         f"writers() {{ grep -l 'commit[.]{token}' /proc/[0-9]*/cmdline 2>/dev/null; }}; "
