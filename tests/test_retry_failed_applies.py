@@ -592,3 +592,16 @@ def test_a_profile_alone_with_a_vlan_needs_an_ssid_that_takes_one(tmp_path):
     store, result, batches = _alone_after(tmp_path, _profile_alone(_psk(KEY_B, vlan=20)), runner)
     assert not result.applied and "in the same change" in result.error
     assert batches == [] and _first_key(store) == KEY_A
+
+
+def test_a_profile_alone_with_no_active_key_writes_nothing_again(tmp_path):
+    show = _section_show("none") + (
+        "wireless.openomada_ppsk_2g_3_0.key='made-up-random'\nwireless.openomada_ppsk_2g_3_0.mac='00:00:00:00:00:00'\n"
+    )
+    runner = FlakyRunner(show, STATUS)
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: EVENING)
+    store.apply(parse_config_body(_body([_psk(KEY_A, DAILY)])).ppsk_profiles)
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: EVENING, ppsk_profiles=store)
+    result = adapter.reconcile(_profile_alone(_psk(KEY_A, DAILY, down=2000, up=2000)), _caps())
+    assert result.applied and not result.changed
+    assert runner.count(WIFI_RELOAD) == 0

@@ -466,7 +466,9 @@ class OpenWrtUciAdapter:
                 if station.get(".type") == "wifi-station" and station.get(PPSK_IFACE_OPTION) == section
             }
             label = active_label(profile, now) if profile is not None else NO_KEY_ACTIVE
-            if wanted == written and label == options.get(PPSK_ACTIVE_OPTION, ""):
+            # With no active key the station holds a random one, new each time.
+            same_keys = wanted == written or label == NO_KEY_ACTIVE
+            if same_keys and label == options.get(PPSK_ACTIVE_OPTION, ""):
                 continue
             log.info("PPSK v3: keys of SSID section %s changed with profile %s", section, profile_id)
             lines.extend(stale_ppsk_station_lines(wireless_state, {section}))
