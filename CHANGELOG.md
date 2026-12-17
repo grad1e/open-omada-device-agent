@@ -196,6 +196,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- After an IP or VLAN change is rolled back, the agent takes the next change
+  only when the rollback is really done. A change can no longer be reported as
+  kept while it is being undone.
 - A Wi-Fi, network or IPv6 reload that is still due is run after an agent
   restart. Before, the saved setting stayed off until the next change or
   reboot.

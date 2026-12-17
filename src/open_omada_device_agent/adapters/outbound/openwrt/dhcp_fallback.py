@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .ip_settings import FALLBACK_GATEWAY_OPTION, FALLBACK_OPTION, parse_interface_show
+from .private_dir import private_dir
 from .command_runner import CommandRunner, SubprocessRunner
 
 log = logging.getLogger("open_omada.ip_settings")
@@ -167,7 +168,7 @@ class DhcpFallback:
             )
             if added.returncode == 0:
                 route_added = gateway
-        self._state_file.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(self._state_file.parent)
         self._state_file.write_text(_Fallback(address, device, route_added).dump())
         return None
 

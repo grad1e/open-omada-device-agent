@@ -178,29 +178,55 @@ class _Clock:
         self.now += seconds
 
 
+class _Watchdogs:
+    """Runs each watchdog script for real once its time on the fake clock is up."""
+
+    def __init__(self, clock, timeout=60):
+        self.clock, self.timeout = clock, timeout
+        self.running = {}
+        self.extra = 0  # how much longer the restore and reload take
+        self.reload = "true"
+
+    def start(self, script, at=None):
+        token = script.split("confirmed.")[1].split("'")[0]
+        self.running[token] = [script, (self.clock() if at is None else at) + self.timeout, None]
+
+    def alive(self, token):
+        for name, entry in list(self.running.items()):
+            script, acts, done = entry
+            if done is None and self.clock() >= acts:
+                _run_script(script, self.reload)
+                entry[2] = acts + self.extra
+            if entry[2] is not None and self.clock() >= entry[2]:
+                del self.running[name]
+        return token in self.running
+
+
 def _adapter(tmp_path: Path, runner, *, reachable, scheduled):
     network = tmp_path / "network"
     network.write_text("config interface 'lan'\n")
     clock = _Clock()
     spawned = []
     resets = []
+    watchdogs = _Watchdogs(clock)
     adapter = OpenWrtIpSettings(
         runner=runner,
         controller_endpoint=lambda: ("192.0.2.10", 29814),
         connect=lambda host, port: reachable,
         schedule=scheduled.append,
-        spawn=spawned.append,
+        spawn=lambda script: (spawned.append(script), watchdogs.start(script)),
         sleep=clock.sleep,
         clock=clock,
         network_config=network,
         state_dir=tmp_path / "state",
         runtime_dir=tmp_path / "run",
         boot_id=lambda: "boot-1",
-        watchdog_alive=lambda token: False,
+        watchdog_alive=watchdogs.alive,
         confirm_timeout=60,
         on_address_changed=lambda: resets.append(clock.now),
     )
     adapter.resets = resets
+    adapter.watchdogs = watchdogs
     return adapter, spawned
 
 
@@ -348,9 +374,6 @@ def test_rolled_back_change_is_not_retried(tmp_path):
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
     (script,) = spawned
-    # Run the watchdog's rollback step: it records the change it reverted.
-    fingerprint = script.split("echo ")[1].split(" ")[0]
-    (tmp_path / "run" / "rolled-back").write_text(fingerprint + "\n")
 
     again = adapter.reconcile(_static(), _caps())
     other = adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps())
@@ -413,6 +436,7 @@ def _run_watchdog(tmp_path, network_config, reload="true"):
         rejected=rejected,
         fingerprint="abc123",
         note=tmp_path / "pending",
+        rolling=tmp_path / "rolling",
     )
     (tmp_path / "pending").write_text("fingerprint=abc123\n")
     _run_script(script, reload)
@@ -442,6 +466,7 @@ def test_change_leaves_a_pending_note_on_flash(tmp_path):
     scheduled = []
     adapter, spawned = _adapter(tmp_path, _Runner(), reachable=False, scheduled=scheduled)
 
+    adapter._confirm = lambda *args, **kwargs: True  # look at it before the timer is up
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
 
@@ -487,7 +512,8 @@ def test_reboot_before_confirm_guards_the_change_again(tmp_path):
 
     (script,) = spawned
     assert "network.abc" in script and "pending.abc" in script and "echo f00d" in script
-    assert "boot=boot-2" in (tmp_path / "state" / "pending.abc").read_text()
+    assert list((tmp_path / "state").iterdir()) == []
+    assert (tmp_path / "network").read_text().endswith("# old\n")
     assert ["/etc/init.d/network", "reload"] not in runner.calls  # booted with it already
     # Unreachable: reconnect once the watchdog has put the old address back.
     assert len(adapter.resets) == 1 and adapter.resets[0] >= 60
@@ -515,7 +541,13 @@ def _running_watchdog(tmp_path, *, reachable, started="started=0.0\ntimeout=60\n
     adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=reachable, boot="boot-0")
     note = tmp_path / "state" / "pending.abc"
     note.write_text(note.read_text() + started)
-    adapter._watchdog_alive = lambda token: token == "abc"
+    script = ip_settings._watchdog_script(
+        rollback=tmp_path / "state" / "network.abc", confirm=tmp_path / "state" / "confirmed.abc",
+        network_config=tmp_path / "network", timeout=60, rejected=tmp_path / "run" / "rolled-back",
+        fingerprint="f00d", note=note, rolling=tmp_path / "state" / "rolling.abc",
+    )
+    (tmp_path / "run").mkdir(mode=0o700)
+    adapter.watchdogs.start(script, at=0.0)
     return adapter, spawned, scheduled
 
 
@@ -540,6 +572,7 @@ def test_a_good_change_is_kept_after_an_agent_restart(tmp_path):
 def test_a_shorter_timer_of_the_running_watchdog_is_respected(tmp_path):
     adapter, spawned, scheduled = _running_watchdog(tmp_path, reachable=True, started="started=0.0\ntimeout=30\n")
     adapter._clock.now = 26.0  # its watchdog acts at 30
+    adapter.watchdogs.running["abc"][1] = 30
     adapter.recover_after_reboot()
     scheduled[0]()
     assert not (tmp_path / "state" / "confirmed.abc").exists()
@@ -557,6 +590,108 @@ def test_an_answer_after_the_deadline_does_not_keep_the_change(tmp_path):
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
     assert not list((tmp_path / "state").glob("confirmed.*"))
+
+
+@pytest.mark.parametrize("started", ["started=0.0\ntimeout=60\n", ""])
+def test_the_lock_is_held_until_a_slow_watchdog_ended(tmp_path, started):
+    adapter, _, scheduled = _running_watchdog(tmp_path, reachable=False, started=started)
+    adapter.watchdogs.extra = 400  # a slow restore or reload
+    asked = []
+
+    def sleep(seconds):
+        adapter._clock.now += seconds
+        if adapter.watchdogs.running:
+            asked.append(adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).applied)
+
+    adapter._sleep = sleep
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert adapter._clock() >= 460 and asked and not any(asked)
+    assert adapter.reconcile(_static(ipAddr="192.0.2.30"), _caps()).changed
+
+
+def test_a_change_the_watchdog_took_is_not_reported_as_kept(tmp_path, caplog):
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+
+    def watchdog_acts_first(host, port):  # the agent was paused after its time check
+        for entry in adapter.watchdogs.running.values():
+            entry[1] = adapter._clock()
+        adapter.watchdogs.alive("")
+        return True
+
+    adapter._connect = watchdog_acts_first
+    with caplog.at_level("INFO"):
+        adapter.reconcile(_static(), _caps())
+        scheduled[0]()
+    assert "change kept" not in caplog.text
+    assert list((tmp_path / "state").iterdir()) == []
+    assert (tmp_path / "run" / "rolled-back").exists()
+
+
+def test_a_kept_change_is_not_undone_by_its_watchdog(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    (tmp_path / "network").write_text("config interface 'lan'  # new\n")
+    adapter._clock.now = 100
+    adapter.watchdogs.alive("")
+    assert (tmp_path / "network").read_text().endswith("# new\n")
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_nothing_is_reloaded_when_the_old_timer_is_already_up(tmp_path):
+    adapter, _, scheduled = _running_watchdog(tmp_path, reachable=True)
+    adapter._clock.now = 58.0
+    adapter.recover_after_reboot()
+    scheduled[0]()
+    assert ["/etc/init.d/network", "reload"] not in adapter._runner.calls
+
+
+def test_a_watchdog_that_was_stopped_is_started_again(tmp_path):
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, _Runner(), reachable=False, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+
+    def sleep(seconds):
+        adapter._clock.now += seconds
+        if len(spawned) == 1:
+            adapter.watchdogs.running.clear()
+            for note in (tmp_path / "state").glob("pending.*"):  # in the middle of its work
+                note.rename(note.with_name(note.name.replace("pending", "rolling")))
+
+    adapter._sleep = sleep
+    scheduled[0]()
+    assert len(spawned) == 2
+    assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_a_rollback_whose_reload_failed_is_reloaded_until_it_works(tmp_path):
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args == ["/etc/init.d/network", "reload"] and adapter._clock() < 200:
+                self.calls.append(list(args))
+                return CommandResult(1, "", "no ubus")
+            return super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter.watchdogs.reload = "false"
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert len(spawned) == 1 and adapter._clock() >= 200
+    assert list((tmp_path / "state").iterdir()) == []
+    assert (tmp_path / "run" / "rolled-back").exists()  # still refused
+
+
+def test_recovery_goes_on_with_a_rollback_that_was_cut_off(tmp_path):
+    adapter, spawned, scheduled = _left_by_reboot(tmp_path, reachable=False, boot="boot-2")
+    (tmp_path / "state" / "pending.abc").rename(tmp_path / "state" / "rolling.abc")
+    assert adapter.recover_after_reboot() == 1
+    scheduled[0]()
+    assert (tmp_path / "network").read_text().endswith("# old\n")
+    assert list((tmp_path / "state").iterdir()) == []
 
 
 def test_a_note_without_a_start_time_is_only_waited_for(tmp_path):
@@ -607,8 +742,7 @@ def test_a_failed_restore_keeps_the_copy_for_the_watchdog(tmp_path, monkeypatch)
     adapter, spawned = _adapter(tmp_path, Runner(batch_rc=1), reachable=True, scheduled=scheduled)
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
-    assert list((tmp_path / "state").glob("pending.*")) and list((tmp_path / "state").glob("network.*"))
-    _run_script(spawned[0])
+    assert len(spawned) == 1 and adapter._clock() >= 60
     assert network.read_text() == "config interface 'lan'\n"
 
 
@@ -702,7 +836,7 @@ def test_failed_reload_is_run_again_before_the_change_is_confirmed(tmp_path):
     for old in (tmp_path / "state").iterdir():
         old.unlink()
     scheduled[1]()
-    assert not list((tmp_path / "state").glob("confirmed.*"))
+    assert list((tmp_path / "state").iterdir()) == []
 
 
 def test_change_that_is_not_live_is_not_confirmed(tmp_path):
