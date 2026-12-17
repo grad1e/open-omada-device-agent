@@ -1714,7 +1714,9 @@ Known gaps that are not being worked on now, and why.
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
-Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
+Lab, no extra gear (lab controller, lab Jio, lab EAP225):
+
+1. Undo at once after a failed IP save (see [IP Settings](#ip-settings)): rerun the failed-save case with the lab Jio and check that the old config is back within a few seconds, not after the timer (est. 15 min).
 
 Lab with a phone:
 
