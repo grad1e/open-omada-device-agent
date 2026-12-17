@@ -137,9 +137,16 @@ def negotiation_version(
     known_config_version: int | None,
     known_components: tuple[str, ...],
     components: tuple[str, ...],
+    wanted: bool = False,
 ) -> int:
-    """configVersion to report in DEVICE_NEGOTIATION; 0 asks for a full sync."""
+    """configVersion to report in DEVICE_NEGOTIATION; 0 asks for a full sync.
+
+    ``wanted``: the AP needs every setting again (a PPSK write was cut off).
+    """
     if not managed_reconnect or not known_config_version:
+        return 0
+    if wanted:
+        log.warning("Asking the controller for a full config sync: a PPSK change was not saved")
         return 0
     if components != tuple(known_components):
         # A reconnect with the saved configVersion gets no config back. After
@@ -218,6 +225,7 @@ def outcome_after_set(
     full_sync_pending: bool,
     now: float,
     last_retry_at: float | None,
+    wanted: bool = False,
 ) -> SetOutcome:
     """Decide how a SET changes the saved version and whether to resync.
 
@@ -228,8 +236,14 @@ def outcome_after_set(
     (Observed: lab, 6.3.0.112). So the agent saves version 0, which makes the
     next reconnect ask for a full sync, and after an incremental SET that
     applies (the cause may be fixed now) it reconnects to ask for one.
+
+    ``wanted``: the AP itself needs a full sync (a PPSK write was cut off).
+    It reconnects at once to ask for one.
     """
     full = isinstance(body, dict) and body.get("configVersion") is not None
+    if wanted:
+        retry = last_retry_at is None or now - last_retry_at >= FULL_SYNC_RETRY_SECONDS
+        return SetOutcome(True, 0, True, retry)
     if errcode != CONFIG_OK:
         if full:
             return SetOutcome(True, 0, True, False)
@@ -243,6 +257,11 @@ def outcome_after_set(
 
 
 _last_full_sync_retry_at: float | None = None
+
+
+def _full_sync_wanted(services: object) -> bool:
+    wanted = getattr(services, "full_sync_wanted", None)
+    return bool(wanted and wanted())
 
 
 def _int_or(value: Any, default: int) -> int:
@@ -509,6 +528,7 @@ def run_v2_adoption(
         negotiation_config_version = negotiation_version(
             managed_reconnect=managed_reconnect,
             known_config_version=known_config_version,
+            wanted=_full_sync_wanted(services),
             known_components=known_components,
             components=components,
         )
@@ -818,8 +838,9 @@ def run_v2_adoption(
                     full_sync_pending=full_sync_pending,
                     now=time.monotonic(),
                     last_retry_at=_last_full_sync_retry_at,
+                    wanted=_full_sync_wanted(services),
                 )
-                if outcome.full_sync_pending and not full_sync_pending:
+                if outcome.full_sync_pending and not full_sync_pending and not outcome.reconnect:
                     log.warning(
                         "A full config sync failed; the AP may be out of date. It asks for a new "
                         "full sync after the next change that applies, or use Force Provision."
@@ -872,7 +893,7 @@ def run_v2_adoption(
                 if outcome.reconnect:
                     _last_full_sync_retry_at = time.monotonic()
                     log.warning(
-                        "Reconnecting to ask the controller for the full config sync that failed earlier"
+                        "Reconnecting to ask the controller for a full config sync"
                     )
                     return AdoptionResult(managed_ready, controller_id, username, inform_answered)
             elif msg_type == int(MessageType.GET_REQUEST):

@@ -323,34 +323,6 @@ def test_one_disconnect_runs_at_a_time_and_newer_work_stays(tmp_path):
     assert adapter._kick == {}
 
 
-@pytest.mark.parametrize(("old", "new", "now", "label"), [
-    ([_psk(KEY_A)], [_psk(KEY_B)], MORNING, "0"),
-    ([_psk(KEY_A, DAILY)], [_psk(KEY_B, DAILY)], EVENING, "none"),  # no key active: UCI cannot tell them apart
-    ([_psk(KEY_A)], [_psk(KEY_A, down=2000, up=2000)], MORNING, "0"),  # only the rate limits differ
-])
-@pytest.mark.parametrize("committed", [True, False])
-def test_profiles_follow_the_wireless_config_after_a_stop(tmp_path, old, new, now, label, committed):
-    """The agent is killed right before or after the wireless commit of a SET."""
-    state = tmp_path / "ppsk.json"
-    store = PpskProfileStore(state, clock=lambda: now)
-    store.apply(parse_config_body(_body(old)).ppsk_profiles)
-    before = store.profiles
-    store.apply(parse_config_body(_body(new)).ppsk_profiles, publish=False)
-    staged = store.profiles
-    mark = [line.removeprefix("set ") for line in store.stage()]
-    assert len(mark) == 2 and staged != before
-
-    later = PpskProfileStore(state, clock=lambda: now)
-    assert later.interrupted == staged
-    # The mark of an earlier change stays in UCI.
-    show = _section_show(label) + "\n".join(
-        mark if committed else ["wireless.openomada_ppsk=openomada", "wireless.openomada_ppsk.change='0011'"]
-    )
-    OpenWrtUciAdapter(_Runner(show), clock=lambda: now, ppsk_profiles=later).tick()
-    assert later.profiles == PpskProfileStore(state).profiles == (staged if committed else before)
-    assert [path.name for path in tmp_path.iterdir()] == ["ppsk.json"]
-
-
 class _Uci(FlakyRunner):
     """Keeps the batch lines as the config, as far as these tests need."""
 
@@ -377,32 +349,6 @@ class _Uci(FlakyRunner):
         return super().run(args, input_text=input_text)
 
 
-def test_the_mark_is_saved_with_the_ssid_but_causes_no_reload_itself(tmp_path):
-    runner = _Uci()
-    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
-    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store, skip_unchanged_reload=True)
-    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).changed
-    assert "wireless.openomada_ppsk.change=" in runner.saved
-    saved, reloads = runner.saved, runner.count(WIFI_RELOAD)
-
-    limited = parse_config_body(_body([_psk(KEY_A, down=2000, up=2000)]))
-    result = adapter.reconcile(limited, _caps())
-    assert result.applied and not result.changed
-    assert (runner.saved, runner.count(WIFI_RELOAD)) == (saved, reloads)
-    assert store.limits() == {PROFILE: (2000, 2000)}
-
-
-def test_profiles_that_could_not_be_saved_are_saved_later(tmp_path):
-    state = tmp_path / "dir" / "ppsk.json"
-    (tmp_path / "dir").write_text("in the way")
-    store = PpskProfileStore(state, clock=lambda: MORNING)
-    adapter = OpenWrtUciAdapter(_Runner(), clock=lambda: MORNING, ppsk_profiles=store)
-    store.apply(parse_config_body(_body([_psk(KEY_A)])).ppsk_profiles)
-    (tmp_path / "dir").unlink()
-    adapter.tick()
-    assert PpskProfileStore(state).profiles == store.profiles != {}
-
-
 def test_a_note_directory_of_another_user_is_not_trusted(tmp_path):
     (tmp_path / "victim").mkdir()
     (tmp_path / "victim" / "wireless.json").write_text('{"network": true}')
@@ -414,109 +360,8 @@ def test_a_note_directory_of_another_user_is_not_trusted(tmp_path):
     assert (tmp_path / "victim" / "wireless.json").read_text() == '{"network": true}'
 
 
-def test_profiles_are_staged_before_the_wireless_commit(tmp_path):
-    class Killed(_Runner):
-        def run(self, args, *, input_text=None):
-            if args[:3] == ["uci", "-q", "batch"]:
-                raise SystemExit  # no clean-up runs when the agent is killed
-            return super().run(args, input_text=input_text)
-
-    state = tmp_path / "ppsk.json"
-    store = PpskProfileStore(state, clock=lambda: MORNING)
-    store.restore = lambda profiles: None
-    adapter = OpenWrtUciAdapter(
-        Killed("wireless.radio0=wifi-device\nwireless.radio0.band='2g'\n"), clock=lambda: MORNING, ppsk_profiles=store
-    )
-    with pytest.raises(SystemExit):
-        adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps())
-    assert list(PpskProfileStore(state, clock=lambda: MORNING).interrupted) == [PROFILE]
-
-
-def _interrupted(tmp_path):
-    """Staged profiles (KEY_B) of a run that was cut off, and their mark lines for ``uci show``."""
-    state = tmp_path / "ppsk.json"
-    store = PpskProfileStore(state, clock=lambda: MORNING)
-    store.apply(parse_config_body(_body([_psk(KEY_A)])).ppsk_profiles)
-    store.apply(parse_config_body(_body([_psk(KEY_B)])).ppsk_profiles, publish=False)
-    mark = "\n".join(line.removeprefix("set ") for line in store.stage()) + "\n"
-    return PpskProfileStore(state, clock=lambda: MORNING), mark
-
-
 def _first_key(store):
     return store.profiles[PROFILE].keys[0].key.reveal()
-
-
-def test_a_mark_that_is_only_staged_is_no_commit(tmp_path):
-    store, mark = _interrupted(tmp_path)
-
-    class Staged(_Runner):
-        staged = mark
-
-        def run(self, args, *, input_text=None):
-            if args == ["uci", "changes", "wireless"]:
-                return CommandResult(0, self.staged, "")
-            if args == ["uci", "revert", "wireless"]:
-                self.staged = ""
-            if args[:3] == ["uci", "-q", "show"]:
-                return CommandResult(0, self.show + self.staged, "")
-            return super().run(args, input_text=input_text)
-
-    runner = Staged(_section_show("0"))
-    OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store).tick()
-    assert _first_key(store) == KEY_A and store.interrupted is None
-    assert runner.staged == ""  # or the next commit would save it
-
-
-def _ssid_alone():
-    return parse_config_body({key: value for key, value in _body([_psk(KEY_A)], full=False).items() if key != "ppskV3"})
-
-
-@pytest.mark.parametrize("change", [lambda: _profile_alone(_psk("made-up-key-three")), _ssid_alone])
-@pytest.mark.parametrize("command", [("uci", "-q", "show", "wireless"), ("uci", "changes", "wireless")])
-def test_new_profiles_wait_until_the_earlier_change_is_settled(tmp_path, command, change):
-    store, mark = _interrupted(tmp_path)
-    runner = FlakyRunner(_section_show("0") + mark, fail=[command])
-    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store)
-    result = adapter.reconcile(change(), _caps())
-    assert not result.applied and "earlier PPSK change" in result.error
-    assert store.interrupted is not None and (tmp_path / "ppsk.json.staged").exists()
-
-    runner.fail.clear()
-    adapter.tick()
-    assert _first_key(store) == KEY_B
-
-
-@pytest.mark.parametrize("saved", [True, False])
-def test_profiles_wait_when_nobody_knows_if_they_were_saved(tmp_path, saved):
-    class Cut(_Uci):
-        blind = cut = False
-
-        def run(self, args, *, input_text=None):
-            if self.blind and args[:2] == ["uci", "-q"] and args[2] == "show":
-                return CommandResult(1, "", "")
-            if self.cut and "commit wireless" in (input_text or ""):
-                self.blind = True
-                if saved:
-                    super().run(args, input_text=input_text)
-                else:
-                    self.staged = []
-                return CommandResult(124, "", "timed out")
-            return super().run(args, input_text=input_text)
-
-    runner = Cut()
-    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
-    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store, skip_unchanged_reload=True)
-    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
-    runner.cut = True
-    assert not adapter.reconcile(parse_config_body(_body([_psk(KEY_B)])), _caps()).applied
-    assert _first_key(store) == KEY_A and store.interrupted is not None
-
-    runner.cut = runner.blind = False
-    reloads = runner.count(WIFI_RELOAD)
-    adapter.tick()
-    assert _first_key(store) == (KEY_B if saved else KEY_A)
-    assert runner.count(WIFI_RELOAD) == reloads + 1  # in both cases: one too many does no harm
-    assert _first_key(PpskProfileStore(tmp_path / "ppsk.json")) == _first_key(store)
 
 
 def test_a_vlan_device_stays_when_the_network_commit_is_not_known(monkeypatch):
@@ -612,28 +457,6 @@ def test_a_profile_alone_with_no_active_key_writes_nothing_again(tmp_path):
     assert runner.count(WIFI_RELOAD) == 0
 
 
-def test_a_second_profile_change_waits_until_the_first_is_saved(tmp_path, monkeypatch):
-    runner = _Uci()
-    state = tmp_path / "ppsk.json"
-    store = PpskProfileStore(state, clock=lambda: MORNING)
-    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store)
-    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
-
-    real = PpskProfileStore._save
-    monkeypatch.setattr(
-        PpskProfileStore, "_save", lambda self, path, **kw: path != state and real(self, path, **kw)
-    )
-    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_B)])), _caps()).applied
-    result = adapter.reconcile(parse_config_body(_body([_psk("made-up-key-three")])), _caps())
-    assert not result.applied and "earlier PPSK change" in result.error
-    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_B)])), _caps()).applied  # a full sync goes on
-
-    monkeypatch.setattr(PpskProfileStore, "_save", real)
-    later = PpskProfileStore(state, clock=lambda: MORNING)  # the agent was stopped here
-    OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=later).tick()
-    assert _first_key(later) == KEY_B
-
-
 def test_the_config_is_read_once_for_a_profile_alone(tmp_path):
     class Once(FlakyRunner):
         shows = 0
@@ -669,3 +492,96 @@ def test_a_slow_hostapd_does_not_hold_up_the_session():
     adapter._kick = {SECTION: (1, 0, WHO)}
     adapter._disconnect(dict(adapter._kick))
     assert lock_free[0] is True
+
+
+# --- PPSK profiles that may not match the wireless config ---------------------
+
+def test_a_saved_profile_change_owes_nothing(tmp_path):
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
+    adapter = OpenWrtUciAdapter(_Uci(), clock=lambda: MORNING, ppsk_profiles=store)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_B)], full=False)), _caps()).applied
+    assert not store.needs_full_sync and _first_key(PpskProfileStore(tmp_path / "ppsk.json")) == KEY_B
+
+
+def test_an_agent_stopped_in_the_commit_asks_for_a_full_sync(tmp_path):
+    class Killed(_Runner):
+        def run(self, args, *, input_text=None):
+            if args[:3] == ["uci", "-q", "batch"]:
+                raise SystemExit  # no clean-up runs when the agent is killed
+            return super().run(args, input_text=input_text)
+
+    state = tmp_path / "ppsk.json"
+    store = PpskProfileStore(state, clock=lambda: MORNING)
+    store.restore = lambda profiles, **_: None  # a kill runs no clean-up
+    adapter = OpenWrtUciAdapter(
+        Killed("wireless.radio0=wifi-device\nwireless.radio0.band='2g'\n"), clock=lambda: MORNING, ppsk_profiles=store
+    )
+    with pytest.raises(SystemExit):
+        adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps())
+    assert PpskProfileStore(state).needs_full_sync
+
+
+# uci exits 0 after a commit that failed, and leaves the changes staged; one
+# that was stopped may have saved or not.
+@pytest.mark.parametrize(("code", "owed"), [(0, False), (124, True)])
+def test_a_save_that_may_have_happened_asks_for_a_full_sync(tmp_path, code, owed):
+    class Failing(_Uci):
+        broken = False
+
+        def run(self, args, *, input_text=None):
+            if self.broken and "commit wireless" in (input_text or ""):
+                lines = [line.removeprefix("set ") for line in input_text.splitlines() if line.startswith("set ")]
+                self.staged = lines if code == 0 else []  # stopped: saved or not, nothing tells
+                return CommandResult(code, "", "uci failed")
+            return super().run(args, input_text=input_text)
+
+    runner = Failing()
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
+    runner.broken = True
+    assert not adapter.reconcile(parse_config_body(_body([_psk(KEY_B)], full=False)), _caps()).applied
+    assert _first_key(store) == KEY_A  # the expiry check writes no keys of a failed SET
+    assert store.needs_full_sync is owed
+
+
+def test_profiles_that_could_not_be_saved_ask_for_a_full_sync(tmp_path, monkeypatch):
+    state = tmp_path / "ppsk.json"
+    store = PpskProfileStore(state, clock=lambda: MORNING)
+    adapter = OpenWrtUciAdapter(_Uci(), clock=lambda: MORNING, ppsk_profiles=store)
+    monkeypatch.setattr(PpskProfileStore, "_save", lambda self, path: False)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
+    assert store.needs_full_sync and _first_key(store) == KEY_A
+
+
+def test_only_a_full_sync_settles_what_is_owed(tmp_path):
+    state = tmp_path / "ppsk.json"
+    (tmp_path / "ppsk.json.staged").write_text("{}")  # the journal of an older agent
+    store = PpskProfileStore(state, clock=lambda: MORNING)
+    assert store.needs_full_sync and not (tmp_path / "ppsk.json.staged").exists()
+    adapter = OpenWrtUciAdapter(_Uci(), clock=lambda: MORNING, ppsk_profiles=store)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)], full=False)), _caps()).applied
+    assert store.needs_full_sync  # an increment holds only its own change
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
+    assert not store.needs_full_sync  # also when nothing in it changed
+
+
+def test_rate_limits_alone_reload_nothing(tmp_path):
+    runner = _Uci()
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store, skip_unchanged_reload=True)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).changed
+    saved, reloads = runner.saved, runner.count(WIFI_RELOAD)
+    result = adapter.reconcile(parse_config_body(_body([_psk(KEY_A, down=2000, up=2000)])), _caps())
+    assert result.applied and not result.changed
+    assert (runner.saved, runner.count(WIFI_RELOAD)) == (saved, reloads)
+    assert store.limits() == {PROFILE: (2000, 2000)} and not store.needs_full_sync
+
+
+def test_a_profile_that_could_not_be_saved_alone_asks_for_a_full_sync(tmp_path, monkeypatch):
+    """No SSID uses it, so nothing was written to UCI before."""
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
+    monkeypatch.setattr(PpskProfileStore, "_save", lambda self, path: False)
+    store.apply(parse_config_body(_body([_psk(KEY_A)])).ppsk_profiles)
+    assert store.needs_full_sync

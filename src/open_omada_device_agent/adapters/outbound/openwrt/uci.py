@@ -24,7 +24,7 @@ from ....contexts.wireless.ppsk import PpskProfile
 from ....contexts.wireless.schedule import ScheduleState
 from .command_runner import CommandResult, CommandRunner, ReconciliationResult, SubprocessRunner
 from .uci_batch import (
-    committed_configs, maybe_committed_configs, run_uci_batch, run_uci_batch_if_changed, with_mark,
+    committed_configs, maybe_committed_configs, run_uci_batch, run_uci_batch_if_changed,
 )
 from .owed_reload import OwedReloadNote
 from .ppsk_profiles import NO_KEY_ACTIVE, PpskProfileStore, active_label, disconnect_clients, section_ifnames
@@ -176,21 +176,6 @@ class OpenWrtUciAdapter:
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
         with self._lock:
-            self._settle_interrupted_profiles()
-            if self._ppsk is not None and not (
-                self._ppsk.accepts(update.ppsk_profiles)
-                and (
-                    self._ppsk.interrupted is None
-                    or all(wlan.security.ppsk_profile_id is None for wlan in update.wlans)
-                )
-            ):
-                # Taking new profiles would lose the ones that may be in use.
-                # An SSID with a profile would get keys that may be old.
-                return ReconciliationResult(
-                    applied=False,
-                    changed=False,
-                    error="an earlier PPSK change is not finished; send this one again later",
-                )
             profiles = self._ppsk.profiles if self._ppsk is not None else {}
             self._ppsk_before = profiles
             accepted = False
@@ -200,12 +185,11 @@ class OpenWrtUciAdapter:
             finally:
                 if self._ppsk is not None:
                     if accepted:
-                        self._ppsk.publish()
-                    elif self._unknown:
-                        self._ppsk.hold(profiles)
+                        change = update.ppsk_profiles
+                        self._ppsk.publish(full=change is not None and change.complete)
                     else:
                         # The expiry check must not write keys from a refused SET.
-                        self._ppsk.restore(profiles)
+                        self._ppsk.restore(profiles, unknown=self._unknown)
             return result
 
     def _reconcile(
@@ -331,13 +315,14 @@ class OpenWrtUciAdapter:
         # as it was, skip the commit and the reload (no flash write, no
         # hostapd restart).
         # Noted before the commit, in case the agent stops before the reload.
-        mark = self._ppsk.stage() if self._ppsk is not None else []
+        if self._ppsk is not None:
+            self._ppsk.begin()
         kicked_before = self._add_kick(kick)
         self._save_note(wifi=True, network="commit network" in batch or self._network_reload_owed)
         if self._skip_unchanged_reload:
-            result, written = run_uci_batch_if_changed(self._runner, batch, mark=mark)
+            result, written = run_uci_batch_if_changed(self._runner, batch)
         else:
-            result, written = run_uci_batch(self._runner, with_mark(batch, mark)), True
+            result, written = run_uci_batch(self._runner, batch), True
         if result.returncode != 0:
             # One config may be saved although the other failed.
             if "wireless" not in maybe_committed_configs(result):
@@ -648,21 +633,6 @@ class OpenWrtUciAdapter:
                 log.warning("Conditional SSID Broadcast: %s", error)
             return True
 
-    def _settle_interrupted_profiles(self) -> None:
-        """Decide about PPSK profiles an agent run staged and then stopped."""
-        if self._ppsk is None or self._ppsk.interrupted is None:
-            return
-        # ``uci show`` shows staged changes too, and the next commit would save
-        # them. They are from the batch that was cut off, so they go first.
-        changes = self._runner.run(["uci", "changes", "wireless"])
-        if changes.returncode != 0:
-            return  # on the next tick or SET
-        if changes.stdout.strip() and self._runner.run(["uci", "revert", "wireless"]).returncode != 0:
-            return
-        result = self._runner.run(["uci", "-q", "show", "wireless"])
-        if result.returncode == 0:
-            self._ppsk.settle_interrupted(parse_uci_show(result.stdout))
-
     def tick(self) -> ReconciliationResult | None:
         """Turn scheduled SSIDs off or back on, and write PPSK v3 keys whose
         expiry changed; None when nothing changed.
@@ -672,14 +642,11 @@ class OpenWrtUciAdapter:
         schedule).
         """
         with self._lock:
-            if self._ppsk is not None:
-                self._settle_interrupted_profiles()
-                self._ppsk.save_again()
             self._retry_reload()
             return self._tick()
 
     def _tick(self) -> ReconciliationResult | None:
-        ppsk_timed = self._ppsk is not None and self._ppsk.timed and self._ppsk.interrupted is None
+        ppsk_timed = self._ppsk is not None and self._ppsk.timed
         if self._ticked and not (self._schedule.enabled and self._schedule.assoc) and not ppsk_timed:
             return None
         result = self._runner.run(["uci", "-q", "show", "wireless"])
