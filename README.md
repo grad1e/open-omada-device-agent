@@ -8,19 +8,18 @@ controller, next to your real Omada gear.
 > Unofficial, alpha software. Not affiliated with or endorsed by TP-Link. Try
 > it on a lab or home network first.
 
-## Built for the JioRouter AX6000
+## Tested devices
 
-This project is developed and tested on these devices:
+| Device | OpenWrt | Shows up as | Notes |
+| --- | --- | --- | --- |
+| JioRouter AX6000 JIDU6101 | 25.12.6 | EAP683 UR | Main development device |
+| JioRouter AX6000 JIDU6J01 (sold as JIDU6201, JIDU6401, JIDU6601, JIDU6701) | 25.12.6 | EAP683 UR | Tested on a JIDU6401 |
+| D-Link AQUILA PRO AI M30 A1 | 25.12-SNAPSHOT (OpenWrt U-Boot layout) | EAP650 | Image from eko.one.pl |
 
-| | |
-| --- | --- |
-| Hardware | JioRouter AX6000 JIDU6101, and JIDU6J01 (sold as JIDU6201, JIDU6401, JIDU6601 and JIDU6701; tested on a JIDU6401), dual-band Wi-Fi 6 |
-| Firmware | OpenWrt 25.12.6 |
-| Controller | Omada Network Application 6.3.0.112 (software controller) and 6.3.14.2 (built into an Omada gateway) |
-| Shows up as | EAP683 UR |
-
-Also tested: the D-Link AQUILA PRO AI M30 A1, which shows up as an EAP650. See
-the [install guide](docs/install-openwrt.md#d-link-aquila-pro-ai-m30-a1-notes).
+Controllers tested: Omada Network Application 6.3.0.112 (software
+controller) on all three, and 6.3.14.2 (built into an Omada gateway) on the
+JIDU6101. Each device has its own notes in the
+[install guide](docs/install-openwrt.md).
 
 The agent only uses standard OpenWrt tools (`uci`, `hostapd`, `iw`, `ubus`),
 so other OpenWrt access points will probably work too, but nobody has
