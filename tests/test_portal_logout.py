@@ -488,3 +488,14 @@ def test_a_domain_that_was_not_saved_is_saved_when_it_comes_again(no_listener):
     runner.full = False
     assert logout.reconcile(change, PlatformCapabilities("openwrt")).applied
     assert runner.options["dhcp.openomada_logout.name"] == "logout.example.test"
+
+
+def test_a_restart_keeps_the_logout_domain_the_controller_sent(no_listener):
+    runner = FakeRunner()
+    first = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
+    assert first.start("br-guest", "guest").applied
+    change = parse_config_body({"configVersionInc": 1, "controllerSetting": {"logoutDomain": "logout.example.test"}})
+    assert first.reconcile(change, PlatformCapabilities("openwrt")).applied
+
+    assert OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest").applied  # the agent restarted
+    assert runner.options["dhcp.openomada_logout.name"] == "logout.example.test"

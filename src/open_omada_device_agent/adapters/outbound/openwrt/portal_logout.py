@@ -294,7 +294,7 @@ class OpenWrtPortalLogout:
         self._portal_ports = portal_ports
         self._arp_table = arp_table
         self._gateway: str | None = None
-        self._domain = DEFAULT_LOGOUT_DOMAIN
+        self._domain: str | None = None  # read from UCI first: the controller may not send it again
         self._server: _LogoutServer | None = None
 
     def redirect_for(self, address: str) -> str | None:
@@ -347,7 +347,7 @@ class OpenWrtPortalLogout:
             threading.Thread(
                 target=self._server.serve_forever, name="portal-logout", daemon=True
             ).start()
-            log.info("Guest Log Out: %s/portal/logout on %s", self._domain, gateway)
+            log.info("Guest Log Out: %s/portal/logout on %s", self._logout_domain(), gateway)
         return PortalLogoutResult(applied=True, changed=changed)
 
     def reconcile(
@@ -422,10 +422,16 @@ class OpenWrtPortalLogout:
         }
         return self._ensure_options("firewall", wanted, "firewall")
 
+    def _logout_domain(self) -> str:
+        if self._domain is None:
+            saved = self._runner.run(["uci", "-q", "get", f"dhcp.{DNS_SECTION}.name"])
+            self._domain = (saved.returncode == 0 and saved.stdout.strip()) or DEFAULT_LOGOUT_DOMAIN
+        return self._domain
+
     def _ensure_dns(self, gateway: str) -> PortalLogoutResult:
         wanted = {
             f"dhcp.{DNS_SECTION}": "domain",
-            f"dhcp.{DNS_SECTION}.name": self._domain,
+            f"dhcp.{DNS_SECTION}.name": self._logout_domain(),
             f"dhcp.{DNS_SECTION}.ip": gateway,
         }
         return self._ensure_options("dhcp", wanted, "dnsmasq")
