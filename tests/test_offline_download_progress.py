@@ -42,7 +42,7 @@ def _helpers() -> str:
     return text[start:end]
 
 
-def _run(tmp_path, names, sizes, missing=()):
+def _run(tmp_path, names, sizes, missing=(), feeds=FEEDS):
     fake = tmp_path / "fake"
     (fake / "bin").mkdir(parents=True)
     curl = fake / "bin" / "curl"
@@ -54,7 +54,7 @@ def _run(tmp_path, names, sizes, missing=()):
     script = (
         "set -euo pipefail\n"
         + _helpers()
-        + f'fetch_package_files "{work}" "{FEEDS}" "{names}"\n'
+        + f'fetch_package_files "{work}" "{feeds}" "{names}"\n'
         + 'echo "COUNT=$FETCHED_COUNT BYTES=$FETCHED_BYTES TOTAL=$(human_size "$FETCHED_BYTES")"\n'
     )
     result = subprocess.run(
@@ -128,3 +128,27 @@ def test_deploy_uses_the_helpers_and_shows_the_copy_size():
     body = body[: body.index("\n}\n")]
     assert 'fetch_package_files "$work" "$feeds" "$names"' in body
     assert "($(human_size \"$FETCHED_BYTES\")) to the AP" in body
+
+
+def test_a_package_in_two_feeds_of_the_same_kind_is_saved_for_both(tmp_path):
+    # An image with OpenWrt's feeds and a mirror's: apk may pick either copy
+    # (seen on a D-Link M30 with eko.one.pl feeds, 2026-12-18).
+    feeds = (
+        "https://downloads.example/releases/x/packages/arch/base/packages.adb "
+        "https://downloads.example/releases/x/packages/arch/luci/packages.adb "
+        "https://mirror.example/x/packages/arch/base/packages.adb"
+    )
+    sizes = {
+        "https://downloads.example/releases/x/packages/arch/base/a-1.apk": 2048,
+        "https://mirror.example/x/packages/arch/base/a-1.apk": 2048,
+    }
+    missing = ["https://downloads.example/releases/x/packages/arch/luci/a-1.apk"]
+    result, work = _run(tmp_path, "a-1.apk", sizes, missing, feeds)
+    assert result.returncode == 0, result.stderr
+    files = work / "files"
+    assert (files / "downloads.example/releases/x/packages/arch/base/a-1.apk").exists()
+    assert (files / "mirror.example/x/packages/arch/base/a-1.apk").exists()
+    # Not tried in a feed of another kind.
+    assert not (files / "downloads.example/releases/x/packages/arch/luci/a-1.apk").exists()
+    assert "[1/1] a-1.apk  2 KB" in result.stdout
+    assert "COUNT=1 BYTES=4096" in result.stdout
