@@ -1,10 +1,16 @@
 """Run ``uci batch`` and check that its commits really happened."""
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .command_runner import TIMED_OUT, CommandResult, CommandRunner
+from .command_runner import NOT_STARTED, CommandResult, CommandRunner
+from .uci_syntax import parse_uci_show
+
+_BATCH_LINE = re.compile(
+    r"^(?P<command>[a-z_]+) (?P<config>\w+)\.(?P<section>[^.=]+)(?:\.(?P<option>[^=]+))?(?:=(?P<value>.*))?$", re.DOTALL
+)
 
 
 @dataclass(frozen=True)
@@ -30,7 +36,7 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
     failed, so callers that undo their work on failure do so.
     """
     result = runner.run(["uci", "-q", "batch"], input_text="\n".join(lines) + "\n")
-    if result.returncode not in (0, TIMED_OUT):
+    if result.returncode == NOT_STARTED:
         return result
     configs = list(dict.fromkeys(line.split()[1] for line in lines if _is_commit(line)))
     failed: list[str] = []
@@ -39,18 +45,50 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str]) -> CommandResult:
         if changes.returncode == 0 and changes.stdout.strip():
             failed.append(config)
     committed = tuple(config for config in configs if config not in failed)
-    if result.returncode != 0:  # stopped in the middle: what is not staged may be saved
-        return FailedBatch(result.returncode, result.stdout, result.stderr, committed)
-    if not failed:
-        return result
     for config in failed:
         runner.run(["uci", "revert", config])
+    if result.returncode != 0:
+        # It was stopped or timed out. A config with nothing staged was either
+        # saved or not reached yet.
+        saved = tuple(config for config in committed if _holds(runner, config, lines))
+        return FailedBatch(result.returncode, result.stdout, result.stderr, saved)
+    if not failed:
+        return result
     detail = (result.stderr or result.stdout).strip()
     message = f"uci commit failed for {', '.join(failed)}; staged changes reverted"
     return FailedBatch(1, result.stdout, f"{message}: {detail}" if detail else message, committed)
 
 
-def run_uci_batch_if_changed(runner: CommandRunner, lines: Sequence[str]) -> tuple[CommandResult, bool]:
+def _holds(runner: CommandRunner, config: str, lines: Sequence[str]) -> bool:
+    """Whether the config reads as ``lines`` leave it.
+
+    True as well when that cannot be told: a reload too many does no harm.
+    Lists are not compared.
+    """
+    expected: dict[tuple[str, str], str] = {}
+    for line in lines:
+        match = _BATCH_LINE.match(line)
+        if match is None or match["config"] != config:
+            continue
+        section, option = match["section"], match["option"] or ".type"
+        if match["command"] not in ("set", "delete"):
+            expected.pop((section, option), None)
+            continue
+        if match["command"] == "delete" and match["option"] is None:
+            expected = {key: value for key, value in expected.items() if key[0] != section}
+        expected[section, option] = (match["value"] or "").strip("'") if match["command"] == "set" else ""
+    if not expected:
+        return True
+    shown = runner.run(["uci", "-q", "show", config])
+    if shown.returncode != 0:
+        return True
+    state = parse_uci_show(shown.stdout, config)
+    return all(state.get(section, {}).get(option, "") == value for (section, option), value in expected.items())
+
+
+def run_uci_batch_if_changed(
+    runner: CommandRunner, lines: Sequence[str], *, mark: Sequence[str] = ()
+) -> tuple[CommandResult, bool]:
     """Run ``lines`` like ``run_uci_batch``, but commit only on a real change.
 
     The batch first runs without its ``commit`` lines. When ``uci show`` of
@@ -60,17 +98,20 @@ def run_uci_batch_if_changed(runner: CommandRunner, lines: Sequence[str]) -> tup
 
     A config that already had staged changes, or that cannot be read, takes
     the plain path, so this never drops changes it did not make.
+
+    ``mark`` lines are saved in the same commit, but are no change themselves.
     """
+    marked = with_mark(lines, mark)
     configs = list(dict.fromkeys(line.split()[1] for line in lines if _is_commit(line)))
     before: dict[str, str] = {}
     for config in configs:
         changes = runner.run(["uci", "changes", config])
         shown = runner.run(["uci", "-q", "show", config])
         if changes.returncode != 0 or changes.stdout.strip() or shown.returncode != 0:
-            return run_uci_batch(runner, lines), True
+            return run_uci_batch(runner, marked), True
         before[config] = shown.stdout
     if not configs:
-        return run_uci_batch(runner, lines), True
+        return run_uci_batch(runner, marked), True
 
     staged = [line for line in lines if not _is_commit(line)]
     result = runner.run(["uci", "-q", "batch"], input_text="\n".join(staged) + "\n")
@@ -83,7 +124,13 @@ def run_uci_batch_if_changed(runner: CommandRunner, lines: Sequence[str]) -> tup
         for config in configs:
             runner.run(["uci", "revert", config])
         return CommandResult(returncode=0), False
-    return run_uci_batch(runner, [f"commit {config}" for config in configs]), True
+    return run_uci_batch(runner, with_mark([f"commit {config}" for config in configs], mark)), True
+
+
+def with_mark(lines: Sequence[str], mark: Sequence[str]) -> list[str]:
+    """``lines`` with ``mark`` put before the first commit."""
+    first = next((number for number, line in enumerate(lines) if _is_commit(line)), len(lines))
+    return [*lines[:first], *mark, *lines[first:]]
 
 
 def _is_commit(line: str) -> bool:
