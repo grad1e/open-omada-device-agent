@@ -8,13 +8,13 @@ controller, next to your real Omada gear.
 > Unofficial, alpha software. Not affiliated with or endorsed by TP-Link. Try
 > it on a lab or home network first.
 
-## Built for the JioRouter AX6000 (JIDU6101)
+## Built for the JioRouter AX6000
 
-This project is developed and tested on one device:
+This project is developed and tested on these devices:
 
 | | |
 | --- | --- |
-| Hardware | JioRouter AX6000 (JIDU6101), dual-band Wi-Fi 6 |
+| Hardware | JioRouter AX6000 JIDU6101, and JIDU6J01 (sold as JIDU6201, JIDU6401, JIDU6601 and JIDU6701; tested on a JIDU6401), dual-band Wi-Fi 6 |
 | Firmware | OpenWrt 25.12.6 |
 | Controller | Omada Network Application 6.3.0.112 (software controller) and 6.3.14.2 (built into an Omada gateway) |
 | Shows up as | EAP683 UR |
@@ -80,7 +80,7 @@ behavior, and turns the controller's settings into OpenWrt configuration.
 
 | Read this | For |
 | --- | --- |
-| [Install on OpenWrt](docs/install-openwrt.md) | Step-by-step setup, updates, JIDU6101 notes |
+| [Install on OpenWrt](docs/install-openwrt.md) | Step-by-step setup, updates, JioRouter notes |
 | [Configuration](docs/configuration.md) | Every setting in `.env` |
 | [Captive portal](docs/captive-portal.md) | Portal SSIDs with openNDS |
 | [Feature status](docs/protocol-status.md) | What is implemented, in detail |
