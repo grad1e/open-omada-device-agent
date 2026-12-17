@@ -108,6 +108,8 @@ class AgentRuntime:
     portal_queries: Callable[[], list[dict[str, Any]]] | None = None
     # Runs after a resetting Forget (OMADA_CAP_FACTORY_RESET).
     factory_reset: FactoryReset | None = None
+    # True while the AP needs every setting again (a PPSK write was cut off).
+    full_sync_wanted: Callable[[], bool] | None = None
 
 
 @lru_cache(maxsize=1)
@@ -460,6 +462,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         capabilities=capabilities,
         notifications=notifications,
         session_reset=session_reset,
+        full_sync_wanted=lambda: ppsk_profiles.needs_full_sync,
         factory_reset=(
             FactoryReset(
                 mac=settings.mac,

@@ -200,10 +200,9 @@ All notable changes to this project are documented in this file.
   Before, the agent took it as done the next time and Log Out stayed broken.
 - With a management VLAN and no guest network, the check of a portal SSID looks
   at the network the SSID really joins.
-- When the agent cannot tell if a Wi-Fi change was saved, it waits with the
-  PPSK profiles until it can. Before, it could use profiles that were not saved
-  or lose ones that were. It takes one profile change at a time, and no SSID
-  that uses a profile until the change is settled.
+- When the agent cannot tell if a Wi-Fi change with PPSK profiles was saved,
+  or cannot save the profiles, it asks the controller for a full sync. Before,
+  it could use profiles that were not saved or lose ones that were.
 - A PPSK key the controller replaces or deletes stops working at once, also
   when the SSID is not in the same change.
 - Clients of a new SSID are not disconnected for an expired key of the SSID

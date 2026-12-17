@@ -50,10 +50,6 @@ RATE_TABLE = "openomada_ppsk_rates"
 # A client's meter is forgotten after this long without traffic.
 METER_TIMEOUT = "5m"
 NO_KEY_ACTIVE = "none"
-# A section no part of OpenWrt reads. It names the last profile change that
-# was saved together with the wireless config.
-MARK_SECTION = "openomada_ppsk"
-MARK_OPTION = "change"
 
 # Profile id -> (down, up) Kbps
 ProfileLimits = dict[int, tuple[int, int]]
@@ -81,12 +77,11 @@ class PpskProfileStore:
         self._profiles: dict[int, PpskProfile] = {}
         self._closed_key = ""
         self._staged = False  # taken from a SET that is not checked yet
-        self._unsaved = False  # in use, but the file could not be written
-        self._staged_file = self._state_file.with_name(self._state_file.name + ".staged") if self._state_file else None
-        # What an earlier agent run staged and never published or dropped.
-        self._interrupted: dict[int, PpskProfile] | None = None
-        self._interrupted_mark = ""
-        self._staged_mark = ""
+        # While this file exists, the profiles in the state file may not be the
+        # keys in the wireless config: a write was cut off, or not saved. Then
+        # the agent asks the controller for a full sync, which sends them all.
+        self._resync_file = self._sibling(".resync")
+        self._began = False  # this run made the resync file for the current SET
         self._load()
         if not self._closed_key:
             self._closed_key = secrets.token_urlsafe(48)[:63]
@@ -131,86 +126,68 @@ class PpskProfileStore:
                 profiles[profile.profile_id] = replace(profile, operation=None)
         return profiles
 
-    def accepts(self, change: PpskProfileChange | None) -> bool:
-        """False while an earlier change is not finished: there is room for one in the staged file."""
-        if change is None:
-            return True
-        if self._interrupted is not None:
-            return False
-        self.save_again()
-        return not self._unsaved or self._merged(change) == self._profiles
-
-    def publish(self) -> None:
-        """Save the profiles and use their rate limits."""
-        if self._staged:
-            self._staged = False
-            self._unsaved = True
-            self._update_rates()
-        self.save_again()
-
-    def save_again(self) -> None:
-        """Save profiles that are in use but not in the file yet."""
-        if self._unsaved and self._interrupted is None and self._save(self._state_file):
-            self._unsaved = False
-            self._drop_staged_file()
-            log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
-
-    def stage(self) -> list[str]:
-        """Write staged profiles next to the file, before the wireless commit.
-
-        Returns the UCI lines to save in that commit. If the agent stops
-        between the commit and ``publish()``, the next run finds the same mark
-        in UCI and in the file, or not (``settle_interrupted``).
-        """
-        self._staged_mark = ""
-        mark = secrets.token_hex(8)
-        if not self._staged or self._staged_file is None or not self._save(self._staged_file, mark=mark):
-            return []
-        self._staged_mark = mark
-        return [
-            f"set wireless.{MARK_SECTION}=openomada",
-            f"set wireless.{MARK_SECTION}.{MARK_OPTION}='{mark}'",
-        ]
-
     @property
-    def interrupted(self) -> dict[int, PpskProfile] | None:
-        return self._interrupted
+    def needs_full_sync(self) -> bool:
+        return self._resync_file is not None and self._resync_file.exists()
 
-    def settle_interrupted(self, wireless_state: Mapping[str, Mapping[str, str]]) -> None:
-        """Use what an earlier agent run staged if its wireless commit happened, else drop it."""
-        profiles, self._interrupted = self._interrupted, None
-        mark = wireless_state.get(MARK_SECTION, {}).get(MARK_OPTION)
-        if profiles is not None and mark and mark == self._interrupted_mark:
-            log.info("PPSK v3: using the profiles of a change the agent was stopped in")
-            self._profiles = profiles
-            self._staged = True
-            self.publish()
-        else:
-            self._drop_staged_file()
-
-    def _drop_staged_file(self) -> None:
-        self._interrupted = None
-        if self._staged_file is not None:
+    def begin(self) -> None:
+        """Before the wireless commit of new profiles: note that they are not saved yet."""
+        self._began = False
+        if self._staged and self._resync_file is not None and not self._resync_file.exists():
             try:
-                self._staged_file.unlink(missing_ok=True)
+                self._resync_file.touch(mode=0o600)
+                self._began = True
             except OSError as exc:
-                log.warning("Could not remove %s: %s", self._staged_file, exc)
+                log.warning("Could not write %s: %s", self._resync_file, exc)
 
-    def restore(self, profiles: dict[int, PpskProfile]) -> None:
-        """Put back the profiles from before a refused SET, which was not published."""
-        self._profiles = dict(profiles)
-        if self._staged:
-            self._staged = False
-            self._drop_staged_file()
+    def publish(self, *, full: bool = False) -> None:
+        """Save the profiles and use their rate limits.
 
-    def hold(self, profiles: dict[int, PpskProfile]) -> None:
-        """Go back to ``profiles``, but keep the staged ones: nobody knows yet if their commit happened."""
-        if not self._staged or not self._staged_mark:
-            self.restore(profiles)
+        ``full`` is a full sync: it holds every profile, so what is saved now
+        matches the wireless config again.
+        """
+        staged, self._staged = self._staged, False
+        if staged:
+            self._update_rates()
+        if not (staged or full):
             return
-        self._interrupted, self._interrupted_mark = self._profiles, self._staged_mark
+        if not self._save(self._state_file):
+            self._mark_resync()  # a restart would use the old file
+            return
+        log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
+        if full or self._began:
+            self._clear_resync()
+
+    def restore(self, profiles: dict[int, PpskProfile], *, unknown: bool = False) -> None:
+        """Put back the profiles from before a refused SET, which was not published.
+
+        ``unknown``: its wireless commit may have happened.
+        """
         self._profiles = dict(profiles)
         self._staged = False
+        if unknown:
+            self._mark_resync()
+        elif self._began:
+            self._clear_resync()
+
+    def _mark_resync(self) -> None:
+        self._began = False  # only a full sync clears it now
+        if self._resync_file is not None:
+            try:
+                self._resync_file.touch(mode=0o600)
+            except OSError as exc:
+                log.warning("Could not write %s: %s", self._resync_file, exc)
+
+    def _clear_resync(self) -> None:
+        self._began = False
+        if self._resync_file is not None:
+            try:
+                self._resync_file.unlink(missing_ok=True)
+            except OSError as exc:
+                log.warning("Could not remove %s: %s", self._resync_file, exc)
+
+    def _sibling(self, suffix: str) -> Path | None:
+        return self._state_file.with_name(self._state_file.name + suffix) if self._state_file else None
 
     def resolve(
         self, update: ApplyDeviceConfigurationCommand, *, publish: bool = True
@@ -282,11 +259,14 @@ class PpskProfileStore:
             self._rates.set_limits(self.limits())
 
     def _load(self) -> None:
-        self._profiles, _ = self._read(self._state_file) or ({}, "")
-        self._interrupted, self._interrupted_mark = self._read(self._staged_file) or (None, "")
+        self._profiles = self._read(self._state_file) or {}
+        # The journal of agent versions before this one: its change may be cut off.
+        staged = self._sibling(".staged")
+        if staged is not None and staged.exists():
+            self._mark_resync()
+            staged.unlink(missing_ok=True)
 
-    def _read(self, path: Path | None) -> tuple[dict[int, PpskProfile], str] | None:
-        """The profiles in the file and its mark."""
+    def _read(self, path: Path | None) -> dict[int, PpskProfile] | None:
         if path is None or not path.exists():
             return None
         try:
@@ -296,9 +276,9 @@ class PpskProfileStore:
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             log.warning("Ignoring unreadable PPSK profiles %s: %s", path, exc)
             return None
-        return {profile.profile_id: profile for profile in profiles}, str(data.get("mark") or "")
+        return {profile.profile_id: profile for profile in profiles}
 
-    def _save(self, path: Path | None, *, mark: str = "") -> bool:
+    def _save(self, path: Path | None) -> bool:
         if path is None:
             return True
         data = {
@@ -310,7 +290,7 @@ class PpskProfileStore:
             tmp = path.with_name(path.name + ".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as handle:
-                handle.write(json.dumps({**data, "mark": mark} if mark else data, sort_keys=True) + "\n")
+                handle.write(json.dumps(data, sort_keys=True) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(tmp, path)
