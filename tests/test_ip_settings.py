@@ -1278,3 +1278,10 @@ def test_a_reload_added_during_the_last_retry_is_run(tmp_path):
     scheduled[-1]()
     assert ["wifi", "reload"] in adapter._runner.calls
     assert not adapter._reload_due
+
+
+def test_a_note_with_no_reload_left_ends_the_retry(tmp_path):
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, _Runner(), reachable=True, scheduled=scheduled)
+    adapter._reload_due = {"network": False, "wifi": False, "moved": True}
+    adapter._retry_reload()  # returns, no busy loop
