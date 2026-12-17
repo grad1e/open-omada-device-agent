@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The lab testing guide explains why a reset AP may not show as Pending when
+  the controller is on Wi-Fi, and how to adopt it.
+
 - The JioRouter AX6000 JIDU6J01 (sold as JIDU6201, JIDU6401, JIDU6601 and
   JIDU6701) is tested: a JIDU6401 installs with the setup wizard and shows as
   an EAP683 UR. See the install guide's JIDU6J01 notes.
