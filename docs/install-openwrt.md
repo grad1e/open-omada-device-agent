@@ -2,10 +2,11 @@
 
 This guide takes a freshly reset OpenWrt device to an access point adopted by
 your Omada controller. It was written and tested on a JioRouter AX6000
-JIDU6101 with OpenWrt 25.12.6, and also tested on a JIDU6J01. See the
-[JIDU6101 notes](#jiorouter-ax6000-jidu6101-notes) and the
-[JIDU6J01 notes](#jiorouter-ax6000-jidu6j01-notes) for what is specific to
-each.
+JIDU6101 with OpenWrt 25.12.6, and also tested on a JIDU6J01 and a D-Link
+M30. See the [JIDU6101 notes](#jiorouter-ax6000-jidu6101-notes), the
+[JIDU6J01 notes](#jiorouter-ax6000-jidu6j01-notes) and the
+[D-Link M30 notes](#d-link-aquila-pro-ai-m30-a1-notes) for what is specific
+to each.
 
 You need:
 
@@ -275,6 +276,29 @@ launcher, installs and enables the `open-omada-agent` boot service if it is
 missing, restarts it, and prints the last lines of `logread -e open_omada`.
 Run `scripts/deploy-openwrt.sh --help` for all options, such as
 `--remote-dir` and `--no-restart`.
+
+## D-Link AQUILA PRO AI M30 A1 notes
+
+- Validated (OpenWrt 25.12-SNAPSHOT image with the OpenWrt U-Boot layout,
+  board `dlink,aquila-pro-ai-m30-a1-ubootmod`, Controller 6.3.0.112,
+  2026-12-18): the setup wizard installed the agent with no internet on the
+  M30. 5 packages failed there (the feed problem below, since fixed), and a
+  second install with internet added them. The M30 was then adopted, applied
+  the site's settings and ran its SSIDs on both bands. Neither the M30 nor the
+  controller logged an error.
+- It shows as an EAP650. Its radios (Wi-Fi 6, 2x2 on both bands, up to 160
+  MHz on 5 GHz) match the EAP650 and the AP7650 equally. The agent then picks
+  the one whose power is closest under the Wi-Fi country, which was the
+  EAP650 under IN and under US.
+- The tested image came from eko.one.pl, not from OpenWrt's own downloads,
+  which have only the stock layout. Its package list has both OpenWrt's
+  feeds and eko.one.pl's. Use a version of this repository from 2026-12-18
+  or later, which installs packages correctly with both. An install with no
+  internet after that fix is not tested yet.
+- The OpenWrt image with the stock layout is not tested.
+- Do not use Attended Sysupgrade on the OpenWrt U-Boot layout. It may install
+  OpenWrt's stock-layout image (Inferred: not tried). Update the same way you
+  installed the image.
 
 ## JioRouter AX6000 (JIDU6J01) notes
 

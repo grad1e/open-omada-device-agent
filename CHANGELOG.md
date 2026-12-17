@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The D-Link AQUILA PRO AI M30 A1 is tested: it installs with the setup
+  wizard and shows as an EAP650. See the install guide's M30 notes.
+
 - The setup wizard shows which Omada model the AP will report, and the
   install prints it too (`Shows in the controller as: ...`).
 
