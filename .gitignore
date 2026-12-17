@@ -45,3 +45,6 @@ __MACOSX/
 sources/
 # Device MAC remembered by the agent
 .omada-device-mac
+
+# Setup wizard logs
+logs/

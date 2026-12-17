@@ -17,6 +17,10 @@ STEPS=6
 FACTORY=1
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPLOY="${DEPLOY_SCRIPT:-$PROJECT_ROOT/scripts/deploy-openwrt.sh}"
+# Each run is saved to a log file here, for reporting problems.
+LOG_DIR="${SETUP_LOG_DIR:-$PROJECT_ROOT/logs}"
+LOG_PATH=""
+NO_LOG=0
 # Same shared connection as deploy-openwrt.sh, kept open longer, so the AP's
 # root password is asked for once.
 SSH_OPTS="${SSH_OPTS:--o StrictHostKeyChecking=accept-new -o ControlMaster=auto -o ControlPath=/tmp/open-omada-ssh-%C -o ControlPersist=900 -o ConnectTimeout=8}"
@@ -24,7 +28,7 @@ export SSH_OPTS
 
 usage() {
     cat <<'EOF'
-Usage: scripts/setup-openwrt.sh [--env FILE] [--device-account]
+Usage: scripts/setup-openwrt.sh [--env FILE] [--device-account] [--no-log]
 
 Asks a few questions, then sets up Open Omada Device Agent on an OpenWrt
 access point:
@@ -42,10 +46,15 @@ access point:
 Nothing on the AP changes before you confirm. Passwords are typed at the
 SSH prompt or hidden, never shown.
 
+Each run is saved to logs/setup-DATE-TIME.log in the repository folder:
+what the wizard and the installer print, and your answers. Hidden passwords
+are not in it. Send this file when you report a problem.
+
 Options:
   --env FILE          Settings file to write. Default: .env.ap
   --device-account    Only set the Device Account username and password in
                       an existing settings file, push it and check it
+  --no-log            Don't save a log of this run
   -h, --help          Show this help
 EOF
 }
@@ -68,6 +77,45 @@ err()  { printf '%s✗ %s%s\n' "$RED" "$1" "$RESET" >&2; }
 die()  { err "$1"; exit 1; }
 note() { printf '%s%s%s\n' "$DIM" "$1" "$RESET"; }
 
+# ---- log ------------------------------------------------------------------
+
+# Copies everything printed from here on (the wizard and deploy-openwrt.sh)
+# to LOG_PATH, without colours. Answers are added by log_answer. Hidden
+# passwords are never printed, so they are never in the log.
+start_log() {
+    [ "$NO_LOG" -eq 0 ] || return 0
+    local path
+    path="$LOG_DIR/setup-$(date +%Y%m%d-%H%M%S).log"
+    if ! mkdir -p "$LOG_DIR" 2>/dev/null || ! (umask 077 && : > "$path") 2>/dev/null; then
+        warn "Can't write a log in $LOG_DIR. Carrying on without one."
+        return 0
+    fi
+    LOG_PATH="$path"
+    exec 4> >(awk '{ gsub(/\033\[[0-9;]*m/, ""); print; fflush() }' >> "$LOG_PATH")
+    exec > >(tee /dev/fd/4)
+    exec 2> >(tee /dev/fd/4 >&2)
+    note "Saving a log of this run to $(log_name)"
+}
+
+log_name() {
+    case "$LOG_PATH" in
+        "$PROJECT_ROOT"/*) printf '%s' "${LOG_PATH#"$PROJECT_ROOT"/}" ;;
+        *) printf '%s' "$LOG_PATH" ;;
+    esac
+}
+
+# Puts a typed answer in the log only: the terminal already shows it.
+log_answer() {
+    [ -n "$LOG_PATH" ] && printf '%s\n' "$1" >&4
+    return 0
+}
+
+on_exit() {
+    close_ssh
+    [ -n "$LOG_PATH" ] && note "Log of this run: $(log_name). Send it when you report a problem."
+    return 0
+}
+
 # ---- input ----------------------------------------------------------------
 
 # ask VAR "Question" [default] [validator]
@@ -81,6 +129,7 @@ ask() {
             printf '%s: ' "$question"
         fi
         IFS= read -r answer || die "No more input."
+        log_answer "$answer"
         answer="$(printf '%s' "$answer" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
         [ -z "$answer" ] && answer="$default"
         if [ -z "$answer" ]; then
@@ -109,6 +158,7 @@ choose() {
     while :; do
         printf 'Choose 1-%d [%s]: ' "$#" "$default"
         IFS= read -r answer || die "No more input."
+        log_answer "$answer"
         [ -z "$answer" ] && answer="$default"
         case "$answer" in
             *[!0-9]*) ;;
@@ -128,6 +178,7 @@ confirm() {
     while :; do
         printf '%s %s: ' "$question" "$hint"
         IFS= read -r answer || die "No more input."
+        log_answer "$answer"
         [ -z "$answer" ] && answer="$default"
         case "$answer" in
             [Yy]|[Yy][Ee][Ss]) return 0 ;;
@@ -140,6 +191,7 @@ confirm() {
 pause() {
     printf '%s' "$1"
     IFS= read -r _ || die "No more input."
+    log_answer ""
 }
 
 # ---- validators (print why, return 1 when the value is wrong) -------------
@@ -749,15 +801,17 @@ main() {
         case "$1" in
             --env) ENV_FILE="${2:?missing value for --env}"; shift 2 ;;
             --device-account) ACCOUNT_ONLY=1; shift ;;
+            --no-log) NO_LOG=1; shift ;;
             -h|--help) usage; exit 0 ;;
             *) err "Unknown option: $1"; usage >&2; exit 2 ;;
         esac
     done
     command -v ssh >/dev/null 2>&1 || die "ssh is not installed on this computer."
     [ -x "$DEPLOY" ] || die "Can't find $DEPLOY. Run the wizard from the repository folder."
+    start_log
     printf '%sOpen Omada setup%s\n' "$BOLD" "$RESET"
     echo "Press Enter to take the value in [brackets]. Ctrl+C stops at any point."
-    trap close_ssh EXIT
+    trap on_exit EXIT
     if [ "$ACCOUNT_ONLY" -eq 1 ]; then
         account_only
         return
