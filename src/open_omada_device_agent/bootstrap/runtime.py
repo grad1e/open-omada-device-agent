@@ -352,6 +352,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
         ap_mac=settings.mac,
         controller_host=controller_host,
         portal_ports=controller_portal_ports,
+        reload_note=NOTE_DIR / "logout.json",
     )
     portal_network = settings.portal_network or startup_bootstrap.portal_network()
     if capabilities.supports_portal_logout and portal_network:
@@ -380,8 +381,7 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     redirect_port=settings.portal_redirect_port,
                     controller_host=controller_host,
                     portal_ports=controller_portal_ports,
-                    portal_network=portal_network,
-                    lan_interface=settings.openwrt_lan_interface,
+                    ssid_network=wireless.portal_ssid_network,
                 ),
             ),
             command_ports=(

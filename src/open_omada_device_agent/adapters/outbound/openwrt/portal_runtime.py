@@ -35,14 +35,12 @@ class OpenWrtPortalRuntime:
         redirect_port: int | None = None,
         controller_host: Callable[[], str | None] = lambda: None,
         portal_ports: Callable[[], tuple[int | None, int | None]] = lambda: (None, None),
-        portal_network: str = "",
-        lan_interface: str = "lan",
+        ssid_network: Callable[[], str] = lambda: "lan",
     ) -> None:
         self._runner = runner
         self._controller_host = controller_host
-        # Where the wireless adapter puts a portal SSID: the untagged LAN
-        # without a portal network.
-        self._ssid_network = portal_network or lan_interface
+        # The network the wireless adapter puts a portal SSID on.
+        self._ssid_network = ssid_network
         self._portal_ports = portal_ports
         self._opennds_applied: dict[str, str] = {}
         # The portal policy from the last SET that carried one (every full
@@ -80,13 +78,14 @@ class OpenWrtPortalRuntime:
     def _placement_error(self, opennds: OpenNdsPortalAdapter) -> str | None:
         """Why openNDS would not see the clients of a portal SSID."""
         runner = self._runner or SubprocessRunner()
-        shown = runner.run(["uci", "-q", "get", f"network.{self._ssid_network}.device"])
+        network = self._ssid_network()
+        shown = runner.run(["uci", "-q", "get", f"network.{network}.device"])
         device = shown.stdout.strip() if shown.returncode == 0 else ""
         gateway = opennds.gateway_interface()
         if device == gateway:
             return None
         return (
-            f"portal SSIDs join network {self._ssid_network} on {device or 'an unknown bridge'}, but openNDS "
+            f"portal SSIDs join network {network} on {device or 'an unknown bridge'}, but openNDS "
             f"works on {gateway}: guests would be online with no login page. Set OMADA_PORTAL_NETWORK and "
             "OMADA_OPENNDS_INTERFACE to the same guest network."
         )

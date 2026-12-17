@@ -95,4 +95,4 @@ def test_startup_retries_the_ipv6_reload_itself_and_tells_the_portal_its_network
     (ipv6,) = ticks  # runs without a controller session
     assert isinstance(ipv6, runtime.OpenWrtIpv6Settings)
     assert ipv6 in agent.configuration._background_ticks
-    assert portal[0]["portal_network"] == "guest"
+    assert portal[0]["ssid_network"]() == "guest"

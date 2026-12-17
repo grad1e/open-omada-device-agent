@@ -119,3 +119,26 @@ def test_a_working_portal_ssid_stays_when_a_vlan_is_refused(section, ssid):
     runner = Runner(RADIOS + section.replace("openomada_vlan30", "guest"))
     assert not _apply(runner, portal=True, vlanId=30, **ssid).applied
     assert runner.batches == []
+
+
+@pytest.mark.parametrize(("portal_network", "moved"), [("guest", False), ("", False), ("", True)])
+def test_the_portal_check_looks_at_the_network_the_ssid_joins(portal_network, moved):
+    """With a management VLAN, an untagged SSID does not join ``lan``."""
+    network = "network.lan=interface\nnetwork.lan.device='br-lan'\n"
+    if moved:
+        network += "network.lan.openomada_mvlan_device='br-lan'\n"
+
+    class Networks(Runner):
+        def run(self, args, *, input_text=None):
+            if list(args) == ["uci", "-q", "show", "network"]:
+                return CommandResult(0, network)
+            return super().run(args, input_text=input_text)
+
+    runner = Networks()
+    adapter = OpenWrtUciAdapter(runner, portal_network=portal_network)
+    expected = portal_network or ("openomada_untagged" if moved else "lan")
+    assert adapter.portal_ssid_network() == expected
+    ssid = {"index": 1, "id": 1, "ssidName": "guest-lab", "securityMode": 0, "operation": 1, "portal": True}
+    update = parse_config_body({"configVersionInc": 1, "ssid_2G": {"radioId": 0, "ssid": [ssid]}})
+    assert adapter.reconcile(update, CAPS).applied
+    assert f".network='{expected}'" in runner.batches[0]

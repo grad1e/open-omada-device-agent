@@ -83,9 +83,9 @@ def test_a_portal_ssid_is_refused_before_it_is_written(monkeypatch):
     monkeypatch.setattr(RequiredGuard, "script", SCRIPT)
     update = parse_config_body({"ssid_2G": {"ssid": [{"ssidName": "guest", "portal": True}]}})
     caps = PlatformCapabilities(platform="openwrt", has_uci=True, has_opennds=True, supports_portal=True, max_ssids=4)
-    failing = OpenWrtPortalRuntime(Runner(NOT_LOADED, ("nft", "-f", "-")), portal_network="guest")
+    failing = OpenWrtPortalRuntime(Runner(NOT_LOADED, ("nft", "-f", "-")), ssid_network=lambda: "guest")
     assert "keep guests off the AP" in failing.preflight(update, caps)
-    assert OpenWrtPortalRuntime(Runner(NOT_LOADED), portal_network="guest").preflight(update, caps) is None
+    assert OpenWrtPortalRuntime(Runner(NOT_LOADED), ssid_network=lambda: "guest").preflight(update, caps) is None
 
 
 def test_a_table_for_another_bridge_is_replaced(monkeypatch):
