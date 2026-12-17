@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from ....application.contracts import PlatformCapabilities
-from .guest_guard import GUARD_DIR, GUARD_PATH, LOGOUT_PORT, RequiredGuard, guest_guard_script, users_to_router_lines
+from .guest_guard import GUARD_DIR, GUARD_PATH, LOGOUT_PORT, guest_guard_script, users_to_router_lines
 from .opennds import protected_devices, uplink_capture_message, uplink_device
 from .uci_radio import assign_radio_bands, usable_channels
 from .uci_syntax import uci_quote
@@ -842,11 +842,6 @@ class OpenWrtStartupBootstrap:
             guard = self._ensure_guest_guard(interface)
             command_count += guard.command_count
             warnings.extend(guard.warnings)
-            if not guard.applied:
-                warnings.append("openNDS not started: the rules that keep guests off the AP did not load")
-                return OpenWrtBootstrapResult(
-                    applied=True, warnings=tuple(warnings), command_count=command_count
-                )
         changed = bool(lines)
         if lines:
             result = self._run_batch("opennds", lines)
@@ -875,30 +870,25 @@ class OpenWrtStartupBootstrap:
     def _ensure_guest_guard(self, interface: str) -> OpenWrtBootstrapResult:
         """Write and load the nft table that keeps guests off the AP's services."""
         script = guest_guard_script(interface, (self._config.opennds_gateway_port, LOGOUT_PORT))
-        RequiredGuard.script = script
         current = self._runner.run(("cat", GUARD_PATH))
         commands: list[tuple[str, ...]] = []
         if current.returncode != 0 or current.stdout != script:
             commands.append(("mkdir", "-p", GUARD_DIR))
             commands.append(("tee", GUARD_PATH))
+        # Load it every start: a firewall reload loads it too, but the table
+        # may be missing if the file is new or nft failed before.
+        commands.append(("nft", "-f", GUARD_PATH))
         warnings: list[str] = []
         for command in commands:
             result = self._runner.run(command, input_text=script if command[0] == "tee" else None)
             if result.returncode != 0:
                 warnings.append(_command_warning(command, result))
                 break
-        # Load it every start: a firewall reload loads it too, but the table
-        # may be missing if the file is new or nft failed before. When the
-        # file could not be written (flash full), load the rules without it.
-        load = ("nft", "-f", "-" if warnings else GUARD_PATH)
-        result = self._runner.run(load, input_text=script if warnings else None)
-        if result.returncode != 0:
-            warnings.append(_command_warning(load, result))
         return OpenWrtBootstrapResult(
-            applied=result.returncode == 0,
-            changed=bool(commands),
+            applied=True,
+            changed=len(commands) > 1,
             warnings=tuple(warnings),
-            command_count=len(commands) + 1,
+            command_count=len(commands),
         )
 
     def _uci_list(self, path: str) -> list[str]:

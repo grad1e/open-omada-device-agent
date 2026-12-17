@@ -99,19 +99,6 @@ def test_asks_once_per_guest_at_the_portal_with_its_ssid_and_radio():
     assert watch() == [{"mac": "02-AA-BB-CC-DD-01", "ssid": "guest-portal", "rid": 1}]
 
 
-def test_asks_again_when_a_new_session_starts():
-    now = [0.0]
-    runner = FakeRunner()
-    runner.nds = _nds(("02:aa:bb:cc:dd:01", "Preauthenticated"))
-    watch = PortalJoinWatch(runner, clock=lambda: now[0], interval=2.0)
-    assert len(watch()) == 1
-    now[0] = 2.0
-    assert watch() == []
-    watch.session_started()  # the answer may have been lost with the old one
-    now[0] = 4.0
-    assert len(watch()) == 1
-
-
 def test_no_query_when_opennds_is_not_running():
     runner = FakeRunner()
     runner.run = lambda args, input_text=None: CommandResult(returncode=1)

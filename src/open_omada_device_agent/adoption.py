@@ -63,7 +63,7 @@ log = logging.getLogger("open_omada.adoption")
 
 # A controller message with a missing or non-numeric field: answer or skip
 # that message, but keep the session (one bad message must not end the agent).
-BAD_MESSAGE_ERRORS = (RuntimeError, TypeError, ValueError, KeyError, AttributeError, OverflowError)
+_BAD_MESSAGE_ERRORS = (RuntimeError, TypeError, ValueError, KeyError)
 
 
 class AuthenticationRejected(RuntimeError):
@@ -137,16 +137,9 @@ def negotiation_version(
     known_config_version: int | None,
     known_components: tuple[str, ...],
     components: tuple[str, ...],
-    wanted: bool = False,
 ) -> int:
-    """configVersion to report in DEVICE_NEGOTIATION; 0 asks for a full sync.
-
-    ``wanted``: the AP needs every setting again (a PPSK write was cut off).
-    """
+    """configVersion to report in DEVICE_NEGOTIATION; 0 asks for a full sync."""
     if not managed_reconnect or not known_config_version:
-        return 0
-    if wanted:
-        log.warning("Asking the controller for a full config sync: a PPSK change was not saved")
         return 0
     if components != tuple(known_components):
         # A reconnect with the saved configVersion gets no config back. After
@@ -225,7 +218,6 @@ def outcome_after_set(
     full_sync_pending: bool,
     now: float,
     last_retry_at: float | None,
-    wanted: bool = False,
 ) -> SetOutcome:
     """Decide how a SET changes the saved version and whether to resync.
 
@@ -236,14 +228,8 @@ def outcome_after_set(
     (Observed: lab, 6.3.0.112). So the agent saves version 0, which makes the
     next reconnect ask for a full sync, and after an incremental SET that
     applies (the cause may be fixed now) it reconnects to ask for one.
-
-    ``wanted``: the AP itself needs a full sync (a PPSK write was cut off).
-    It reconnects at once to ask for one.
     """
     full = isinstance(body, dict) and body.get("configVersion") is not None
-    if wanted:
-        retry = last_retry_at is None or now - last_retry_at >= FULL_SYNC_RETRY_SECONDS
-        return SetOutcome(True, 0, True, retry)
     if errcode != CONFIG_OK:
         if full:
             return SetOutcome(True, 0, True, False)
@@ -257,11 +243,6 @@ def outcome_after_set(
 
 
 _last_full_sync_retry_at: float | None = None
-
-
-def _full_sync_wanted(services: object) -> bool:
-    wanted = getattr(services, "full_sync_wanted", None)
-    return bool(wanted and wanted())
 
 
 def _int_or(value: Any, default: int) -> int:
@@ -528,7 +509,6 @@ def run_v2_adoption(
         negotiation_config_version = negotiation_version(
             managed_reconnect=managed_reconnect,
             known_config_version=known_config_version,
-            wanted=_full_sync_wanted(services),
             known_components=known_components,
             components=components,
         )
@@ -688,8 +668,6 @@ def run_v2_adoption(
         # asks for an INFORM_RESPONSE, as the EAP225 does, so a controller
         # that stops answering is noticed (see inform_watchdog.py).
         watchdog = InformWatchdog()
-        if session_started := getattr(getattr(services, "portal_queries", None), "session_started", None):
-            session_started()
         seq += 1
         if _send_inform(
             sock,
@@ -838,9 +816,8 @@ def run_v2_adoption(
                     full_sync_pending=full_sync_pending,
                     now=time.monotonic(),
                     last_retry_at=_last_full_sync_retry_at,
-                    wanted=_full_sync_wanted(services),
                 )
-                if outcome.full_sync_pending and not full_sync_pending and not outcome.reconnect:
+                if outcome.full_sync_pending and not full_sync_pending:
                     log.warning(
                         "A full config sync failed; the AP may be out of date. It asks for a new "
                         "full sync after the next change that applies, or use Force Provision."
@@ -893,7 +870,7 @@ def run_v2_adoption(
                 if outcome.reconnect:
                     _last_full_sync_retry_at = time.monotonic()
                     log.warning(
-                        "Reconnecting to ask the controller for a full config sync"
+                        "Reconnecting to ask the controller for the full config sync that failed earlier"
                     )
                     return AdoptionResult(managed_ready, controller_id, username, inform_answered)
             elif msg_type == int(MessageType.GET_REQUEST):
@@ -905,7 +882,7 @@ def run_v2_adoption(
                         dump_json=dump_json,
                         services=services,
                     )
-                except BAD_MESSAGE_ERRORS as exc:
+                except _BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring a GET_REQUEST that cannot be answered: %s", exc)
                     continue
                 if get_errcode != CONFIG_OK:
@@ -926,7 +903,7 @@ def run_v2_adoption(
                         dump_json=dump_json,
                         services=services,
                     )
-                except BAD_MESSAGE_ERRORS as exc:
+                except _BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring a NOTIFY_REQUEST that cannot be answered: %s", exc)
                     continue
                 if replied:
@@ -940,7 +917,7 @@ def run_v2_adoption(
                         dump_json=dump_json,
                         services=services,
                     )
-                except BAD_MESSAGE_ERRORS as exc:
+                except _BAD_MESSAGE_ERRORS as exc:
                     log.warning("Ignoring an EVENT_PORTAL_AUTH that cannot be answered: %s", exc)
                     continue
                 if portal_errcode != CONFIG_OK:

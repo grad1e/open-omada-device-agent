@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
 from ....application.contracts import PlatformCapabilities
 from ....contexts.wireless.domain import (
@@ -17,7 +17,6 @@ from ....contexts.wireless.domain import (
     WirelessSecurity,
 )
 from ....shared.domain import SecretValue
-from ....contexts.wireless.ppsk import PpskProfileKey
 from .addresses import is_plain_ip
 from .local_radius import (
     EMPTY_PASSWORD_OPTION,
@@ -194,6 +193,8 @@ def _ppsk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> l
         # OpenWrt uses SAE on 6 GHz and skips wpa_psk_file there (Observed:
         # OpenWrt 25.12 ap.uc), so the SSID would have no key.
         errors.append("PPSK is not supported on 6 GHz")
+    if len(keys) > PPSK_MAX_KEYS:
+        errors.append(f"PPSK has {len(keys)} keys; at most {PPSK_MAX_KEYS} are supported")
     version = security.psk_version
     if version is not None and version not in PSK_ENCRYPTION:
         errors.append(f"unsupported WPA-Personal version code {version}")
@@ -210,14 +211,6 @@ def _ppsk_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities) -> l
     if security.fast_roaming and version != 1:
         # Unknown whether FT-PSK with per-key PSKs works in hostapd.
         errors.append("802.11r with PPSK is not supported")
-    return [*errors, *ppsk_key_errors(keys, capabilities)]
-
-
-def ppsk_key_errors(keys: Sequence[PpskKey | PpskProfileKey], capabilities: PlatformCapabilities) -> list[str]:
-    """Why these keys cannot be used on any SSID. Never echoes a key."""
-    errors = []
-    if len(keys) > PPSK_MAX_KEYS:
-        errors.append(f"PPSK has {len(keys)} keys; at most {PPSK_MAX_KEYS} are supported")
     for number, entry in enumerate(keys, start=1):
         key_error = _psk_key_error(entry.key.reveal()) if entry.key.reveal() else "the key is empty"
         if key_error:

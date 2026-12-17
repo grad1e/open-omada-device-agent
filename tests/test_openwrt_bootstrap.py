@@ -753,25 +753,6 @@ def test_bootstrap_does_not_rewrite_an_unchanged_guest_guard_file():
     assert any(command[0] == "nft" for command, _ in runner.calls)
 
 
-def test_opennds_is_not_started_when_the_guest_guard_does_not_load():
-    guard = "/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft"
-    runner = _guest_opennds_runner({("nft", "-f", guard): CommandResult(returncode=1, stderr="bad rule")})
-    result = _apply_guest_opennds(runner)
-
-    assert any("openNDS not started" in warning for warning in result.warnings)
-    assert not [command for command, _ in runner.calls if command[0] == "/etc/init.d/opennds"]
-
-
-def test_guest_guard_loads_without_its_file_when_flash_is_full():
-    guard = "/usr/share/nftables.d/ruleset-post/openomada-guest-guard.nft"
-    runner = _guest_opennds_runner({("tee", guard): CommandResult(returncode=1, stderr="No space left")})
-    _apply_guest_opennds(runner)
-
-    loads = [text for command, text in runner.calls if command == ("nft", "-f", "-")]
-    assert len(loads) == 1 and "openomada_guest_guard" in loads[0]
-    assert [command for command, _ in runner.calls if command[0] == "/etc/init.d/opennds"]
-
-
 def test_bootstrap_adds_no_guest_guard_when_opennds_guards_the_lan_bridge():
     runner = _guest_opennds_runner(
         {

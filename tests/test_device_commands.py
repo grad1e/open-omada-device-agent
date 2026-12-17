@@ -203,17 +203,6 @@ def test_openwrt_client_control_passes_portal_session_length_to_opennds():
     ]
 
 
-def test_a_login_that_is_already_over_lets_nobody_in():
-    expired = ClientAuthConfig(client_mac="AA-BB-CC-DD-EE-FF", unauthenticated=False, session_timeout_seconds=0)
-    update = ApplyDeviceConfigurationCommand(
-        sequence_id=None, config_version=None, config_version_inc=None, client_configs=(expired,)
-    )
-    runner = RecordingRunner()
-    result = OpenWrtClientControlAdapter(runner).reconcile(update, _caps(has_opennds=True))
-    assert result.applied and not result.changed
-    assert runner.calls == []
-
-
 def test_openwrt_client_control_deauthenticates_portal_client_with_opennds():
     update = parse_config_body(
         {"clientConfig": [{"clientMac": "aa:bb:cc:dd:ee:ff", "unauth": True}]}

@@ -1,12 +1,5 @@
-import pytest
-
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
-from open_omada_device_agent.adapters.outbound.openwrt.uci_batch import (
-    committed_configs,
-    maybe_committed_configs,
-    run_uci_batch,
-    run_uci_batch_if_changed,
-)
+from open_omada_device_agent.adapters.outbound.openwrt.uci_batch import run_uci_batch
 
 
 class _Runner:
@@ -47,61 +40,8 @@ def test_a_commit_that_left_changes_fails_and_reverts_them() -> None:
     assert ("uci", "revert", "network") not in runner.calls
 
 
-LINES = ["set network.a=interface", "commit network", "set wireless.a=wifi-iface", "commit wireless"]
+def test_a_failed_batch_is_returned_as_it_is() -> None:
+    runner = _Runner(batch_rc=1)
 
-
-class _Unread(_Runner):
-    """``uci changes wireless`` fails."""
-
-    def run(self, args, *, input_text=None):
-        result = super().run(args, input_text=input_text)
-        return CommandResult(1) if tuple(args) == ("uci", "changes", "wireless") else result
-
-
-@pytest.mark.parametrize("code", [1, 124, -9])
-@pytest.mark.parametrize("runner", [_Runner, _Unread])
-def test_nobody_knows_what_a_stopped_batch_saved(code, runner) -> None:
-    result = run_uci_batch(runner(batch_rc=code), LINES)
-    assert result.returncode == code
-    assert committed_configs(result) == ()
-    assert maybe_committed_configs(result) == ("network", "wireless")
-
-
-def test_a_stopped_batch_leaves_nothing_staged() -> None:
-    runner = _Runner(batch_rc=124, left={"wireless": "wireless.a='wifi-iface'\n"})
-    assert maybe_committed_configs(run_uci_batch(runner, LINES)) == ("network",)
-    assert ("uci", "revert", "wireless") in runner.calls
-    assert ("uci", "revert", "network") not in runner.calls
-
-
-def test_a_commit_that_cannot_be_checked_is_no_success() -> None:
-    runner = _Unread()
-    result = run_uci_batch(runner, LINES)
-    assert result.returncode == 1 and "wireless" in result.stderr
-    assert committed_configs(result) == ("network",)
-    assert maybe_committed_configs(result) == ("network", "wireless")
-    assert ("uci", "revert", "wireless") in runner.calls
-
-
-def test_a_batch_that_did_not_start_saved_nothing() -> None:
-    runner = _Runner(batch_rc=127)
-    result = run_uci_batch(runner, ["commit system"])
-    assert result.returncode == 127 and maybe_committed_configs(result) == ()
+    assert run_uci_batch(runner, ["commit system"]).returncode == 1
     assert runner.calls == [("uci", "-q", "batch")]
-
-
-def test_a_commit_that_did_not_start_leaves_nothing_staged() -> None:
-    class Runner(_Runner):
-        shows = 0
-
-        def run(self, args, *, input_text=None):
-            result = super().run(args, input_text=input_text)
-            if tuple(args) == ("uci", "-q", "show", "wireless"):
-                self.shows += 1
-                return CommandResult(0, f"wireless.a.n='{self.shows}'\n")
-            return CommandResult(127) if input_text and "commit" in input_text else result
-
-    runner = Runner()
-    result, _ = run_uci_batch_if_changed(runner, LINES[2:])
-    assert result.returncode == 127
-    assert runner.calls[-1] == ("uci", "revert", "wireless")

@@ -22,7 +22,6 @@ does the same twice:
 
 from __future__ import annotations
 
-from .command_runner import CommandRunner
 from .nftables import replace_table_script
 
 # The guest Log Out listener (see ``portal_logout``).
@@ -76,36 +75,3 @@ def build_guest_guard_table(interface: str, tcp_ports: tuple[int, ...]) -> str:
 def guest_guard_script(interface: str, tcp_ports: tuple[int, ...]) -> str:
     """The file content: swaps the table in, so loading it twice is safe."""
     return replace_table_script("inet", GUARD_TABLE, build_guest_guard_table(interface, tcp_ports))
-
-
-class RequiredGuard:
-    """The rules bootstrap wants loaded, kept for when the file is not there."""
-
-    script: str | None = None
-
-
-def ensure_guest_guard_loaded(runner: CommandRunner, interface: str) -> str | None:
-    """Load the guard table for ``interface`` if it is not; the error if that fails.
-
-    Called before openNDS is used. With no table, no file and nothing required
-    by bootstrap, the user set openNDS up, so there is nothing to check.
-    """
-    match = f'iifname != "{interface}"'
-    listed = runner.run(["nft", "list", "table", "inet", GUARD_TABLE])
-    if listed.returncode == 0 and match in listed.stdout:
-        return None
-    script = RequiredGuard.script
-    command = ["nft", "-f", "-"]  # the file may be missing or unreadable (flash full)
-    if script is None:
-        saved = runner.run(["cat", GUARD_PATH])
-        if saved.returncode != 0 and listed.returncode != 0:
-            return None
-        script = saved.stdout if saved.returncode == 0 else ""
-        command = ["nft", "-f", GUARD_PATH]
-    if match not in script:
-        return f"openNDS not used: the rules that keep guests off the AP are not for its bridge {interface}"
-    result = runner.run(command, input_text=script if command[-1] == "-" else None)
-    if result.returncode == 0:
-        return None
-    detail = (result.stderr or result.stdout or "nft failed").strip()
-    return f"openNDS not started: the rules that keep guests off the AP did not load: {detail}"

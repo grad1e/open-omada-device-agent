@@ -41,7 +41,7 @@ from ....contexts.wireless.ppsk import PpskExpiry, PpskProfile, PpskProfileChang
 from ....shared.domain import SecretValue
 from .acl import CHECK_SECONDS, RECHECK_SECONDS
 from .command_runner import CommandRunner, SubprocessRunner
-from .nftables import FailedLoad, replace_table_script
+from .nftables import replace_table_script
 
 log = logging.getLogger("open_omada.openwrt.ppsk")
 
@@ -76,12 +76,6 @@ class PpskProfileStore:
         self._rates = rates
         self._profiles: dict[int, PpskProfile] = {}
         self._closed_key = ""
-        self._staged = False  # taken from a SET that is not checked yet
-        # While this file exists, the profiles in the state file may not be the
-        # keys in the wireless config: a write was cut off, or not saved. Then
-        # the agent asks the controller for a full sync, which sends them all.
-        self._resync_file = self._sibling(".resync")
-        self._began = False  # this run made the resync file for the current SET
         self._load()
         if not self._closed_key:
             self._closed_key = secrets.token_urlsafe(48)[:63]
@@ -98,24 +92,10 @@ class PpskProfileStore:
     def get(self, profile_id: int) -> PpskProfile | None:
         return self._profiles.get(profile_id)
 
-    def apply(self, change: PpskProfileChange | None, *, publish: bool = True) -> bool:
-        """Take a ``ppskV3`` change; True when a profile changed.
-
-        With ``publish`` off it is neither saved nor given to the rate limits
-        yet: the SET is not checked. ``publish()`` or ``restore()`` follows.
-        """
+    def apply(self, change: PpskProfileChange | None) -> bool:
+        """Save a ``ppskV3`` change; True when a profile changed."""
         if change is None:
             return False
-        profiles = self._merged(change)
-        if profiles == self._profiles:
-            return False
-        self._profiles = profiles
-        self._staged = True
-        if publish:
-            self.publish()
-        return True
-
-    def _merged(self, change: PpskProfileChange) -> dict[int, PpskProfile]:
         profiles = {} if change.complete else dict(self._profiles)
         for profile in change.profiles:
             if profile.deleted:
@@ -124,76 +104,17 @@ class PpskProfileStore:
                 # The operation is not saved, so a profile read back from the
                 # file compares equal to the same profile sent again.
                 profiles[profile.profile_id] = replace(profile, operation=None)
-        return profiles
+        if profiles == self._profiles:
+            return False
+        self._profiles = profiles
+        log.info("PPSK v3: %d profile(s) saved", len(profiles))
+        self._save()
+        self._update_rates()
+        return True
 
-    @property
-    def needs_full_sync(self) -> bool:
-        return self._resync_file is not None and self._resync_file.exists()
-
-    def begin(self) -> None:
-        """Before the wireless commit of new profiles: note that they are not saved yet."""
-        self._began = False
-        if self._staged and self._resync_file is not None and not self._resync_file.exists():
-            try:
-                self._resync_file.touch(mode=0o600)
-                self._began = True
-            except OSError as exc:
-                log.warning("Could not write %s: %s", self._resync_file, exc)
-
-    def publish(self, *, full: bool = False) -> None:
-        """Save the profiles and use their rate limits.
-
-        ``full`` is a full sync: it holds every profile, so what is saved now
-        matches the wireless config again.
-        """
-        staged, self._staged = self._staged, False
-        if staged:
-            self._update_rates()
-        if not (staged or full):
-            return
-        if not self._save(self._state_file):
-            self._mark_resync()  # a restart would use the old file
-            return
-        log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
-        if full or self._began:
-            self._clear_resync()
-
-    def restore(self, profiles: dict[int, PpskProfile], *, unknown: bool = False) -> None:
-        """Put back the profiles from before a refused SET, which was not published.
-
-        ``unknown``: its wireless commit may have happened.
-        """
-        self._profiles = dict(profiles)
-        self._staged = False
-        if unknown:
-            self._mark_resync()
-        elif self._began:
-            self._clear_resync()
-
-    def _mark_resync(self) -> None:
-        self._began = False  # only a full sync clears it now
-        if self._resync_file is not None:
-            try:
-                self._resync_file.touch(mode=0o600)
-            except OSError as exc:
-                log.warning("Could not write %s: %s", self._resync_file, exc)
-
-    def _clear_resync(self) -> None:
-        self._began = False
-        if self._resync_file is not None:
-            try:
-                self._resync_file.unlink(missing_ok=True)
-            except OSError as exc:
-                log.warning("Could not remove %s: %s", self._resync_file, exc)
-
-    def _sibling(self, suffix: str) -> Path | None:
-        return self._state_file.with_name(self._state_file.name + suffix) if self._state_file else None
-
-    def resolve(
-        self, update: ApplyDeviceConfigurationCommand, *, publish: bool = True
-    ) -> ApplyDeviceConfigurationCommand:
+    def resolve(self, update: ApplyDeviceConfigurationCommand) -> ApplyDeviceConfigurationCommand:
         """The update with each PPSK v3 SSID's active keys filled in."""
-        self.apply(update.ppsk_profiles, publish=publish)
+        self.apply(update.ppsk_profiles)
         now = self._clock()
         wlans = tuple(self._resolve_wlan(wlan, now) for wlan in update.wlans)
         if wlans == update.wlans:
@@ -216,9 +137,9 @@ class PpskProfileStore:
             wlans.append(wlan)
         return replace(update, wlans=tuple(wlans))
 
-    def keys(self, profile: PpskProfile | None, now: datetime) -> tuple[PpskKey, ...]:
+    def keys(self, profile: PpskProfile, now: datetime) -> tuple[PpskKey, ...]:
         """The keys to write for the profile now (a random one when none is active)."""
-        active = profile.active_keys(now) if profile is not None else ()
+        active = profile.active_keys(now)
         if not active:
             return (PpskKey(key=SecretValue(self._closed_key)),)
         return tuple(PpskKey(key=key.key, mac=key.mac, vlan=key.vlan) for key in active)
@@ -259,45 +180,34 @@ class PpskProfileStore:
             self._rates.set_limits(self.limits())
 
     def _load(self) -> None:
-        self._profiles = self._read(self._state_file) or {}
-        # The journal of agent versions before this one: its change may be cut off.
-        staged = self._sibling(".staged")
-        if staged is not None and staged.exists():
-            self._mark_resync()
-            staged.unlink(missing_ok=True)
-
-    def _read(self, path: Path | None) -> dict[int, PpskProfile] | None:
-        if path is None or not path.exists():
-            return None
+        if self._state_file is None or not self._state_file.exists():
+            return
         try:
-            data = json.loads(path.read_text())
-            profiles = [_profile_from_dict(item) for item in data.get("profiles") or []]
-            self._closed_key = self._closed_key or str(data.get("closedKey") or "")
+            data = json.loads(self._state_file.read_text())
+            self._closed_key = str(data.get("closedKey") or "")
+            for item in data.get("profiles") or []:
+                profile = _profile_from_dict(item)
+                self._profiles[profile.profile_id] = profile
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            log.warning("Ignoring unreadable PPSK profiles %s: %s", path, exc)
-            return None
-        return {profile.profile_id: profile for profile in profiles}
+            log.warning("Ignoring unreadable PPSK profiles %s: %s", self._state_file, exc)
+            self._profiles = {}
 
-    def _save(self, path: Path | None) -> bool:
-        if path is None:
-            return True
+    def _save(self) -> None:
+        if self._state_file is None:
+            return
         data = {
             "closedKey": self._closed_key,
             "profiles": [_profile_to_dict(profile) for _, profile in sorted(self._profiles.items())],
         }
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
+            self._state_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._state_file.with_name(self._state_file.name + ".tmp")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w") as handle:
                 handle.write(json.dumps(data, sort_keys=True) + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp, path)
+            os.replace(tmp, self._state_file)
         except OSError as exc:
-            log.warning("Could not save PPSK profiles to %s: %s", path, exc)
-            return False
-        return True
+            log.warning("Could not save PPSK profiles to %s: %s", self._state_file, exc)
 
 
 def _profile_to_dict(profile: PpskProfile) -> dict[str, Any]:
@@ -445,7 +355,7 @@ class PpskRateLimits:
         # it back when a Wi-Fi reload makes it again (Observed: Jio, Linux
         # 6.12), so a new interface list means loading the same table again.
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
-        self._failed = FailedLoad(clock)
+        self._failed: tuple[str, str] | None = None
         self._lock = threading.Lock()
 
     def set_limits(self, limits: ProfileLimits) -> None:
@@ -497,7 +407,7 @@ class PpskRateLimits:
         self._devices = devices
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return False
-        if self._failed.holds_back(table, devices):
+        if self._failed is not None and self._failed[0] == (table or ""):
             return False
         if table is None:
             script = f"table netdev {RATE_TABLE} {{}}\ndelete table netdev {RATE_TABLE}\n"
@@ -507,9 +417,9 @@ class PpskRateLimits:
         if result.returncode != 0:
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("PPSK rate table not loaded: %s", error)
-            self._failed.record(error, table, devices)
+            self._failed = (table or "", error)
             return False
-        self._failed.clear()
+        self._failed = None
         self._loaded = table
         self._loaded_devices = devices
         if table is None:
@@ -545,26 +455,19 @@ def section_ifnames(status_json: str) -> dict[str, tuple[str, ...]]:
     return {section: tuple(names) for section, names in found.items()}
 
 
-def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int | None:
-    """Disconnect every client of these interfaces; clients with a valid key join again.
-
-    None when one client, or the list of an interface, failed.
-    """
+def disconnect_clients(runner: CommandRunner, ifnames: Iterable[str]) -> int:
+    """Disconnect every client of these interfaces; clients with a valid key join again."""
     count = 0
-    failed = False
     for ifname in ifnames:
         result = runner.run(["ubus", "call", f"hostapd.{ifname}", "get_clients"])
+        if result.returncode != 0:
+            continue
         try:
-            clients = json.loads(result.stdout).get("clients") or {} if result.returncode == 0 else None
+            clients = json.loads(result.stdout).get("clients") or {}
         except (ValueError, AttributeError):
-            clients = None
-        if clients is None:
-            failed = True
             continue
         for mac in clients:
             payload = json.dumps({"addr": mac, "reason": 2, "deauth": True, "ban_time": 0})
             if runner.run(["ubus", "call", f"hostapd.{ifname}", "del_client", payload]).returncode == 0:
                 count += 1
-            else:
-                failed = True
-    return None if failed else count
+    return count

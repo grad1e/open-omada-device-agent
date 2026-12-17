@@ -54,22 +54,14 @@ def _log_message(direction: str, message: dict[str, Any], *, dump_json: bool) ->
         )
 
 
-# How long other messages may hold up the one the session waits for.
-EXPECTED_MESSAGE_SECONDS = 120.0
-
-
 def _recv_until(sock: socket.socket, expected: MessageType, *, dump_json: bool) -> dict[str, Any]:
-    deadline = time.monotonic() + EXPECTED_MESSAGE_SECONDS
     while True:
         message, _ = recv_tcp_message(sock)
         _log_message("RX/TCP", message, dump_json=dump_json)
         header = message.get("header") or {}
         msg_type = int(header.get("type", -1))
-        late = time.monotonic() >= deadline
-        if msg_type == int(expected) and not late:
+        if msg_type == int(expected):
             return message
-        if late:
-            raise TimeoutError(f"the controller did not send {expected.name} in {EXPECTED_MESSAGE_SECONDS:g} s")
         log.warning(
             "Expected %s but controller sent %s first; keeping the session open.",
             expected.name,
@@ -141,16 +133,7 @@ def _send_set_response(
     errcode = CONFIG_OK
     failed_keys: tuple[str, ...] = ()
     try:
-        reply_seq = None if request_header.get("seq") is None else int(request_header["seq"])
-    except (TypeError, ValueError, OverflowError):
-        # The controller could not match any answer to this SET.
-        log.error("Ignoring a SET_REQUEST with an unusable header seq")
-        return int(current_config_version or 0), 0, CONFIG_ERROR
-    try:
         update = parse_set_request(request)
-        # Check the reply can be built before anything changes on the AP: a SET
-        # with a bad version or no sequenceId is refused, not half accepted.
-        _set_response_body(request, current_config_version=current_config_version)
         log.info("Parsed AP SET_REQUEST domains: %s", _describe_config_update(update))
         errcode, failed_keys = _apply_config_update(update, services=services)
     except ValueError as exc:
@@ -168,7 +151,7 @@ def _send_set_response(
         response_body = _set_response_body(
             request, current_config_version=current_config_version, errcode=errcode, failed_keys=failed_keys
         )
-    except (RuntimeError, TypeError, ValueError, OverflowError) as exc:
+    except (RuntimeError, TypeError, ValueError) as exc:
         # For example an incremental SET before any config version is known
         # (an adoption whose first full sync failed), or a version that is
         # not a number. Answer it as failed instead of ending the agent.
@@ -178,7 +161,7 @@ def _send_set_response(
             response_body = _set_response_body(
                 request, current_config_version=current_config_version, errcode=errcode
             )
-        except (RuntimeError, TypeError, ValueError, OverflowError):
+        except (RuntimeError, TypeError, ValueError):
             # No usable sequenceId to answer with, so nothing can be sent.
             return int(current_config_version or 0), 0, CONFIG_ERROR
     SET_RESULTS.record(response_body)
@@ -190,7 +173,7 @@ def _send_set_response(
         ver_cap=services.settings.ecsp_ver_cap,
         # Request/response correlation uses the ECSP header seq, exactly as
         # INFORM_RESPONSE mirrors INFORM_REQUEST.seq.
-        seq=reply_seq,
+        seq=request_header.get("seq"),
         dest=controller_id,
         timestamp=int(time.time() * 1000),
         error=0,

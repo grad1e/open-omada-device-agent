@@ -141,39 +141,14 @@ def test_set_with_a_non_numeric_sequence_id_sends_nothing_and_keeps_going():
 
 def test_notify_with_a_non_numeric_id_raises_a_bad_message_error():
     # The managed loop catches these and skips the message.
-    from open_omada_device_agent.adoption import BAD_MESSAGE_ERRORS
+    from open_omada_device_agent.adoption import _BAD_MESSAGE_ERRORS
 
     request = {
         "header": {"type": int(MessageType.NOTIFY_REQUEST), "seq": 7},
         "body": {"nid": "x", "sub": 15},
     }
 
-    with pytest.raises(BAD_MESSAGE_ERRORS):
+    with pytest.raises(_BAD_MESSAGE_ERRORS):
         handlers._send_notify_reply(
             _Socket(), request, controller_id="controller-id", dump_json=False, services=_services()
         )
-
-
-class _RecordingConfiguration:
-    def __init__(self):
-        self.updates = []
-
-    def execute(self, update):
-        self.updates.append(update)
-        raise AssertionError("must not be applied")
-
-
-@pytest.mark.parametrize("bad", [{"configVersion": ""}, {"sequenceId": None}, {"sequenceId": "abc"}])
-def test_set_that_cannot_be_answered_is_not_applied(bad):
-    configuration = _RecordingConfiguration()
-    result = handlers._send_set_response(
-        _Socket(),
-        _set_request(**{"led": {"enable": 1}, **bad}),
-        controller_id="controller-id",
-        current_config_version=4,
-        dump_json=False,
-        services=_services(configuration),
-    )
-
-    assert result[2] == CONFIG_ERROR
-    assert configuration.updates == []

@@ -384,7 +384,7 @@ def test_disconnect_skips_an_interface_ubus_cannot_list():
             self.calls.append((tuple(args), input_text))
             return CommandResult(1, "", "not found")
 
-    assert disconnect_clients(Failing(), ["phy0-ap1"]) is None
+    assert disconnect_clients(Failing(), ["phy0-ap1"]) == 0
 
 
 # --- capability -------------------------------------------------------------------

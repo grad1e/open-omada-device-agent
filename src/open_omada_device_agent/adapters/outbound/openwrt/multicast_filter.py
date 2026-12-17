@@ -41,7 +41,7 @@ from ....contexts.wireless.domain import (
 )
 from .acl import wifi_devices
 from .command_runner import CommandRunner, SubprocessRunner
-from .nftables import FailedLoad, replace_table_script
+from .nftables import replace_table_script
 from .ppsk_profiles import section_ifnames
 from .telemetry import ChannelSurvey, channel_utilization, parse_in_use_survey
 from .uci_multicast import MCAST_ALLOW_OPTION, MCAST_FILTER_OPTION, MCAST_LIMIT_OPTION
@@ -141,7 +141,9 @@ class MulticastFilter:
         self._sys_net = sys_net
         self._loaded: str | None = ""
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
-        self._failed = FailedLoad()
+        # (table, devices) of the last failed load: retried once either changes,
+        # such as after a Wi-Fi reload that removed an interface mid-load.
+        self._failed: tuple[str, tuple[tuple[str, str], ...]] | None = None
         self._surveys: dict[str, ChannelSurvey] = {}
         self._lock = threading.Lock()
 
@@ -186,7 +188,7 @@ class MulticastFilter:
         devices = wifi_devices(self._sys_net)
         if table == self._loaded and (table is None or devices == self._loaded_devices):
             return False
-        if self._failed.holds_back(table, devices):
+        if self._failed == ((table or ""), devices):
             return False
         if table is None:
             script = f"table netdev {TABLE} {{}}\ndelete table netdev {TABLE}\n"
@@ -196,9 +198,9 @@ class MulticastFilter:
         if result.returncode != 0:
             error = (result.stderr or result.stdout or "nft failed").strip()
             log.warning("Multicast filter table not loaded: %s", error)
-            self._failed.record(error, table, devices)
+            self._failed = (table or "", devices)
             return False
-        self._failed.clear()
+        self._failed = None
         was_loaded = bool(self._loaded)
         self._loaded = table
         self._loaded_devices = devices

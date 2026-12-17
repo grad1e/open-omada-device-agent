@@ -215,7 +215,7 @@ def test_refused_owe_removes_the_open_section_an_older_agent_left():
     result = OpenWrtUciAdapter(runner).reconcile(_update({}), _caps(supports_owe=False))
 
     assert not result.applied
-    assert "removed the SSID" in result.error
+    assert "removed the open SSID" in result.error
 
 
 def _detect(succeeding, env=None):

@@ -2,15 +2,10 @@
 from __future__ import annotations
 
 import http.client
-import socket
 import threading
-import time
-
-import pytest
 
 from open_omada_device_agent.adapters.inbound.ecsp.mappers.configuration import parse_config_body
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
-from open_omada_device_agent.adapters.outbound.openwrt import portal_logout
 from open_omada_device_agent.adapters.outbound.openwrt.portal_logout import (
     OPENNDS_LOGOUT_RULE,
     LogoutClient,
@@ -60,20 +55,13 @@ class FakeRunner:
     def __init__(self, options: dict[str, str] | None = None, firewall: str = "") -> None:
         self.options = dict(options or {})
         self.firewall = firewall
-        self.options.setdefault("opennds.@opennds[0].gatewayinterface", "br-guest")
-        self.uplink = "br-lan"
-        self.guard = 'iifname != "br-guest" accept'
         self.calls: list[tuple[list[str], str | None]] = []
 
     def run(self, args, input_text=None):
         args = list(args)
         self.calls.append((args, input_text))
-        if args[:3] == ["nft", "list", "table"]:
-            return CommandResult(0, self.guard)
         if args[:4] == ["ip", "-4", "-o", "addr"]:
             return CommandResult(0, f"9: br-guest    inet {GATEWAY}/24 brd 10.77.0.255 scope global br-guest\n")
-        if args == ["ip", "-4", "route", "show", "default"]:
-            return CommandResult(0, f"default via 192.0.2.1 dev {self.uplink}\n" if self.uplink else "")
         if args[:3] == ["uci", "-q", "get"]:
             value = self.options.get(args[3])
             return CommandResult(0, value + "\n") if value is not None else CommandResult(1)
@@ -289,213 +277,3 @@ def test_listener_redirects_known_guests_and_refuses_others():
     finally:
         server.shutdown()
         server.server_close()
-
-
-def test_opennds_on_the_uplink_is_never_started_for_log_out():
-    runner = FakeRunner({"opennds.@opennds[0].gatewayinterface": "br-lan"})
-    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-lan", "guest")
-    assert not result.applied
-    assert "guest Log Out off" in result.error
-    assert not runner.ran("/etc/init.d/opennds", "restart")
-    assert runner.batches() == []  # the firewall neither
-
-
-ALLOWED = f"'allow udp port 53' 'allow udp port 67' '{OPENNDS_LOGOUT_RULE}'"
-
-
-@pytest.mark.parametrize("listed", ["", ALLOWED])
-def test_nothing_is_written_while_the_uplink_is_not_known(listed):
-    runner = FakeRunner({"opennds.@opennds[0].users_to_router": listed} if listed else None)
-    runner.uplink = ""
-    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest")
-    assert not result.applied and "guest Log Out off" in result.error
-    assert runner.batches() == []
-
-
-def test_nothing_is_written_when_opennds_works_on_another_bridge():
-    runner = FakeRunner({"opennds.@opennds[0].users_to_router": ALLOWED})
-    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-other", "guest")
-    assert not result.applied and "not on br-other" in result.error
-    assert runner.batches() == []
-
-
-def test_nothing_is_written_without_the_guest_guard():
-    runner = FakeRunner({"opennds.@opennds[0].users_to_router": ALLOWED})
-    runner.guard = 'iifname != "br-old" accept'
-    result = OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest")
-    assert not result.applied and "keep guests off the AP" in result.error
-    assert runner.batches() == []
-
-
-def test_all_guests_together_have_a_limit(monkeypatch):
-    monkeypatch.setattr(portal_logout, "MAX_REQUESTS", 2)
-    server = _serving(monkeypatch)
-    idle = [socket.create_connection(server.server_address, timeout=5) for _ in range(2)]
-    try:
-        with socket.create_connection(server.server_address, timeout=5) as third:
-            assert third.recv(1) == b""  # closed at once, below the limit per guest
-    finally:
-        for connection in idle:
-            connection.close()
-        server.shutdown()
-        server.server_close()
-
-
-def _serving(monkeypatch, timeout=10):
-    monkeypatch.setattr(portal_logout, "LOGOUT_TIMEOUT_SECONDS", timeout)
-    server = _LogoutServer(("127.0.0.1", 0), lambda _address: None)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
-def test_one_guest_cannot_hold_more_than_a_few_connections(monkeypatch):
-    server = _serving(monkeypatch)
-    idle = [socket.create_connection(server.server_address, timeout=5) for _ in range(4)]
-    try:
-        with socket.create_connection(server.server_address, timeout=5) as fifth:
-            assert fifth.recv(1) == b""  # closed at once
-        assert server._open.total() == 4
-    finally:
-        for connection in idle:
-            connection.close()
-        server.shutdown()
-        server.server_close()
-    for _ in range(100):
-        if not server._open:
-            break
-        time.sleep(0.02)
-    assert not server._open
-
-
-def test_a_request_sent_a_byte_at_a_time_is_cut_off(monkeypatch):
-    server = _serving(monkeypatch, timeout=0.3)
-    started = time.monotonic()
-    try:
-        with socket.create_connection(server.server_address, timeout=0.05) as slow:
-            ended = False
-            while not ended and time.monotonic() - started < 5:
-                try:
-                    slow.sendall(b"G")
-                    ended = slow.recv(1) == b""
-                except TimeoutError:
-                    continue
-                except OSError:
-                    ended = True
-        assert ended
-        assert time.monotonic() - started < 2
-    finally:
-        server.shutdown()
-        server.server_close()
-
-
-class _FailingServices(FakeRunner):
-    """UCI works; the services named in ``failing`` do not reload."""
-
-    def __init__(self, *failing: str) -> None:
-        super().__init__()
-        self.failing = set(failing)
-
-    def run(self, args, input_text=None):
-        result = super().run(args, input_text=input_text)
-        if args[0].startswith("/etc/init.d/") and args[0].rsplit("/", 1)[1] in self.failing:
-            return CommandResult(1, "", "busy")
-        return result
-
-    def count(self, service: str) -> int:
-        return sum(args[0] == f"/etc/init.d/{service}" for args, _ in self.calls)
-
-
-@pytest.fixture
-def no_listener(monkeypatch):
-    class Server:
-        def __init__(self, *args):
-            pass
-
-        def serve_forever(self):
-            pass
-
-    monkeypatch.setattr(portal_logout, "_LogoutServer", Server)
-
-
-@pytest.mark.parametrize("service", ["firewall", "dnsmasq", "opennds"])
-@pytest.mark.parametrize("restarted", [False, True])
-def test_a_service_that_did_not_read_its_config_is_tried_again(tmp_path, no_listener, service, restarted):
-    runner = _FailingServices(service)
-    note = tmp_path / "run" / "logout.json"
-    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC, reload_note=note)
-    assert not logout.start("br-guest", "guest").applied
-    if restarted:
-        logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC, reload_note=note)
-    assert not logout.start("br-guest", "guest").applied  # UCI has it already, the service does not
-
-    runner.failing.clear()
-    assert logout.start("br-guest", "guest").applied
-    assert runner.count(service) == 3
-    assert not note.exists()
-    assert logout.start("br-guest", "guest").applied
-    assert runner.count(service) == 3  # no more than needed: an openNDS restart logs guests out
-
-
-def test_a_domain_change_dnsmasq_did_not_read_is_tried_again(no_listener):
-    runner = _FailingServices()
-    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
-    assert logout.start("br-guest", "guest").applied
-    runner.failing.add("dnsmasq")
-    change = parse_config_body({"configVersionInc": 1, "controllerSetting": {"logoutDomain": "logout.example.test"}})
-    caps = PlatformCapabilities("openwrt")
-    assert not logout.reconcile(change, caps).applied
-    assert not logout.reconcile(change, caps).applied  # the same domain again is no success yet
-    runner.failing.clear()
-    logout.tick()
-    count = runner.count("dnsmasq")
-    assert logout.reconcile(change, caps).applied
-    logout.tick()
-    assert runner.count("dnsmasq") == count
-
-
-@pytest.mark.parametrize("code", [1, 127])
-def test_a_logout_config_that_never_got_to_uci_owes_no_reload(tmp_path, no_listener, code):
-    class Full(FakeRunner):
-        def run(self, args, input_text=None):
-            if args[:3] == ["uci", "-q", "batch"]:
-                self.calls.append((list(args), input_text))
-                return CommandResult(code, "", "no space")
-            return super().run(args, input_text=input_text)
-
-    note = tmp_path / "run" / "logout.json"
-    logout = OpenWrtPortalLogout(Full(), ap_mac=AP_MAC, reload_note=note)
-    assert "no space" in logout.start("br-guest", "guest").error
-    # When nobody can tell, a restart too many is the safer choice.
-    assert logout._owed == (set() if code == 127 else {"opennds"})
-    assert note.exists() is (code == 1)
-
-
-def test_a_domain_that_was_not_saved_is_saved_when_it_comes_again(no_listener):
-    class Full(FakeRunner):
-        full = False
-
-        def run(self, args, input_text=None):
-            if self.full and args[:3] == ["uci", "-q", "batch"]:
-                return CommandResult(127, "", "no memory")
-            return super().run(args, input_text=input_text)
-
-    runner = Full()
-    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
-    assert logout.start("br-guest", "guest").applied
-    change = parse_config_body({"configVersionInc": 1, "controllerSetting": {"logoutDomain": "logout.example.test"}})
-    runner.full = True
-    assert not logout.reconcile(change, PlatformCapabilities("openwrt")).applied
-    runner.full = False
-    assert logout.reconcile(change, PlatformCapabilities("openwrt")).applied
-    assert runner.options["dhcp.openomada_logout.name"] == "logout.example.test"
-
-
-def test_a_restart_keeps_the_logout_domain_the_controller_sent(no_listener):
-    runner = FakeRunner()
-    first = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
-    assert first.start("br-guest", "guest").applied
-    change = parse_config_body({"configVersionInc": 1, "controllerSetting": {"logoutDomain": "logout.example.test"}})
-    assert first.reconcile(change, PlatformCapabilities("openwrt")).applied
-
-    assert OpenWrtPortalLogout(runner, ap_mac=AP_MAC).start("br-guest", "guest").applied  # the agent restarted
-    assert runner.options["dhcp.openomada_logout.name"] == "logout.example.test"

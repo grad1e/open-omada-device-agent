@@ -11,7 +11,7 @@ from .... import config
 from ....application.commands import ApplyDeviceConfigurationCommand
 from ....contexts.portal.domain import PortalConfiguration, PortalFreePolicy
 from .uci import active_wlans
-from .command_runner import CommandRunner, SubprocessRunner
+from .command_runner import CommandRunner
 from ....application.contracts import PlatformCapabilities
 from .opennds import OpenNdsPortalAdapter, opennds_portal_policy_from_omada_config
 from .portal_enforcement import NftablesPortalAdapter, PortalPolicy
@@ -35,12 +35,9 @@ class OpenWrtPortalRuntime:
         redirect_port: int | None = None,
         controller_host: Callable[[], str | None] = lambda: None,
         portal_ports: Callable[[], tuple[int | None, int | None]] = lambda: (None, None),
-        ssid_network: Callable[[], str] = lambda: "lan",
     ) -> None:
         self._runner = runner
         self._controller_host = controller_host
-        # The network the wireless adapter puts a portal SSID on.
-        self._ssid_network = ssid_network
         self._portal_ports = portal_ports
         self._opennds_applied: dict[str, str] = {}
         # The portal policy from the last SET that carried one (every full
@@ -71,24 +68,8 @@ class OpenWrtPortalRuntime:
         the portal SSID broadcasting with nothing enforcing the portal.
         """
         if capabilities.has_opennds and _needs_portal_runtime(update, capabilities):
-            opennds = self._opennds()
-            return opennds.uplink_capture_error() or self._placement_error(opennds) or opennds.guest_guard_error()
+            return self._opennds().uplink_capture_error()
         return None
-
-    def _placement_error(self, opennds: OpenNdsPortalAdapter) -> str | None:
-        """Why openNDS would not see the clients of a portal SSID."""
-        runner = self._runner or SubprocessRunner()
-        network = self._ssid_network()
-        shown = runner.run(["uci", "-q", "get", f"network.{network}.device"])
-        device = shown.stdout.strip() if shown.returncode == 0 else ""
-        gateway = opennds.gateway_interface()
-        if device == gateway:
-            return None
-        return (
-            f"portal SSIDs join network {network} on {device or 'an unknown bridge'}, but openNDS "
-            f"works on {gateway}: guests would be online with no login page. Set OMADA_PORTAL_NETWORK and "
-            "OMADA_OPENNDS_INTERFACE to the same guest network."
-        )
 
     def reconcile(
         self,

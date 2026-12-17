@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import math
 import socket
 import struct
 import time
@@ -16,8 +15,6 @@ MAX_DISCOVERY_PAYLOAD = 2000
 MAX_TCP_PAYLOAD = 8 * 1024 * 1024
 # How long a frame may stay half-received before the session is dropped.
 MID_FRAME_STALL = 30.0
-# A whole frame must arrive in this time, however slowly its bytes come in.
-FRAME_DEADLINE = 120.0
 
 
 class MessageType(IntEnum):
@@ -122,14 +119,6 @@ def encode_frame(message: Mapping[str, Any]) -> bytes:
     return struct.pack("!I", len(payload)) + payload
 
 
-def _finite_float(text: str) -> float:
-    """Refuse ``Infinity``, ``NaN`` and numbers like ``1e999``: ``int()`` fails on them."""
-    value = float(text)
-    if not math.isfinite(value):
-        raise ValueError(f"ECSP JSON has a number that is not finite: {text}")
-    return value
-
-
 def decode_frame(frame: bytes) -> dict[str, Any]:
     if len(frame) < LENGTH_SIZE:
         raise ValueError("ECSP frame is shorter than its 4-byte length field")
@@ -139,33 +128,25 @@ def decode_frame(frame: bytes) -> dict[str, Any]:
         raise ValueError(
             f"ECSP payload length mismatch: declared={declared_len}, actual={len(payload)}"
         )
-    obj = json.loads(payload.decode("utf-8"), parse_float=_finite_float, parse_constant=_finite_float)
+    obj = json.loads(payload.decode("utf-8"))
     if not isinstance(obj, dict):
         raise ValueError("ECSP JSON root is not an object")
     return obj
 
 
-def recv_exact(
-    sock: socket.socket, size: int, *, mid_frame: bool = False, started: float | None = None
-) -> bytes:
+def recv_exact(sock: socket.socket, size: int, *, mid_frame: bool = False) -> bytes:
     """Read exactly ``size`` bytes.
 
     A timeout before the first byte means "no message yet" and is passed on.
     After that the bytes read so far belong to a frame, and dropping them
     would make the next read take payload bytes for a length. So a timeout
     in the middle of a frame (``mid_frame``, or any byte already read) keeps
-    waiting, and gives up only after ``MID_FRAME_STALL`` seconds of silence
-    or ``FRAME_DEADLINE`` seconds in total, counted from ``started`` when the
-    frame began in an earlier call.
+    waiting, and gives up only after ``MID_FRAME_STALL`` seconds of silence.
     """
     chunks: list[bytes] = []
     remaining = size
     stalled_since: float | None = None
-    if mid_frame and started is None:
-        started = time.monotonic()
     while remaining:
-        if started is not None and time.monotonic() - started >= FRAME_DEADLINE:
-            raise ConnectionError("ECSP TCP peer took too long to send a frame")
         try:
             chunk = sock.recv(remaining)
         except socket.timeout:
@@ -180,23 +161,17 @@ def recv_exact(
         if not chunk:
             raise EOFError("ECSP TCP peer closed the connection")
         stalled_since = None
-        if started is None:
-            started = time.monotonic()
         chunks.append(chunk)
         remaining -= len(chunk)
-    if started is not None and time.monotonic() - started >= FRAME_DEADLINE:
-        raise ConnectionError("ECSP TCP peer took too long to send a frame")
     return b"".join(chunks)
 
 
 def recv_tcp_message(sock: socket.socket) -> tuple[dict[str, Any], bytes]:
-    prefix = recv_exact(sock, 1)
-    started = time.monotonic()  # one deadline for the whole frame
-    prefix += recv_exact(sock, LENGTH_SIZE - 1, mid_frame=True, started=started)
+    prefix = recv_exact(sock, 4)
     (length,) = struct.unpack("!I", prefix)
     if length <= 0 or length > MAX_TCP_PAYLOAD:
         raise ValueError(f"invalid ECSP TCP payload length: {length}")
-    payload = recv_exact(sock, length, mid_frame=True, started=started)
+    payload = recv_exact(sock, length, mid_frame=True)
     frame = prefix + payload
     return decode_frame(frame), frame
 

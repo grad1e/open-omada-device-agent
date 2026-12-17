@@ -117,7 +117,7 @@ def test_refused_ssid_left_open_by_an_earlier_apply_is_removed():
     assert not result.applied
     assert result.changed
     assert "PPSK is not supported" in result.error
-    assert "removed the SSID" in result.error
+    assert "removed the open SSID" in result.error
     assert _batches(runner) == ["delete wireless.openomada_2g_1\ncommit wireless\n"]
     assert ("wifi", "reload") in [args for args, _ in runner.calls]
 

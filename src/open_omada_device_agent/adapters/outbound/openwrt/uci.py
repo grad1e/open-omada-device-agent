@@ -20,13 +20,9 @@ from ....application.commands import ApplyDeviceConfigurationCommand
 from ....application.contracts import PlatformCapabilities
 from ....contexts.networking.domain import InvalidVlanId, expand_vlan_pool
 from ....contexts.wireless.domain import MacFilterState, RadioBand, WirelessNetwork
-from ....contexts.wireless.ppsk import PpskProfile
 from ....contexts.wireless.schedule import ScheduleState
-from .command_runner import CommandResult, CommandRunner, ReconciliationResult, SubprocessRunner
-from .uci_batch import (
-    committed_configs, maybe_committed_configs, run_uci_batch, run_uci_batch_if_changed,
-)
-from .owed_reload import OwedReloadNote
+from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
+from .uci_batch import run_uci_batch, run_uci_batch_if_changed
 from .ppsk_profiles import NO_KEY_ACTIVE, PpskProfileStore, active_label, disconnect_clients, section_ifnames
 from .management_vlan import management_vlan_id, untagged_network
 from .vlan_bridge import (
@@ -37,7 +33,7 @@ from .vlan_bridge import (
     stale_vlan_bridge_lines,
     vlan_bridge_lines,
 )
-from .uci_syntax import WirelessState, _normal_mac, _set, _slug, parse_uci_show, uci_quote
+from .uci_syntax import WirelessState, _set, _slug, parse_uci_show
 from .uci_radio import (
     _radio_advanced_lines,
     _radio_lines,
@@ -52,11 +48,8 @@ from .uci_security import (
     SECURITY_PPSK_WITHOUT_RADIUS,
     SECURITY_WPA_ENTERPRISE,
     PPSK_ACTIVE_OPTION,
-    PPSK_IFACE_OPTION,
     PPSK_PROFILE_OPTION,
     _ppsk_lines,
-    ANY_STATION_MAC,
-    ppsk_key_errors,
     ppsk_station_lines,
     stale_ppsk_station_lines,
     _enterprise_lines,
@@ -105,7 +98,6 @@ log = logging.getLogger("open_omada.openwrt.uci")
 RSSI_THRESHOLD_RANGE = range(-100, 0)
 # Wait after the reload before PPSK clients whose key expired are disconnected.
 PPSK_DISCONNECT_DELAY_SECONDS = 5.0
-PPSK_DISCONNECT_TRIES = 5
 
 
 class OpenWrtUciAdapter:
@@ -122,36 +114,18 @@ class OpenWrtUciAdapter:
         sleep: Callable[[float], None] = time.sleep,
         controller_host: Callable[[], str | None] | None = None,
         skip_unchanged_reload: bool = False,
-        reload_note: Path | None = None,
     ) -> None:
         self._sleep = sleep
         # Commit and reload only when a SET really changes the config.
         self._skip_unchanged_reload = skip_unchanged_reload
-        # A reload that failed is run again on the next tick or SET, even one
-        # that changes nothing: the committed config is not live yet.
-        # The note keeps that over an agent restart.
-        self._note = OwedReloadNote(reload_note)
-        owed = self._note.load()
-        self._reload_owed = bool(owed.get("wifi"))
-        self._network_reload_owed = bool(owed.get("network"))
-        # PPSK sections whose clients are disconnected after the next reload.
-        # Section -> (number of the expiry, failed tries, SSID and profile).
-        # One thread does it.
-        kick = owed.get("kick")
-        self._kick: dict[str, tuple[int, int, str]] = {
-            str(section): (0, 0, str(identity)) for section, identity in (kick if isinstance(kick, dict) else {}).items()
-        }
-        self._kick_number = 0
-        self._kick_running = False
-        # Whether the current SET reached UCI, and whether that is unknown.
-        self._written = False
-        self._unknown = False
+        # Set when a wifi reload failed, so the next SET reloads even if it
+        # changes nothing: the committed config is not live yet.
+        self._reload_owed = False
         # RADIUS Proxy: the controller's address, where the AP sends RADIUS.
         self._controller_host_source = controller_host
         self._runner = runner or SubprocessRunner()
         # PPSK v3 profiles: fill each SSID's keys and follow key expiry.
         self._ppsk = ppsk_profiles
-        self._ppsk_before: dict[int, PpskProfile] = {}  # before the current SET
         # For the WPA-Enterprise NAS-Identifier ("MAC address" or "device name").
         self._device_mac = config.MAC if device_mac is None else device_mac
         self._device_name = config.DEVICE_NAME if device_name is None else device_name
@@ -176,30 +150,15 @@ class OpenWrtUciAdapter:
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
         with self._lock:
-            profiles = self._ppsk.profiles if self._ppsk is not None else {}
-            self._ppsk_before = profiles
-            accepted = False
-            try:
-                result = self._reconcile(update, capabilities)
-                accepted = result.applied or self._written
-            finally:
-                if self._ppsk is not None:
-                    if accepted:
-                        change = update.ppsk_profiles
-                        self._ppsk.publish(full=change is not None and change.complete)
-                    else:
-                        # The expiry check must not write keys from a refused SET.
-                        self._ppsk.restore(profiles, unknown=self._unknown)
-            return result
+            return self._reconcile(update, capabilities)
 
     def _reconcile(
         self,
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
     ) -> ReconciliationResult:
-        self._written = self._unknown = False
         if self._ppsk is not None:
-            update = self._ppsk.resolve(update, publish=False)
+            update = self._ppsk.resolve(update)
         # An incremental SET that does not fit is refused with nothing applied,
         # so "applied N" would be wrong there.
         capacity_warning = _capacity_warning(update, capabilities) if update.wlan_lists_complete else ""
@@ -210,8 +169,6 @@ class OpenWrtUciAdapter:
             capabilities,
             self._controller_host(),
         )
-        profile_errors, installed = self._installed_profile_errors(update, capabilities)
-        errors = (*errors, *profile_errors)
         for wlan in update.wlans:
             log.info(
                 "SSID %s %s security: pskVer=%s pskCipher=%s pmfMode=%s 802.11r=%s mobilityDomain=%s"
@@ -304,9 +261,6 @@ class OpenWrtUciAdapter:
             device_name=self._device_name,
             controller_host=self._controller_host(),
         )
-        profile_lines, kick = self._installed_profile_lines(update, installed)
-        if profile_lines:
-            batch = [*(line for line in batch if line != "commit wireless"), *profile_lines, "commit wireless"]
         if not batch:
             self._commit_state(mac_filter, schedule)
             return ReconciliationResult(applied=True, changed=False, error=limit_error)
@@ -314,50 +268,40 @@ class OpenWrtUciAdapter:
         # A full sync writes every section again. When that leaves the config
         # as it was, skip the commit and the reload (no flash write, no
         # hostapd restart).
-        # Noted before the commit, in case the agent stops before the reload.
-        if self._ppsk is not None:
-            self._ppsk.begin()
-        kicked_before = self._add_kick(kick)
-        self._save_note(wifi=True, network="commit network" in batch or self._network_reload_owed)
         if self._skip_unchanged_reload:
             result, written = run_uci_batch_if_changed(self._runner, batch)
         else:
             result, written = run_uci_batch(self._runner, batch), True
         if result.returncode != 0:
-            # One config may be saved although the other failed.
-            if "wireless" not in maybe_committed_configs(result):
-                self._kick = kicked_before
-            self._note_failed_batch(result)
-            committed = committed_configs(result)
-            self._unknown = "wireless" in maybe_committed_configs(result) and "wireless" not in committed
-            if "network" in committed:
-                release_vlan_bridges(self._runner, batch)
-            if "wireless" in committed:
-                self._written = True
-                self._commit_state(mac_filter, schedule)
             return ReconciliationResult(
                 applied=False,
-                changed=bool(maybe_committed_configs(result)),
+                changed=False,
                 error=_join_errors((result.stderr or result.stdout or "uci batch failed").strip(), limit_error),
                 command_count=len(batch),
             )
-        self._written = True
         # UCI now holds the new filter; a failed reload does not undo that.
         self._commit_state(mac_filter, schedule)
-        if not written and not self._reload_owed and not self._network_reload_owed:
-            self._save_note()
+        if not written and not self._reload_owed:
             return ReconciliationResult(applied=True, changed=False, error=limit_error, command_count=len(batch))
 
         if "commit network" in batch:
             # New SSID VLAN bridges exist only after netifd reads the config.
-            if written or self._network_reload_owed:
-                release_vlan_bridges(self._runner, batch)
-                self._network_reload_owed = True
-        if reload_error := self._reload():
+            release_vlan_bridges(self._runner, batch)
+            network_result = self._runner.run(["ubus", "call", "network", "reload"])
+            if network_result.returncode != 0:
+                log.warning(
+                    "network reload failed: %s",
+                    (network_result.stderr or network_result.stdout or "ubus call network reload failed").strip(),
+                )
+        reload_result = self._runner.run(["wifi", "reload"])
+        self._reload_owed = reload_result.returncode != 0
+        if reload_result.returncode != 0:
             return ReconciliationResult(
                 applied=False,
                 changed=True,
-                error=_join_errors(reload_error, limit_error),
+                error=_join_errors(
+                    (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip(), limit_error
+                ),
                 command_count=len(batch),
             )
 
@@ -368,171 +312,13 @@ class OpenWrtUciAdapter:
             command_count=len(batch),
         )
 
-    def _note_failed_batch(self, result: CommandResult) -> None:
-        """Keep the reload due for what a failed batch saved, or may have saved."""
-        saved = maybe_committed_configs(result)
-        self._reload_owed = self._reload_owed or "wireless" in saved
-        self._network_reload_owed = self._network_reload_owed or "network" in saved
-        self._save_note()
-
-    def _save_note(self, *, wifi: bool | None = None, network: bool | None = None) -> None:
-        self._note.save(
-            {
-                "wifi": self._reload_owed if wifi is None else wifi,
-                "network": self._network_reload_owed if network is None else network,
-                "kick": {section: identity for section, (_, _, identity) in sorted(self._kick.items())},
-            }
-        )
-
-    def _installed_profile_errors(
-        self, update: ApplyDeviceConfigurationCommand, capabilities: PlatformCapabilities
-    ) -> tuple[tuple[str, ...], WirelessState]:
-        """Check new PPSK profiles against SSIDs that are not in this SET.
-
-        The expiry check would write the keys later without the SSID's checks.
-        Returns the wireless config too, when a profile changed.
-        """
-        if self._ppsk is None or update.ppsk_profiles is None or update.wlan_lists_complete:
-            return (), {}
-        refused: dict[str, list[str]] = {}
-        on_vlan = set()
-        for profile in update.ppsk_profiles.profiles:
-            if profile.deleted:
-                continue
-            if errors := ppsk_key_errors(profile.keys, capabilities):
-                refused[str(profile.profile_id)] = errors
-            if any(key.vlan for key in profile.keys):
-                on_vlan.add(str(profile.profile_id))
-        # Which SSIDs use a profile that changed is only in the wireless config.
-        if not refused and self._ppsk.profiles == self._ppsk_before:
-            return (), {}
-        result = self._runner.run(["uci", "-q", "show", "wireless"])
-        if result.returncode != 0:
-            return ("cannot read the wireless config; refusing PPSK profiles that cannot be checked against its SSIDs",), {}
-        wireless_state = parse_uci_show(result.stdout)
-        sent = {_wlan_section(wlan) for wlan in (*update.wlans, *update.wlans_off)}
-        found = []
-        for section, options in sorted(wireless_state.items()):
-            profile_id = options.get(PPSK_PROFILE_OPTION, "")
-            if section in sent or options.get("openomada_managed") != "1" or not profile_id:
-                continue
-            found.extend(f"SSID section {section}: {error}" for error in refused.get(profile_id, ()))
-            if profile_id in on_vlan and self._portal_network and options.get("network") == self._portal_network:
-                found.append(f"SSID section {section}: a VLAN on a PPSK key together with a portal is not supported")
-            elif profile_id in on_vlan and not _has_dynamic_vlan(options):
-                found.append(f"SSID section {section}: a VLAN on a PPSK key needs the SSID in the same change")
-        return tuple(found), wireless_state
-
-    def _installed_profile_lines(
-        self, update: ApplyDeviceConfigurationCommand, wireless_state: WirelessState
-    ) -> tuple[list[str], list[tuple[str, str]]]:
-        """Write changed PPSK profiles to SSIDs that are not in this SET.
-
-        Without this a key the controller replaced would work until it sends
-        the SSID again. Returns the lines, and the sections that lost a key.
-        A profile that is gone leaves its SSIDs with no key a client knows.
-        """
-        if self._ppsk is None or not wireless_state:
-            return [], []
-        before, after = self._ppsk_before, self._ppsk.profiles
-        changed = {str(number) for number in {*before, *after} if before.get(number) != after.get(number)}
-        sent = {_wlan_section(wlan) for wlan in (*update.wlans, *update.wlans_off)}
-        now = self._clock()
-        lines: list[str] = []
-        kick = []
-        for section, options in sorted(wireless_state.items()):
-            profile_id = options.get(PPSK_PROFILE_OPTION, "")
-            if section in sent or options.get("openomada_managed") != "1" or profile_id not in changed:
-                continue
-            profile = after.get(int(profile_id))
-            keys = self._ppsk.keys(profile, now)
-            wanted = {
-                (uci_quote(key.key.reveal()), _normal_mac(key.mac) if key.mac else ANY_STATION_MAC, key.vlan or None)
-                for key in keys
-            }
-            written = {
-                (
-                    station.get("key", ""), station.get("mac", ""),
-                    int(station["vid"]) if station.get("vid", "").isdigit() else None,
-                )
-                for station in wireless_state.values()
-                if station.get(".type") == "wifi-station" and station.get(PPSK_IFACE_OPTION) == section
-            }
-            label = active_label(profile, now) if profile is not None else NO_KEY_ACTIVE
-            # With no active key the station holds a random one, new each time.
-            same_keys = wanted == written or label == NO_KEY_ACTIVE
-            if same_keys and label == options.get(PPSK_ACTIVE_OPTION, ""):
-                continue
-            log.info("PPSK v3: keys of SSID section %s changed with profile %s", section, profile_id)
-            lines.extend(stale_ppsk_station_lines(wireless_state, {section}))
-            lines.extend(ppsk_station_lines(section, keys))
-            lines.append(_set("wireless", section, PPSK_ACTIVE_OPTION, label))
-            if written - wanted:
-                kick.append((section, _kick_identity(options)))
-        return lines, kick
-
-    def _add_kick(self, kick: Sequence[tuple[str, str]]) -> dict[str, tuple[int, int, str]]:
-        """Disconnect these sections' clients after the reload; returns the work from before."""
-        before = dict(self._kick)
-        if kick:
-            self._kick_number += 1
-            self._kick.update({section: (self._kick_number, 0, identity) for section, identity in kick})
-        return before
-
-    def _reload(self) -> str:
-        """Reload Wi-Fi, and the network first when that is due.
-
-        Returns the error. What failed stays owed (see ``_retry_reload``).
-        """
-        self._reload_owed = True
-        return self._run_owed_reloads()
-
-    def _run_owed_reloads(self) -> str:
-        errors = []
-        if self._network_reload_owed:
-            result = self._runner.run(["ubus", "call", "network", "reload"])
-            self._network_reload_owed = result.returncode != 0
-            if result.returncode == 0:
-                self._reload_owed = True  # the SSIDs can join the new bridges now
-            else:
-                errors.append(f"network reload failed: {(result.stderr or result.stdout).strip()}")
-        if self._reload_owed:
-            result = self._runner.run(["wifi", "reload"])
-            self._reload_owed = result.returncode != 0
-            if result.returncode != 0:
-                errors.append((result.stderr or result.stdout or "wifi reload failed").strip())
-        self._save_note()
-        if not self._reload_owed:
-            self._start_disconnect()
-        return "; ".join(errors)
-
-    def _start_disconnect(self) -> None:
-        if self._kick and not self._kick_running:
-            # hostapd reads the new keys a moment after the reload returns.
-            self._kick_running = True
-            threading.Thread(
-                target=self._disconnect, args=(dict(self._kick),), name="ppsk-expiry", daemon=True
-            ).start()
-
-    def _retry_reload(self) -> None:
-        if not self._reload_owed and not self._network_reload_owed:
-            self._start_disconnect()  # one that did not work before
-            return
-        error = self._run_owed_reloads()
-        if error:
-            log.warning("Reload after an earlier failure failed again: %s", error)
-        else:
-            log.info("Reload after an earlier failure done")
-
     def _refuse(
         self,
         update: ApplyDeviceConfigurationCommand,
         capabilities: PlatformCapabilities,
         errors: Sequence[str],
     ) -> ReconciliationResult:
-        """Refuse the SET, but first remove SSIDs it refuses for security.
-
-        That is an open SSID, or a portal SSID whose clients skip the portal.
+        """Refuse the SET, but first remove open SSIDs it refuses for security.
 
         Before securityMode was checked, an SSID the agent cannot secure
         (WPA-Enterprise, PPSK, OWE, WPA-Personal without a key) was written as
@@ -545,61 +331,39 @@ class OpenWrtUciAdapter:
         # An open SSID whose MAC authentication is refused would otherwise
         # stay up open with no MAC check.
         controller_host = self._controller_host()
-        wlans = _active_wlans(update, capabilities)
-        insecure = {
+        refused = {
             _wlan_section(wlan)
-            for wlan in wlans
+            for wlan in _active_wlans(update, capabilities)
             if _security_mode_errors(wlan, capabilities, controller_host)
             or mac_auth_errors(wlan, capabilities, portal=wlan.portal.enabled, controller_host=controller_host)
         }
-        portal_on_vlan = {_wlan_section(wlan) for wlan in wlans if _portal_vlan_errors(wlan)}
-        if not insecure and not portal_on_vlan:
+        if not refused:
             return ReconciliationResult(applied=False, changed=False, error=error)
         result = self._runner.run(["uci", "-q", "show", "wireless"])
         if result.returncode != 0:
             log.warning("uci show wireless failed; cannot check refused SSIDs for open sections")
             return ReconciliationResult(applied=False, changed=False, error=error)
         wireless_state = parse_uci_show(result.stdout)
-        stale = sorted(
-            {section for section in insecure if _open_agent_ssid(wireless_state.get(section, {}))}
-            # With a password too: its clients are online with no login page.
-            # One that still works on the portal network stays, also when open.
-            | {section for section in portal_on_vlan if self._bypasses_portal(section, wireless_state)}
-        )
+        stale = sorted(section for section in refused if _open_agent_ssid(wireless_state.get(section, {})))
         if not stale:
             return ReconciliationResult(applied=False, changed=False, error=error)
         lines = [f"delete wireless.{section}" for section in stale]
-        lines.extend(stale_ppsk_station_lines(wireless_state, set(stale)))
         lines.append("commit wireless")
-        self._save_note(wifi=True)
         batch = run_uci_batch(self._runner, lines)
         if batch.returncode != 0:
-            self._note_failed_batch(batch)
             detail = (batch.stderr or batch.stdout or "uci batch failed").strip()
-            log.warning("Could not remove SSID sections %s: %s", ", ".join(stale), detail)
+            log.warning("Could not remove open SSID sections %s: %s", ", ".join(stale), detail)
             return ReconciliationResult(applied=False, changed=False, error=error, command_count=len(lines))
-        log.warning("Removed SSID sections %s: their SSIDs are refused for security", ", ".join(stale))
-        if detail := self._reload():
-            log.warning("wifi reload after removing SSIDs failed: %s", detail)
+        log.warning("Removed open SSID sections %s: their SSIDs are refused for security", ", ".join(stale))
+        reload_result = self._runner.run(["wifi", "reload"])
+        if reload_result.returncode != 0:
+            detail = (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip()
+            log.warning("wifi reload after removing open SSIDs failed: %s", detail)
         return ReconciliationResult(
             applied=False,
             changed=True,
-            error=f"{error}; removed the SSID left by an earlier apply",
+            error=f"{error}; removed the open SSID left by an earlier apply",
             command_count=len(lines),
-        )
-
-    def _bypasses_portal(self, section: str, wireless_state: WirelessState) -> bool:
-        """Whether clients of this SSID land anywhere but on the portal network."""
-        options = wireless_state.get(section, {})
-        if options.get(".type") != "wifi-iface" or options.get("openomada_managed") != "1":
-            return False
-        return (
-            options.get("network") != self._portal_network
-            or _has_dynamic_vlan(options)
-            or any(
-                station.get(".type") == "wifi-station" and station.get(PPSK_IFACE_OPTION) == section and station.get("vid")
-                for station in wireless_state.values()
-            )
         )
 
     def condition_tick(self, decide: Callable[[str, Mapping[str, str]], bool | None]) -> bool:
@@ -623,14 +387,13 @@ class OpenWrtUciAdapter:
             if not lines:
                 return False
             lines.append("commit wireless")
-            self._save_note(wifi=True)
             batch = run_uci_batch(self._runner, lines)
             if batch.returncode != 0:
-                self._note_failed_batch(batch)
                 log.warning("Conditional SSID Broadcast not applied: %s", (batch.stderr or batch.stdout).strip())
                 return False
-            if error := self._reload():
-                log.warning("Conditional SSID Broadcast: %s", error)
+            reload_result = self._runner.run(["wifi", "reload"])
+            if reload_result.returncode != 0:
+                log.warning("Conditional SSID Broadcast: %s", (reload_result.stderr or "wifi reload failed").strip())
             return True
 
     def tick(self) -> ReconciliationResult | None:
@@ -642,7 +405,6 @@ class OpenWrtUciAdapter:
         schedule).
         """
         with self._lock:
-            self._retry_reload()
             return self._tick()
 
     def _tick(self) -> ReconciliationResult | None:
@@ -666,29 +428,29 @@ class OpenWrtUciAdapter:
         if not lines:
             return None
         lines.append("commit wireless")
-        kicked_before = self._add_kick(kick)
-        self._save_note(wifi=True)
         batch = run_uci_batch(self._runner, lines)
         if batch.returncode != 0:
-            if "wireless" not in maybe_committed_configs(batch):
-                self._kick = kicked_before
-            self._note_failed_batch(batch)
             error = (batch.stderr or batch.stdout or "uci batch failed").strip()
             log.warning("WLAN schedule not applied: %s", error)
             return ReconciliationResult(applied=False, changed=False, error=error, command_count=len(lines))
-        if error := self._reload():
+        reload_result = self._runner.run(["wifi", "reload"])
+        if reload_result.returncode != 0:
+            error = (reload_result.stderr or reload_result.stdout or "wifi reload failed").strip()
             log.warning("WLAN schedule: %s", error)
             return ReconciliationResult(applied=False, changed=True, error=error, command_count=len(lines))
+        if kick:
+            # hostapd reads the new keys a moment after the reload returns.
+            threading.Thread(target=self._disconnect, args=(kick,), name="ppsk-expiry", daemon=True).start()
         return ReconciliationResult(applied=True, changed=True, command_count=len(lines))
 
-    def _ppsk_expiry_lines(self, wireless_state: WirelessState, now: datetime, lines: list[str]) -> list[tuple[str, str]]:
+    def _ppsk_expiry_lines(self, wireless_state: WirelessState, now: datetime, lines: list[str]) -> list[str]:
         """Rewrite the PPSK v3 keys of sections whose active keys changed.
 
         Adds the UCI lines to ``lines`` and returns the sections that lost a
         key: their clients are disconnected after the reload.
         """
         assert self._ppsk is not None
-        kick: list[tuple[str, str]] = []
+        kick: list[str] = []
         for section, options in sorted(wireless_state.items()):
             if options.get(".type") != "wifi-iface" or options.get("openomada_managed") != "1":
                 continue
@@ -709,57 +471,19 @@ class OpenWrtUciAdapter:
             before = set(written.split(",")) - {"", NO_KEY_ACTIVE}
             after = set(label.split(",")) - {NO_KEY_ACTIVE}
             if before - after:
-                kick.append((section, _kick_identity(options)))
+                kick.append(section)
         return kick
 
-    def _disconnect(self, kick: dict[str, tuple[int, int, str]]) -> None:
-        done: set[str] = set()
-        try:
-            self._sleep(PPSK_DISCONNECT_DELAY_SECONDS)
-            # Without the lock: a slow hostapd must not hold up the session.
-            shown = self._runner.run(["uci", "-q", "show", "wireless"])
-            status = self._runner.run(["ubus", "call", "network.wireless", "status"])
-            if shown.returncode != 0 or status.returncode != 0:
-                log.warning("PPSK v3: could not list the Wi-Fi interfaces to disconnect expired clients")
-                return
-            wireless_state = parse_uci_show(shown.stdout)
-            ifnames = section_ifnames(status.stdout)
-            count = 0
-            for section, (_, _, identity) in sorted(kick.items()):
-                if _kick_identity(wireless_state.get(section, {})) != identity:
-                    done.add(section)  # another SSID is there now
-                    continue
-                names = ifnames.get(section, ())
-                disconnected = disconnect_clients(self._runner, names) if names else None
-                if disconnected is not None:
-                    done.add(section)
-                    count += disconnected
-            log.info("PPSK v3: disconnected %d client(s) after a key expired; clients with a valid key join again", count)
-        finally:
-            self._disconnect_done(kick, done)
-
-    def _disconnect_done(self, kick: dict[str, tuple[int, int, str]], done: set[str]) -> None:
-        """Keep the sections that did not work for the next tick, a few times.
-
-        An SSID that is off has no interface and no clients, so it is given up.
-        A key that expired meanwhile is new work, which stays.
-        """
-        with self._lock:
-            self._kick_running = False
-            for section, (number, tries, identity) in kick.items():
-                if self._kick.get(section) != (number, tries, identity):
-                    continue
-                if section in done:
-                    del self._kick[section]
-                elif tries + 1 >= PPSK_DISCONNECT_TRIES:
-                    log.warning("PPSK v3: gave up disconnecting the clients of %s", section)
-                    del self._kick[section]
-                else:
-                    self._kick[section] = (number, tries + 1, identity)
-            self._save_note()
-            if any(number > max(old for old, *_ in kick.values()) for number, *_ in self._kick.values()):
-                if not self._reload_owed:
-                    self._start_disconnect()
+    def _disconnect(self, sections: list[str]) -> None:
+        self._sleep(PPSK_DISCONNECT_DELAY_SECONDS)
+        status = self._runner.run(["ubus", "call", "network.wireless", "status"])
+        if status.returncode != 0:
+            log.warning("PPSK v3: could not list the Wi-Fi interfaces to disconnect expired clients")
+            return
+        ifnames = section_ifnames(status.stdout)
+        names = [name for section in sections for name in ifnames.get(section, ())]
+        count = disconnect_clients(self._runner, names)
+        log.info("PPSK v3: disconnected %d client(s) after a key expired; clients with a valid key join again", count)
 
     def _commit_state(self, mac_filter: MacFilterState, schedule: ScheduleState) -> None:
         if mac_filter == self._mac_filter and schedule == self._schedule:
@@ -789,17 +513,6 @@ class OpenWrtUciAdapter:
         if result.returncode != 0:
             return {}
         return parse_uci_show(result.stdout, "network")
-
-    def portal_ssid_network(self) -> str:
-        """The network a portal SSID joins, as ``build_uci_batch`` picks it."""
-        if self._portal_network:
-            return self._portal_network
-        network = self._runner.run(["uci", "-q", "show", "network"])
-        wireless = self._runner.run(["uci", "-q", "show", "wireless"])
-        return untagged_network(
-            parse_uci_show(network.stdout, "network") if network.returncode == 0 else {},
-            parse_uci_show(wireless.stdout) if wireless.returncode == 0 else {},
-        )
 
     def _wireless_state(self, update: ApplyDeviceConfigurationCommand) -> WirelessState | None:
         """Read ``wireless`` sections when radios or SSIDs are involved."""
@@ -878,7 +591,6 @@ def validate_update(
             errors.append("SSID VLAN requested but platform capability is disabled")
         errors.extend(_vlan_pool_errors(wlan, capabilities))
         errors.extend(_dynamic_vlan_errors(wlan, capabilities))
-        errors.extend(_portal_vlan_errors(wlan))
         option82 = wlan.vlan.dhcp_option82
         if option82 is not None and option82.enabled:
             if not capabilities.supports_option82:
@@ -949,25 +661,6 @@ def _vlan_pool_errors(wlan: WirelessNetwork, capabilities: PlatformCapabilities)
     if _owe_transition(wlan, capabilities):
         return [f"SSID {wlan.name!r}: a VLAN pool together with OWE transition is not supported"]
     return []
-
-
-def _portal_vlan_errors(wlan: WirelessNetwork) -> list[str]:
-    """Refuse a portal SSID whose clients would land on a VLAN.
-
-    openNDS only listens on the portal network. A client on a VLAN bridge
-    never meets it, so it would be online with no login page.
-    """
-    if not wlan.portal.enabled:
-        return []
-    if wlan.vlan.vlan_id is not None:
-        source = f"VLAN {wlan.vlan.vlan_id}"
-    elif _dynamic_vlan(wlan) and wlan.security.security_mode != SECURITY_PPSK_WITHOUT_RADIUS:
-        source = "a VLAN from RADIUS"
-    elif any(key.vlan for key in wlan.security.ppsk_keys):
-        source = "a VLAN on a PPSK key"
-    else:
-        return []
-    return [f"SSID {wlan.name!r}: {source} together with a portal is not supported"]
 
 
 def _asks_radius_about_mac(options: Mapping[str, str]) -> bool:
@@ -1221,15 +914,6 @@ def _load_wireless_state(state_file: Path | None) -> tuple[MacFilterState, Sched
     except (KeyError, ValueError, TypeError, AttributeError) as exc:
         log.warning("Ignoring unreadable WLAN schedule state in %s: %s", state_file, exc)
     return mac_filter, schedule
-
-
-def _has_dynamic_vlan(options: Mapping[str, str]) -> bool:
-    return options.get("dynamic_vlan", "0") != "0" or "dynamic_vlan=1" in options.get("hostapd_bss_options", "")
-
-
-def _kick_identity(options: Mapping[str, str]) -> str:
-    """Which SSID and PPSK profile a section holds: another SSID can take its place."""
-    return f"{options.get('openomada_ssid_id', '')}/{options.get(PPSK_PROFILE_OPTION, '')}"
 
 
 def _managed_ssid_sections(wireless_state: WirelessState) -> tuple[tuple[str, int | None, int], ...]:
