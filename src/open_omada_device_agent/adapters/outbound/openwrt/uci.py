@@ -815,6 +815,17 @@ class OpenWrtUciAdapter:
             return {}
         return parse_uci_show(result.stdout, "network")
 
+    def portal_ssid_network(self) -> str:
+        """The network a portal SSID joins, as ``build_uci_batch`` picks it."""
+        if self._portal_network:
+            return self._portal_network
+        network = self._runner.run(["uci", "-q", "show", "network"])
+        wireless = self._runner.run(["uci", "-q", "show", "wireless"])
+        return untagged_network(
+            parse_uci_show(network.stdout, "network") if network.returncode == 0 else {},
+            parse_uci_show(wireless.stdout) if wireless.returncode == 0 else {},
+        )
+
     def _wireless_state(self, update: ApplyDeviceConfigurationCommand) -> WirelessState | None:
         """Read ``wireless`` sections when radios or SSIDs are involved."""
         if not (update.radios or update.radio_advanced or update.wlans or update.wlans_off or update.wlan_bands or update.mac_filter or update.schedule):

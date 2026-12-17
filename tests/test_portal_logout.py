@@ -386,3 +386,87 @@ def test_a_request_sent_a_byte_at_a_time_is_cut_off(monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+
+
+class _FailingServices(FakeRunner):
+    """UCI works; the services named in ``failing`` do not reload."""
+
+    def __init__(self, *failing: str) -> None:
+        super().__init__()
+        self.failing = set(failing)
+
+    def run(self, args, input_text=None):
+        result = super().run(args, input_text=input_text)
+        if args[0].startswith("/etc/init.d/") and args[0].rsplit("/", 1)[1] in self.failing:
+            return CommandResult(1, "", "busy")
+        return result
+
+    def count(self, service: str) -> int:
+        return sum(args[0] == f"/etc/init.d/{service}" for args, _ in self.calls)
+
+
+@pytest.fixture
+def no_listener(monkeypatch):
+    class Server:
+        def __init__(self, *args):
+            pass
+
+        def serve_forever(self):
+            pass
+
+    monkeypatch.setattr(portal_logout, "_LogoutServer", Server)
+
+
+@pytest.mark.parametrize("service", ["firewall", "dnsmasq", "opennds"])
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_service_that_did_not_read_its_config_is_tried_again(tmp_path, no_listener, service, restarted):
+    runner = _FailingServices(service)
+    note = tmp_path / "run" / "logout.json"
+    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC, reload_note=note)
+    assert not logout.start("br-guest", "guest").applied
+    if restarted:
+        logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC, reload_note=note)
+    assert not logout.start("br-guest", "guest").applied  # UCI has it already, the service does not
+
+    runner.failing.clear()
+    assert logout.start("br-guest", "guest").applied
+    assert runner.count(service) == 3
+    assert not note.exists()
+    assert logout.start("br-guest", "guest").applied
+    assert runner.count(service) == 3  # no more than needed: an openNDS restart logs guests out
+
+
+def test_a_domain_change_dnsmasq_did_not_read_is_tried_again(no_listener):
+    runner = _FailingServices()
+    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
+    assert logout.start("br-guest", "guest").applied
+    runner.failing.add("dnsmasq")
+    change = parse_config_body({"configVersionInc": 1, "controllerSetting": {"logoutDomain": "logout.example.test"}})
+    caps = PlatformCapabilities("openwrt")
+    assert not logout.reconcile(change, caps).applied
+    assert not logout.reconcile(change, caps).applied  # the same domain again is no success yet
+    runner.failing.clear()
+    logout.tick()
+    count = runner.count("dnsmasq")
+    assert logout.reconcile(change, caps).applied
+    logout.tick()
+    assert runner.count("dnsmasq") == count
+
+
+@pytest.mark.parametrize("readable", [True, False])
+def test_a_logout_config_that_was_not_saved_owes_no_reload(tmp_path, no_listener, readable):
+    class Full(FakeRunner):
+        def run(self, args, input_text=None):
+            if args == ["uci", "-q", "show", "opennds"]:
+                return CommandResult(0, "opennds.cfg01=opennds\n") if readable else CommandResult(1)
+            if args[:3] == ["uci", "-q", "batch"]:
+                self.calls.append((list(args), input_text))
+                return CommandResult(1, "", "no space")
+            return super().run(args, input_text=input_text)
+
+    note = tmp_path / "run" / "logout.json"
+    logout = OpenWrtPortalLogout(Full(), ap_mac=AP_MAC, reload_note=note)
+    assert "no space" in logout.start("br-guest", "guest").error
+    # When nobody can tell, a restart too many is the safer choice.
+    assert logout._owed == (set() if readable else {"opennds"})
+    assert note.exists() is not readable

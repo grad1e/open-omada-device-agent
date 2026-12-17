@@ -322,7 +322,7 @@ def test_portal_runtime_preflight_passes_without_a_portal_ssid():
 def test_portal_runtime_preflight_passes_with_opennds_on_a_guest_bridge():
     update = parse_config_body({"ssid_2G": {"ssid": [{"ssidName": "guest", "portal": True}]}})
 
-    error = OpenWrtPortalRuntime(RecordingRunner(), interface="", portal_network="guest").preflight(
+    error = OpenWrtPortalRuntime(RecordingRunner(), interface="", ssid_network=lambda: "guest").preflight(
         update,
         _caps(has_opennds=True, has_nft=False),
     )
@@ -334,8 +334,8 @@ def test_portal_ssid_on_another_bridge_than_opennds_is_refused():
     # openNDS was set up by hand on a guest bridge, but no portal network is
     # set: the SSID would join the LAN, and openNDS would never see a client.
     update = parse_config_body({"ssid_2G": {"ssid": [{"ssidName": "guest", "portal": True}]}})
-    for network, bridge in (("", "br-lan"), ("other", "an unknown bridge")):
-        error = OpenWrtPortalRuntime(RecordingRunner(), interface="", portal_network=network).preflight(
+    for network, bridge in (("lan", "br-lan"), ("other", "an unknown bridge")):
+        error = OpenWrtPortalRuntime(RecordingRunner(), interface="", ssid_network=lambda network=network: network).preflight(
             update, _caps(has_opennds=True, has_nft=False)
         )
         assert bridge in error and "openNDS works on br-guest" in error

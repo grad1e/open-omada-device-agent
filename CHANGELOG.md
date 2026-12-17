@@ -196,6 +196,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- Guest Log Out works after a firewall, dnsmasq or openNDS reload that failed.
+  Before, the agent took it as done the next time and Log Out stayed broken.
+- With a management VLAN and no guest network, the check of a portal SSID looks
+  at the network the SSID really joins.
 - When the agent cannot tell if a Wi-Fi change was saved, it waits with the
   PPSK profiles until it can. Before, it could use profiles that were not saved
   or lose ones that were.

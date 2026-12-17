@@ -37,7 +37,8 @@ from ....shared.domain import MacAddress
 from .command_runner import CommandRunner, SubprocessRunner
 from .guest_guard import LOGOUT_PORT, users_to_router_lines
 from .opennds import OpenNdsPortalAdapter
-from .uci_batch import run_uci_batch
+from .owed_reload import OwedReloadNote
+from .uci_batch import maybe_committed_configs, run_uci_batch
 
 log = logging.getLogger("open_omada.portal_logout")
 
@@ -259,6 +260,13 @@ def _hang_up(request: socket.socket) -> None:
         pass  # already closed
 
 
+_SERVICES = {
+    "firewall": ("/etc/init.d/firewall", "reload"),
+    "dnsmasq": ("/etc/init.d/dnsmasq", "reload"),
+    "opennds": ("/etc/init.d/opennds", "restart"),
+}
+
+
 class OpenWrtPortalLogout:
     """Command port: keeps guest tokens and the logout domain's DNS record."""
 
@@ -271,7 +279,14 @@ class OpenWrtPortalLogout:
         controller_host: Callable[[], str | None] = lambda: None,
         portal_ports: Callable[[], tuple[int | None, int | None]] = lambda: (None, None),
         arp_table: str = ARP_TABLE,
+        reload_note: Path | None = None,
     ) -> None:
+        # Services that must still read their new config: name -> True. Kept
+        # over an agent restart, when UCI already has what is wanted.
+        self._note = OwedReloadNote(reload_note)
+        self._owed = {name for name, due in self._note.load().items() if due and name in _SERVICES}
+        # The start runs on its own thread, SETs on the session thread.
+        self._lock = threading.RLock()
         self._runner = runner or SubprocessRunner()
         self.tokens = tokens or PortalLogoutTokens()
         self._ap_mac = ap_mac
@@ -292,6 +307,10 @@ class OpenWrtPortalLogout:
 
     def start(self, gateway_interface: str, zone: str) -> PortalLogoutResult:
         """Set up DNS, firewall and openNDS for the guest network, then listen."""
+        with self._lock:
+            return self._start(gateway_interface, zone)
+
+    def _start(self, gateway_interface: str, zone: str) -> PortalLogoutResult:
         gateway = interface_ipv4(self._runner, gateway_interface)
         if gateway is None:
             return PortalLogoutResult(
@@ -338,12 +357,53 @@ class OpenWrtPortalLogout:
     ) -> PortalLogoutResult:
         self.tokens.record(update)
         domain = update.portal_logout_domain
-        if domain is None or domain == self._domain:
+        if domain is None:
             return PortalLogoutResult(applied=True)
-        self._domain = domain
-        if self._gateway is None:
-            return PortalLogoutResult(applied=True)
-        return self._ensure_dns(self._gateway)
+        with self._lock:
+            if domain == self._domain and "dnsmasq" not in self._owed:
+                return PortalLogoutResult(applied=True)
+            self._domain = domain
+            if self._gateway is None:
+                return PortalLogoutResult(applied=True)
+            return self._ensure_dns(self._gateway)
+
+    def tick(self) -> None:
+        """Run a reload that failed again; called about once a minute."""
+        with self._lock:
+            if self._server is None:
+                return  # start() is tried again by itself
+            for service in sorted(self._owed):
+                if error := self._run_service(service).error:
+                    log.warning("Guest Log Out: %s", error)
+
+    def _save_and_run(self, lines: list[str], service: str) -> PortalLogoutResult:
+        """Save ``lines`` and let the service read them; only the service when there are none."""
+        if not lines:
+            return self._run_service(service) if service in self._owed else PortalLogoutResult(applied=True)
+        due = service in self._owed
+        self._owe(service, True)  # before the commit, in case the agent stops after it
+        result = run_uci_batch(self._runner, lines)
+        if result.returncode != 0:
+            if not due and not maybe_committed_configs(result):
+                self._owe(service, False)
+            return PortalLogoutResult(
+                applied=False, error=(result.stderr or result.stdout or "uci batch failed").strip()
+            )
+        return self._run_service(service)
+
+    def _run_service(self, service: str) -> PortalLogoutResult:
+        command = _SERVICES[service]
+        done = self._runner.run(list(command))
+        if done.returncode != 0:
+            return PortalLogoutResult(
+                applied=False, changed=True, error=(done.stderr or done.stdout or f"{command[0]} failed").strip()
+            )
+        self._owe(service, False)
+        return PortalLogoutResult(applied=True, changed=True)
+
+    def _owe(self, service: str, due: bool) -> None:
+        (self._owed.add if due else self._owed.discard)(service)
+        self._note.save({name: True for name in sorted(self._owed)})
 
     def _ensure_firewall(self, gateway: str, zone: str) -> PortalLogoutResult:
         wanted = {
@@ -362,7 +422,7 @@ class OpenWrtPortalLogout:
             f"firewall.{FIREWALL_REDIRECT_SECTION}.dest_port": str(LOGOUT_PORT),
             f"firewall.{FIREWALL_REDIRECT_SECTION}.target": "DNAT",
         }
-        return self._ensure_options("firewall", wanted, ("/etc/init.d/firewall", "reload"))
+        return self._ensure_options("firewall", wanted, "firewall")
 
     def _ensure_dns(self, gateway: str) -> PortalLogoutResult:
         wanted = {
@@ -370,7 +430,7 @@ class OpenWrtPortalLogout:
             f"dhcp.{DNS_SECTION}.name": self._domain,
             f"dhcp.{DNS_SECTION}.ip": gateway,
         }
-        return self._ensure_options("dhcp", wanted, ("/etc/init.d/dnsmasq", "reload"))
+        return self._ensure_options("dhcp", wanted, "dnsmasq")
 
     def _ensure_opennds(self) -> PortalLogoutResult:
         path = "opennds.@opennds[0].users_to_router"
@@ -378,49 +438,23 @@ class OpenWrtPortalLogout:
         # DNS and DHCP plus the logout port, never SSH or HTTPS (see
         # ``guest_guard``). An empty list would mean openNDS's defaults.
         lines = users_to_router_lines(path, listed, (OPENNDS_LOGOUT_RULE,))
-        if not lines:
-            return PortalLogoutResult(applied=True)
-        lines.append("commit opennds")
-        result = run_uci_batch(self._runner, lines)
-        if result.returncode != 0:
-            return PortalLogoutResult(
-                applied=False, error=(result.stderr or result.stdout or "uci batch failed").strip()
-            )
+        if lines:
+            lines.append("commit opennds")
         # A restart logs every guest out (Inferred), so this runs once, when
         # the rule is first added.
-        restart = self._runner.run(["/etc/init.d/opennds", "restart"])
-        if restart.returncode != 0:
-            return PortalLogoutResult(
-                applied=False,
-                changed=True,
-                error=(restart.stderr or restart.stdout or "openNDS restart failed").strip(),
-            )
-        return PortalLogoutResult(applied=True, changed=True)
+        return self._save_and_run(lines, "opennds")
 
     def _ensure_options(
-        self, config: str, wanted: dict[str, str], reload: tuple[str, ...]
+        self, config: str, wanted: dict[str, str], service: str
     ) -> PortalLogoutResult:
         lines = []
         for path, value in wanted.items():
             current = self._runner.run(["uci", "-q", "get", path])
             if current.returncode != 0 or current.stdout.strip() != value:
                 lines.append(f"set {path}='{value}'")
-        if not lines:
-            return PortalLogoutResult(applied=True)
-        lines.append(f"commit {config}")
-        result = run_uci_batch(self._runner, lines)
-        if result.returncode != 0:
-            return PortalLogoutResult(
-                applied=False, error=(result.stderr or result.stdout or "uci batch failed").strip()
-            )
-        reloaded = self._runner.run(list(reload))
-        if reloaded.returncode != 0:
-            return PortalLogoutResult(
-                applied=False,
-                changed=True,
-                error=(reloaded.stderr or reloaded.stdout or f"{reload[0]} failed").strip(),
-            )
-        return PortalLogoutResult(applied=True, changed=True)
+        if lines:
+            lines.append(f"commit {config}")
+        return self._save_and_run(lines, service)
 
 
 def interface_ipv4(runner: CommandRunner, interface: str) -> str | None:
