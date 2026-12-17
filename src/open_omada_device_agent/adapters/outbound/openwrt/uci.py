@@ -177,12 +177,12 @@ class OpenWrtUciAdapter:
     ) -> ReconciliationResult:
         with self._lock:
             self._settle_interrupted_profiles()
-            if self._ppsk is not None and self._ppsk.interrupted is not None and update.ppsk_profiles is not None:
+            if self._ppsk is not None and not self._ppsk.accepts(update.ppsk_profiles):
                 # Taking new profiles would lose the ones that may be in use.
                 return ReconciliationResult(
                     applied=False,
                     changed=False,
-                    error="cannot read the wireless config to finish an earlier PPSK change; send this one again later",
+                    error="an earlier PPSK change is not finished; send this one again later",
                 )
             profiles = self._ppsk.profiles if self._ppsk is not None else {}
             self._ppsk_before = profiles
@@ -219,7 +219,8 @@ class OpenWrtUciAdapter:
             capabilities,
             self._controller_host(),
         )
-        errors = (*errors, *self._installed_profile_errors(update, capabilities))
+        profile_errors, installed = self._installed_profile_errors(update, capabilities)
+        errors = (*errors, *profile_errors)
         for wlan in update.wlans:
             log.info(
                 "SSID %s %s security: pskVer=%s pskCipher=%s pmfMode=%s 802.11r=%s mobilityDomain=%s"
@@ -312,7 +313,7 @@ class OpenWrtUciAdapter:
             device_name=self._device_name,
             controller_host=self._controller_host(),
         )
-        profile_lines, kick = self._installed_profile_lines(update)
+        profile_lines, kick = self._installed_profile_lines(update, installed)
         if profile_lines:
             batch = [*(line for line in batch if line != "commit wireless"), *profile_lines, "commit wireless"]
         if not batch:
@@ -393,13 +394,14 @@ class OpenWrtUciAdapter:
 
     def _installed_profile_errors(
         self, update: ApplyDeviceConfigurationCommand, capabilities: PlatformCapabilities
-    ) -> tuple[str, ...]:
+    ) -> tuple[tuple[str, ...], WirelessState]:
         """Check new PPSK profiles against SSIDs that are not in this SET.
 
         The expiry check would write the keys later without the SSID's checks.
+        Returns the wireless config too, when a profile changed.
         """
         if self._ppsk is None or update.ppsk_profiles is None or update.wlan_lists_complete:
-            return ()
+            return (), {}
         refused: dict[str, list[str]] = {}
         on_vlan = set()
         for profile in update.ppsk_profiles.profiles:
@@ -411,13 +413,14 @@ class OpenWrtUciAdapter:
                 on_vlan.add(str(profile.profile_id))
         # Which SSIDs use a profile that changed is only in the wireless config.
         if not refused and self._ppsk.profiles == self._ppsk_before:
-            return ()
+            return (), {}
         result = self._runner.run(["uci", "-q", "show", "wireless"])
         if result.returncode != 0:
-            return ("cannot read the wireless config; refusing PPSK profiles that cannot be checked against its SSIDs",)
+            return ("cannot read the wireless config; refusing PPSK profiles that cannot be checked against its SSIDs",), {}
+        wireless_state = parse_uci_show(result.stdout)
         sent = {_wlan_section(wlan) for wlan in (*update.wlans, *update.wlans_off)}
         found = []
-        for section, options in sorted(parse_uci_show(result.stdout).items()):
+        for section, options in sorted(wireless_state.items()):
             profile_id = options.get(PPSK_PROFILE_OPTION, "")
             if section in sent or options.get("openomada_managed") != "1" or not profile_id:
                 continue
@@ -426,23 +429,21 @@ class OpenWrtUciAdapter:
                 found.append(f"SSID section {section}: a VLAN on a PPSK key together with a portal is not supported")
             elif profile_id in on_vlan and not _has_dynamic_vlan(options):
                 found.append(f"SSID section {section}: a VLAN on a PPSK key needs the SSID in the same change")
-        return tuple(found)
+        return tuple(found), wireless_state
 
-    def _installed_profile_lines(self, update: ApplyDeviceConfigurationCommand) -> tuple[list[str], list[tuple[str, str]]]:
+    def _installed_profile_lines(
+        self, update: ApplyDeviceConfigurationCommand, wireless_state: WirelessState
+    ) -> tuple[list[str], list[tuple[str, str]]]:
         """Write changed PPSK profiles to SSIDs that are not in this SET.
 
         Without this a key the controller replaced would work until it sends
         the SSID again. Returns the lines, and the sections that lost a key.
         A profile that is gone leaves its SSIDs with no key a client knows.
         """
-        if self._ppsk is None or update.ppsk_profiles is None or update.wlan_lists_complete:
+        if self._ppsk is None or not wireless_state:
             return [], []
         before, after = self._ppsk_before, self._ppsk.profiles
         changed = {str(number) for number in {*before, *after} if before.get(number) != after.get(number)}
-        if not changed:
-            return [], []
-        # Readable: _installed_profile_errors has read it too.
-        wireless_state = parse_uci_show(self._runner.run(["uci", "-q", "show", "wireless"]).stdout)
         sent = {_wlan_section(wlan) for wlan in (*update.wlans, *update.wlans_off)}
         now = self._clock()
         lines: list[str] = []
@@ -741,26 +742,24 @@ class OpenWrtUciAdapter:
         done: set[str] = set()
         try:
             self._sleep(PPSK_DISCONNECT_DELAY_SECONDS)
-            with self._lock:  # no SET changes the SSIDs meanwhile
-                shown = self._runner.run(["uci", "-q", "show", "wireless"])
-                status = self._runner.run(["ubus", "call", "network.wireless", "status"])
-                if shown.returncode != 0 or status.returncode != 0:
-                    log.warning("PPSK v3: could not list the Wi-Fi interfaces to disconnect expired clients")
-                    return
-                wireless_state = parse_uci_show(shown.stdout)
-                ifnames = section_ifnames(status.stdout)
-                count = 0
-                for section, entry in sorted(kick.items()):
-                    if self._kick.get(section) != entry:
-                        continue  # newer work, with its own round
-                    if _kick_identity(wireless_state.get(section, {})) != entry[2]:
-                        done.add(section)  # another SSID is there now
-                        continue
-                    names = ifnames.get(section, ())
-                    disconnected = disconnect_clients(self._runner, names) if names else None
-                    if disconnected is not None:
-                        done.add(section)
-                        count += disconnected
+            # Without the lock: a slow hostapd must not hold up the session.
+            shown = self._runner.run(["uci", "-q", "show", "wireless"])
+            status = self._runner.run(["ubus", "call", "network.wireless", "status"])
+            if shown.returncode != 0 or status.returncode != 0:
+                log.warning("PPSK v3: could not list the Wi-Fi interfaces to disconnect expired clients")
+                return
+            wireless_state = parse_uci_show(shown.stdout)
+            ifnames = section_ifnames(status.stdout)
+            count = 0
+            for section, (_, _, identity) in sorted(kick.items()):
+                if _kick_identity(wireless_state.get(section, {})) != identity:
+                    done.add(section)  # another SSID is there now
+                    continue
+                names = ifnames.get(section, ())
+                disconnected = disconnect_clients(self._runner, names) if names else None
+                if disconnected is not None:
+                    done.add(section)
+                    count += disconnected
             log.info("PPSK v3: disconnected %d client(s) after a key expired; clients with a valid key join again", count)
         finally:
             self._disconnect_done(kick, done)

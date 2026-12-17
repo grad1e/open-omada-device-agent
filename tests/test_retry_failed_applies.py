@@ -605,3 +605,62 @@ def test_a_profile_alone_with_no_active_key_writes_nothing_again(tmp_path):
     result = adapter.reconcile(_profile_alone(_psk(KEY_A, DAILY, down=2000, up=2000)), _caps())
     assert result.applied and not result.changed
     assert runner.count(WIFI_RELOAD) == 0
+
+
+def test_a_second_profile_change_waits_until_the_first_is_saved(tmp_path, monkeypatch):
+    runner = _Uci()
+    state = tmp_path / "ppsk.json"
+    store = PpskProfileStore(state, clock=lambda: MORNING)
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
+
+    real = PpskProfileStore._save
+    monkeypatch.setattr(
+        PpskProfileStore, "_save", lambda self, path, **kw: path != state and real(self, path, **kw)
+    )
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_B)])), _caps()).applied
+    result = adapter.reconcile(parse_config_body(_body([_psk("made-up-key-three")])), _caps())
+    assert not result.applied and "earlier PPSK change" in result.error
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_B)])), _caps()).applied  # a full sync goes on
+
+    monkeypatch.setattr(PpskProfileStore, "_save", real)
+    later = PpskProfileStore(state, clock=lambda: MORNING)  # the agent was stopped here
+    OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=later).tick()
+    assert _first_key(later) == KEY_B
+
+
+def test_the_config_is_read_once_for_a_profile_alone(tmp_path):
+    class Once(FlakyRunner):
+        shows = 0
+
+        def run(self, args, *, input_text=None):
+            if tuple(args) == ("uci", "-q", "show", "wireless"):
+                self.shows += 1
+                if self.shows == 2:
+                    return CommandResult(1, "", "")
+            return super().run(args, input_text=input_text)
+
+    store, result, (batch,) = _alone_after(tmp_path, _profile_alone(_psk(KEY_B)), Once(_installed(KEY_A), STATUS))
+    assert result.applied and KEY_B in batch
+
+
+def test_a_slow_hostapd_does_not_hold_up_the_session():
+    lock_free = []
+
+    def take_lock():
+        lock_free.append(adapter._lock.acquire(timeout=1))
+        if lock_free[-1]:
+            adapter._lock.release()
+
+    class Slow(FlakyRunner):
+        def run(self, args, *, input_text=None):
+            if args[0] == "ubus" and "hostapd" in args[2]:
+                thread = threading.Thread(target=take_lock)
+                thread.start()
+                thread.join()
+            return super().run(args, input_text=input_text)
+
+    adapter = OpenWrtUciAdapter(Slow(_section_show("0"), STATUS, {"02:aa:bb:cc:dd:01": {}}), sleep=lambda _: None)
+    adapter._kick = {SECTION: (1, 0, WHO)}
+    adapter._disconnect(dict(adapter._kick))
+    assert lock_free[0] is True

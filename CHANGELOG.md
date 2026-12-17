@@ -202,7 +202,7 @@ All notable changes to this project are documented in this file.
   at the network the SSID really joins.
 - When the agent cannot tell if a Wi-Fi change was saved, it waits with the
   PPSK profiles until it can. Before, it could use profiles that were not saved
-  or lose ones that were.
+  or lose ones that were. It takes one profile change at a time.
 - A PPSK key the controller replaces or deletes stops working at once, also
   when the SSID is not in the same change.
 - Clients of a new SSID are not disconnected for an expired key of the SSID
@@ -212,12 +212,13 @@ All notable changes to this project are documented in this file.
   of the old and the new config when the controller answered.
 - A slow `uci` can no longer save the new address after the rollback.
 - A network reload that hangs after a rollback no longer blocks new IP
-  settings from the controller.
+  settings from the controller. A Wi-Fi reload that is due stays due until it
+  works.
 - The agent does not use a fallback address record that another user made.
 - PPSK profiles also stay in step after a stop when no key is active or only
   the rate limits changed.
-- When saving is stopped halfway, the agent finds out which settings were
-  saved, and leaves no half-made change behind.
+- When saving is stopped halfway or cannot be checked, the setting counts as
+  failed, and the agent leaves no half-made change behind.
 - A failed save that stored the network settings but not the Wi-Fi settings
   still runs the network reload, also after an agent restart. An IPv6 reload
   that is due no longer waits for the controller.
