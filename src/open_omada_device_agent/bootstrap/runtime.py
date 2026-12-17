@@ -310,6 +310,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     if capabilities.supports_wlan_config:
         # WLAN schedules and PPSK key expiry keep running while the controller is away.
         WlanScheduleWatch(wireless.tick).start()
+    if capabilities.supports_ipv6_settings:
+        # Runs a network reload that is due while the controller is away too:
+        # the AP may need it to reach the controller.
+        WlanScheduleWatch(ipv6_settings.tick).start()
     if capabilities.supports_ssid_condition:
         # Conditional SSID Broadcast; keeps checking while the controller is away.
         SsidConditionWatch(wireless.condition_tick, controller_up=CONTROLLER_LINK.up).start()
@@ -415,7 +419,10 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                 url_filter,
             ),
             allow_ack_only_config=settings.lab_ack_control_plane_config,
-            background_ticks=(wireless,) if capabilities.supports_wlan_config else (),
+            background_ticks=(
+                *((wireless,) if capabilities.supports_wlan_config else ()),
+                *((ipv6_settings,) if capabilities.supports_ipv6_settings else ()),
+            ),
         ),
         inform=InformAssembler(
             device_info=profile.device_info,

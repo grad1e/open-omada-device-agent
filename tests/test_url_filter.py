@@ -223,9 +223,26 @@ def test_stale_instances_are_found_by_command_line(tmp_path, monkeypatch):
         (tmp_path / str(pid)).rmdir()
 
     monkeypatch.setattr(url_filter.os, "kill", kill)
-    assert url_filter.stale_instances(tmp_path) == {100: 5354}
-    assert url_filter.stop_stale_instances((100,), tmp_path) == 1
+    assert url_filter.stale_instances(tmp_path) == {100: (5354, "")}
+    assert url_filter.stop_stale_instances({100: (5354, "")}, tmp_path) == 1
     assert killed == [100]
+
+
+@pytest.mark.parametrize("reused_by", ["another program", "a newer instance"])
+def test_a_reused_pid_is_not_stopped(tmp_path, monkeypatch, reused_by):
+    from open_omada_device_agent.adapters.outbound.openwrt import url_filter
+
+    killed = _left_by_an_earlier_run(tmp_path, monkeypatch)
+    entry = tmp_path / "proc" / "100"
+    stat = "100 (dns masq) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {} 1 1"
+    (entry / "stat").write_text(stat.format(500))
+    stale = url_filter.stale_instances(tmp_path / "proc")
+    assert stale == {100: (5354, "500")}
+    (entry / "stat").write_text(stat.format(900))
+    if reused_by == "another program":
+        (entry / "cmdline").write_bytes(b"/usr/sbin/dropbear\0-F\0")
+    assert url_filter.stop_stale_instances(stale, tmp_path / "proc") == 0
+    assert killed == []
 
 
 def _left_by_an_earlier_run(tmp_path, monkeypatch):

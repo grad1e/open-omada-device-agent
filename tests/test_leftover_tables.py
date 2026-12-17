@@ -71,3 +71,28 @@ def test_startup_removes_the_tables_of_features_that_are_off(monkeypatch):
     assert stopped == []  # its redirects may still be there
     tables_gone[0] = True
     assert job() and stopped == [True]
+
+
+def test_startup_retries_the_ipv6_reload_itself_and_tells_the_portal_its_network(monkeypatch):
+    ticks, portal = [], []
+
+    class Watch:
+        def __init__(self, tick):
+            ticks.append(tick.__self__)
+
+        def start(self):
+            pass
+
+    caps = PlatformCapabilities("openwrt", supports_ipv6_settings=True)
+    monkeypatch.setattr(runtime, "detect_platform_capabilities", lambda **_: caps)
+    monkeypatch.setattr(runtime, "WlanScheduleWatch", Watch)
+    monkeypatch.setattr(runtime.OpenWrtStartupBootstrap, "portal_network", lambda _self: "guest")
+    monkeypatch.setattr(runtime, "OpenWrtPortalRuntime", lambda **kwargs: portal.append(kwargs))
+    runtime.build_runtime.cache_clear()
+    agent = runtime.build_runtime(AgentSettings.from_environment())
+    runtime.build_runtime.cache_clear()
+
+    (ipv6,) = ticks  # runs without a controller session
+    assert isinstance(ipv6, runtime.OpenWrtIpv6Settings)
+    assert ipv6 in agent.configuration._background_ticks
+    assert portal[0]["portal_network"] == "guest"

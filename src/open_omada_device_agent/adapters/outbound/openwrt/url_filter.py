@@ -149,9 +149,9 @@ class OpenWrtUrlFilter:
         self._loaded: str | None = ""
         self._loaded_devices: tuple[tuple[str, str], ...] | None = None
         self._lock = threading.Lock()
-        # Instances an earlier agent run left: pid -> port. None: not looked
-        # for yet. They stay until nothing is redirected to them.
-        self._stale: dict[int, int] | None = None
+        # Instances an earlier agent run left: pid -> (port, start time).
+        # None: not looked for yet. They stay until nothing is redirected to them.
+        self._stale: dict[int, tuple[int, str]] | None = None
 
     @property
     def state(self) -> UrlFilterState:
@@ -297,7 +297,7 @@ class OpenWrtUrlFilter:
 
     def _stop_stale(self) -> None:
         if self._stale:
-            stop_stale_instances(tuple(self._stale), self._proc)
+            stop_stale_instances(self._stale, self._proc)
         self._stale = {}
 
     def _start_instances(self, wanted: set[tuple[str, ...]]) -> bool:
@@ -308,7 +308,7 @@ class OpenWrtUrlFilter:
             if self._instances[options][1].poll() is not None:
                 del self._instances[options]
                 changed = True
-        used = {port for port, _ in self._instances.values()} | set(self._stale.values())
+        used = {port for port, _ in self._instances.values()} | {port for port, _ in self._stale.values()}
         for options in sorted(wanted - set(self._instances)):
             port = next(p for p in range(FIRST_PORT, FIRST_PORT + 1000) if p not in used)
             try:
@@ -384,9 +384,9 @@ class OpenWrtUrlFilter:
             log.warning("Could not save URL filter state to %s: %s", self._state_file, exc)
 
 
-def stale_instances(proc: Path = Path("/proc")) -> dict[int, int]:
-    """dnsmasq instances an earlier agent run started: pid -> port."""
-    found: dict[int, int] = {}
+def stale_instances(proc: Path = Path("/proc")) -> dict[int, tuple[int, str]]:
+    """dnsmasq instances an earlier agent run started: pid -> (port, start time)."""
+    found: dict[int, tuple[int, str]] = {}
     signature = tuple(part.encode() for part in dnsmasq_command(0, ())[:3])
     for entry in proc.iterdir() if proc.is_dir() else ():
         if not entry.name.isdigit():
@@ -397,15 +397,28 @@ def stale_instances(proc: Path = Path("/proc")) -> dict[int, int]:
             continue
         if tuple(argv[:3]) == signature:
             port = argv[3].removeprefix(b"--port=") if len(argv) > 3 else b""
-            found[int(entry.name)] = int(port) if port.isdigit() else 0
+            found[int(entry.name)] = (int(port) if port.isdigit() else 0, _start_time(entry))
     return found
 
 
-def stop_stale_instances(pids: tuple[int, ...], proc: Path = Path("/proc")) -> int:
-    """Stop these instances (BusyBox has no pkill)."""
+def _start_time(entry: Path) -> str:
+    """When the process started, in clock ticks since boot (proc(5), field 22)."""
+    try:
+        return (entry / "stat").read_text().rpartition(")")[2].split()[19]
+    except (OSError, IndexError):
+        return ""
+
+
+def stop_stale_instances(stale: dict[int, tuple[int, str]], proc: Path = Path("/proc")) -> int:
+    """Stop these instances (BusyBox has no pkill).
+
+    One may have ended since it was found, and another process may have its
+    pid now. So each is looked up again first.
+    """
     stopped = 0
     killed: list[str] = []
-    for pid in pids:
+    running = stale_instances(proc)
+    for pid in (pid for pid, found in stale.items() if running.get(pid) == found):
         try:
             os.kill(pid, signal.SIGTERM)
             stopped += 1

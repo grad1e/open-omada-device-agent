@@ -184,6 +184,8 @@ def recv_exact(
             started = time.monotonic()
         chunks.append(chunk)
         remaining -= len(chunk)
+    if started is not None and time.monotonic() - started >= FRAME_DEADLINE:
+        raise ConnectionError("ECSP TCP peer took too long to send a frame")
     return b"".join(chunks)
 
 

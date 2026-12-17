@@ -191,3 +191,37 @@ def test_other_messages_do_not_hold_up_the_session_for_ever(monkeypatch):
     with pytest.raises(TimeoutError):
         adoption_handlers._recv_until(None, MessageType.VERIFY_RESULT_ACK, dump_json=False)
     assert clock[0] == adoption_handlers.EXPECTED_MESSAGE_SECONDS
+
+
+def test_a_frame_that_ends_after_its_deadline_is_not_used(monkeypatch):
+    import pytest
+
+    from open_omada_device_agent.adapters.inbound.ecsp import protocol
+
+    class LateEnd:
+        def recv(self, size):
+            clock[0] += protocol.FRAME_DEADLINE + 1
+            return b"x" * size
+
+    clock = [0.0]
+    monkeypatch.setattr(protocol.time, "monotonic", lambda: clock[0])
+    with pytest.raises(ConnectionError, match="too long"):
+        protocol.recv_exact(LateEnd(), 4, mid_frame=True)
+
+
+def test_the_expected_message_is_not_used_when_it_is_late(monkeypatch):
+    import pytest
+
+    from open_omada_device_agent import adoption_handlers
+    from open_omada_device_agent.adapters.inbound.ecsp.protocol import MessageType
+
+    clock = [0.0]
+
+    def late(_sock):
+        clock[0] += adoption_handlers.EXPECTED_MESSAGE_SECONDS + 1
+        return {"header": {"type": int(MessageType.VERIFY_RESULT_ACK)}}, b""
+
+    monkeypatch.setattr(adoption_handlers, "recv_tcp_message", late)
+    monkeypatch.setattr(adoption_handlers.time, "monotonic", lambda: clock[0])
+    with pytest.raises(TimeoutError):
+        adoption_handlers._recv_until(None, MessageType.VERIFY_RESULT_ACK, dump_json=False)

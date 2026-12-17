@@ -65,15 +65,16 @@ def _recv_until(sock: socket.socket, expected: MessageType, *, dump_json: bool) 
         _log_message("RX/TCP", message, dump_json=dump_json)
         header = message.get("header") or {}
         msg_type = int(header.get("type", -1))
-        if msg_type == int(expected):
+        late = time.monotonic() >= deadline
+        if msg_type == int(expected) and not late:
             return message
+        if late:
+            raise TimeoutError(f"the controller did not send {expected.name} in {EXPECTED_MESSAGE_SECONDS:g} s")
         log.warning(
             "Expected %s but controller sent %s first; keeping the session open.",
             expected.name,
             message_type_name(msg_type),
         )
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"the controller did not send {expected.name} in {EXPECTED_MESSAGE_SECONDS:g} s")
 
 
 # Time-based work while connected (the usteer baseline). WLAN schedules run
