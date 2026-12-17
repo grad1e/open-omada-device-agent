@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -80,29 +81,64 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str], *, file: Path | N
 
 
 def _holds(runner: CommandRunner, config: str, lines: Sequence[str]) -> bool | None:
-    """Whether the config reads as ``lines`` leave it; None when it cannot be read.
-
-    Lists are not compared.
-    """
+    """Whether the config reads as ``lines`` leave it; None when nobody can tell."""
     expected: dict[tuple[str, str], str] = {}
+    lists: dict[tuple[str, str], list[str]] = {}  # complete: the lines start them anew
+    added: dict[tuple[str, str], dict[str, bool]] = {}  # value -> is in the list
+    rebuilt: set[str] = set()  # sections written anew: they hold nothing else
     for line in lines:
         match = _BATCH_LINE.match(line)
         if match is None or match["config"] != config:
             continue
-        section, option = match["section"], match["option"] or ".type"
-        if match["command"] not in ("set", "delete"):
-            expected.pop((section, option), None)
+        section, key = match["section"], (match["section"], match["option"] or ".type")
+        if match["command"] in ("add_list", "del_list"):
+            value = " ".join(_words(match["value"] or "") or [])
+            if match["command"] == "add_list" and (
+                key in lists or section in rebuilt or expected.get(key) == ""
+            ):
+                expected.pop(key, None)
+                lists.setdefault(key, []).append(value)
+            else:
+                added.setdefault(key, {})[value] = match["command"] == "add_list"
             continue
         if match["command"] == "delete" and match["option"] is None:
-            expected = {key: value for key, value in expected.items() if key[0] != section}
-        expected[section, option] = (match["value"] or "").strip("'") if match["command"] == "set" else ""
-    if not expected:
-        return True
+            rebuilt.add(section)
+            for known in (expected, lists, added):
+                for old in [old for old in known if old[0] == section]:
+                    del known[old]
+        for known in (lists, added):
+            known.pop(key, None)
+        expected[key] = (match["value"] or "").strip("'") if match["command"] == "set" else ""
+    if not expected and not lists and not added:
+        return None
     shown = runner.run(["uci", "-q", "show", config])
     if shown.returncode != 0:
         return None
     state = parse_uci_show(shown.stdout, config)
-    return all(state.get(section, {}).get(option, "") == value for (section, option), value in expected.items())
+    if any(state.get(section, {}).get(option, "") != value for (section, option), value in expected.items()):
+        return False
+    if any((section, option) not in expected and (section, option) not in lists
+           for section in rebuilt for option in state.get(section, {})):
+        return False
+    for key in (*lists, *added):
+        prefix = f"{config}.{key[0]}.{key[1]}="
+        text = next((line[len(prefix):] for line in shown.stdout.splitlines() if line.startswith(prefix)), "")
+        words = _words(text)
+        if words is None:
+            return None
+        if key in lists and words != lists[key]:
+            return False
+        if any((value in words) is not there for value, there in added.get(key, {}).items()):
+            return False
+    return True
+
+
+def _words(text: str) -> list[str] | None:
+    """The values of a list as ``uci show`` prints it: ``'one' 'two'``."""
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return None
 
 
 def run_uci_batch_if_changed(
