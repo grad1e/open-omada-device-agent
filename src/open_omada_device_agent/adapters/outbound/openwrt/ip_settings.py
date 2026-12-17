@@ -385,12 +385,6 @@ class OpenWrtIpSettings:
                 "controller was unreachable. Correct the IP Settings in the controller."
             )
             return ReconciliationResult(applied=True, changed=False)
-        log.info(
-            "IP Settings: changing %s in %.0fs (rollback after %.0fs without the controller)",
-            self._interface,
-            APPLY_DELAY,
-            self._confirm_timeout,
-        )
         # One change at a time: a second apply started before the first is
         # confirmed would snapshot the new config as its rollback and undo the
         # first watchdog's rollback.
@@ -403,6 +397,12 @@ class OpenWrtIpSettings:
                 error="another IP or management VLAN change is still being checked; "
                 f"send this one again in {self._confirm_timeout:.0f}s",
             )
+        log.info(
+            "IP Settings: changing %s in %.0fs (rollback after %.0fs without the controller)",
+            self._interface,
+            APPLY_DELAY,
+            self._confirm_timeout,
+        )
         self._pending = _fingerprint(batch)
 
         def job() -> None:
