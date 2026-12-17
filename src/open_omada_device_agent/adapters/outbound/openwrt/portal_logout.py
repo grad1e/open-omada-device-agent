@@ -360,12 +360,10 @@ class OpenWrtPortalLogout:
         if domain is None:
             return PortalLogoutResult(applied=True)
         with self._lock:
-            if domain == self._domain and "dnsmasq" not in self._owed:
-                return PortalLogoutResult(applied=True)
             self._domain = domain
             if self._gateway is None:
                 return PortalLogoutResult(applied=True)
-            return self._ensure_dns(self._gateway)
+            return self._ensure_dns(self._gateway)  # writes only what is different
 
     def tick(self) -> None:
         """Run a reload that failed again; called about once a minute."""

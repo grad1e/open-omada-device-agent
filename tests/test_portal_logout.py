@@ -453,20 +453,38 @@ def test_a_domain_change_dnsmasq_did_not_read_is_tried_again(no_listener):
     assert runner.count("dnsmasq") == count
 
 
-@pytest.mark.parametrize("readable", [True, False])
-def test_a_logout_config_that_was_not_saved_owes_no_reload(tmp_path, no_listener, readable):
+@pytest.mark.parametrize("code", [1, 127])
+def test_a_logout_config_that_never_got_to_uci_owes_no_reload(tmp_path, no_listener, code):
     class Full(FakeRunner):
         def run(self, args, input_text=None):
-            if args == ["uci", "-q", "show", "opennds"]:
-                return CommandResult(0, "opennds.cfg01=opennds\n") if readable else CommandResult(1)
             if args[:3] == ["uci", "-q", "batch"]:
                 self.calls.append((list(args), input_text))
-                return CommandResult(1, "", "no space")
+                return CommandResult(code, "", "no space")
             return super().run(args, input_text=input_text)
 
     note = tmp_path / "run" / "logout.json"
     logout = OpenWrtPortalLogout(Full(), ap_mac=AP_MAC, reload_note=note)
     assert "no space" in logout.start("br-guest", "guest").error
     # When nobody can tell, a restart too many is the safer choice.
-    assert logout._owed == (set() if readable else {"opennds"})
-    assert note.exists() is not readable
+    assert logout._owed == (set() if code == 127 else {"opennds"})
+    assert note.exists() is (code == 1)
+
+
+def test_a_domain_that_was_not_saved_is_saved_when_it_comes_again(no_listener):
+    class Full(FakeRunner):
+        full = False
+
+        def run(self, args, input_text=None):
+            if self.full and args[:3] == ["uci", "-q", "batch"]:
+                return CommandResult(127, "", "no memory")
+            return super().run(args, input_text=input_text)
+
+    runner = Full()
+    logout = OpenWrtPortalLogout(runner, ap_mac=AP_MAC)
+    assert logout.start("br-guest", "guest").applied
+    change = parse_config_body({"configVersionInc": 1, "controllerSetting": {"logoutDomain": "logout.example.test"}})
+    runner.full = True
+    assert not logout.reconcile(change, PlatformCapabilities("openwrt")).applied
+    runner.full = False
+    assert logout.reconcile(change, PlatformCapabilities("openwrt")).applied
+    assert runner.options["dhcp.openomada_logout.name"] == "logout.example.test"
