@@ -159,7 +159,9 @@ openNDS stays off until the controller configures a portal.
 If the AP has no internet, your computer downloads the packages instead: it
 fetches the AP's package indexes and the packages the AP is missing from
 `downloads.openwrt.org`, and copies them to the AP over SSH. The indexes are
-signed, so the AP still checks every package. This needs `curl` on your
+signed, so the AP still checks every package. It prints one line per
+package with its size, for example `[ 7/42] python3-psutil-7.0.0-r1.apk  412 KB`.
+This needs `curl` on your
 computer and `apk` on the AP (OpenWrt 25.12 and later). With `opkg`, the AP
 still needs internet.
 
