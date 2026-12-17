@@ -202,7 +202,8 @@ All notable changes to this project are documented in this file.
   at the network the SSID really joins.
 - When the agent cannot tell if a Wi-Fi change was saved, it waits with the
   PPSK profiles until it can. Before, it could use profiles that were not saved
-  or lose ones that were. It takes one profile change at a time.
+  or lose ones that were. It takes one profile change at a time, and no SSID
+  that uses a profile until the change is settled.
 - A PPSK key the controller replaces or deletes stops working at once, also
   when the SSID is not in the same change.
 - Clients of a new SSID are not disconnected for an expired key of the SSID
@@ -214,6 +215,10 @@ All notable changes to this project are documented in this file.
 - A network reload that hangs after a rollback no longer blocks new IP
   settings from the controller. A Wi-Fi reload that is due stays due until it
   works.
+- When saving an IP or VLAN change fails, the old config goes back at once,
+  not when the rollback timer is up. A Wi-Fi change from the controller in that
+  time is no longer lost. A failed save that left something staged is not kept.
+- A custom Guest Log Out domain stays after an agent restart.
 - The agent does not use a fallback address record that another user made.
 - PPSK profiles also stay in step after a stop when no key is active or only
   the rate limits changed.
