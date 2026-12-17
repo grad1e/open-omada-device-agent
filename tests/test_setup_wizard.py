@@ -2,8 +2,10 @@
 
 import os
 import shutil
+import signal
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -103,6 +105,12 @@ def fake(tmp_path):
     _exe(bin_dir / "ssh-keygen", '#!/bin/sh\necho "$*" >> "$FAKE_DIR/ssh-keygen.log"\nrm -f "$FAKE_DIR/changed-host"\n')
     _exe(tmp_path / "deploy.sh", FAKE_DEPLOY)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def _log_dir(tmp_path, monkeypatch):
+    """Keep each test's wizard log out of the repository."""
+    monkeypatch.setenv("SETUP_LOG_DIR", str(tmp_path / "logs"))
 
 
 def run_wizard(fake: Path, detect: str, answers: list[str], check: str = "ok\n", account_saved: bool = False):
@@ -538,3 +546,96 @@ def test_agent_output_that_is_not_a_key_is_ignored(fake):
 )
 def test_valid_public_key(line, valid):
     assert bash_fn(f"valid_public_key '{line}' && echo yes || echo no") == ("yes" if valid else "no")
+
+
+JIO_ANSWERS = ["", "02-AA-BB-CC-DD-01", "", "", "", ""]
+
+
+def _only_log(fake: Path) -> Path:
+    logs = list((fake / "logs").glob("setup-*.log"))
+    assert len(logs) == 1, logs
+    return logs[0]
+
+
+def test_each_run_is_saved_to_a_log_file(fake):
+    (fake / "deploy.sh").write_text(FAKE_DEPLOY.replace("exit 0", 'echo "Installing OpenWrt packages"\nexit 0'))
+    result = run_wizard(fake, JIO_DETECT, JIO_ANSWERS)
+    assert result.returncode == 0, result.stdout + result.stderr
+    log_file = _only_log(fake)
+    assert stat.S_IMODE(log_file.stat().st_mode) == 0o600
+    text = log_file.read_text()
+    assert "Step 1 of 6: Connect to the access point" in text
+    assert "Installing OpenWrt packages" in text  # deploy-openwrt.sh output
+    assert "02-AA-BB-CC-DD-01" in text            # a typed answer
+    assert "\033[" not in text                    # no colour codes
+    assert "Saving a log of this run to" in result.stdout
+    assert f"Log of this run: {log_file}" in result.stdout
+
+
+def test_errors_go_to_the_log_and_still_to_stderr(fake):
+    result = run_wizard(fake, "NOT_OPENWRT=1\n", [""])
+    assert result.returncode == 1
+    assert "not running OpenWrt" in result.stderr
+    assert "not running OpenWrt" in _only_log(fake).read_text()
+
+
+def test_hidden_passwords_are_not_in_the_log(fake):
+    (fake / ".env.ap").write_text("OMADA_DEVICE_USERNAME=admin\nOMADA_DEVICE_PASSWORD=admin\n")
+    (fake / "account-saved").write_text("")
+    (fake / "check").write_text("ok\n")
+    env = dict(os.environ)
+    env.update(PATH=f"{fake / 'bin'}:{env['PATH']}", FAKE_DIR=str(fake),
+               DEPLOY_SCRIPT=str(fake / "deploy.sh"))
+    result = subprocess.run(
+        [BASH, str(WIZARD), "--env", str(fake / ".env.ap"), "--device-account"],
+        input="192.0.2.5\nsiteadmin\n\nS3cretPass9\nS3cretPass9\n",
+        capture_output=True, text=True, env=env, cwd=fake, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    text = _only_log(fake).read_text()
+    assert "siteadmin" in text
+    assert "S3cretPass9" not in text
+
+
+def test_no_log_writes_no_file(fake):
+    (fake / "detect").write_text("NOT_OPENWRT=1\n")
+    env = dict(os.environ)
+    env.update(PATH=f"{fake / 'bin'}:{env['PATH']}", FAKE_DIR=str(fake),
+               DEPLOY_SCRIPT=str(fake / "deploy.sh"))
+    result = subprocess.run(
+        [BASH, str(WIZARD), "--env", str(fake / ".env.ap"), "--no-log"],
+        input="\n", capture_output=True, text=True, env=env, cwd=fake, timeout=30,
+    )
+    assert result.returncode == 1
+    assert not (fake / "logs").exists()
+    assert "Log of this run" not in result.stdout
+
+
+def test_an_unwritable_log_folder_does_not_stop_the_wizard(fake, monkeypatch):
+    (fake / "blocked").write_text("a file, not a folder")
+    monkeypatch.setenv("SETUP_LOG_DIR", str(fake / "blocked" / "logs"))
+    result = run_wizard(fake, JIO_DETECT, JIO_ANSWERS)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Can't write a log" in result.stdout
+
+
+def test_ctrl_c_still_shows_where_the_log_is(fake):
+    (fake / "detect").write_text(JIO_DETECT)
+    env = dict(os.environ)
+    env.update(PATH=f"{fake / 'bin'}:{env['PATH']}", FAKE_DIR=str(fake),
+               DEPLOY_SCRIPT=str(fake / "deploy.sh"), HOME=str(fake))
+    proc = subprocess.Popen(
+        [BASH, str(WIZARD), "--env", str(fake / ".env.ap")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env=env, cwd=fake, start_new_session=True,
+    )
+    # Wait until the wizard asks its first question, then press Ctrl+C.
+    log_dir = fake / "logs"
+    for _ in range(100):
+        logs = list(log_dir.glob("setup-*.log")) if log_dir.exists() else []
+        if logs and "Address of the AP" in logs[0].read_text():
+            break
+        time.sleep(0.05)
+    os.killpg(proc.pid, signal.SIGINT)
+    out, _ = proc.communicate(timeout=30)
+    assert "Log of this run:" in out

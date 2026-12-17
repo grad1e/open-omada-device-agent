@@ -6,6 +6,9 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The setup wizard saves each run to `logs/setup-<date>-<time>.log`, for
+  reporting problems. Hidden passwords are not in it. `--no-log` turns it off.
+
 - When the AP has no internet and your computer downloads its packages, the
   install now shows one line per package with its size, and the total size
   before the copy to the AP.
