@@ -177,8 +177,15 @@ class OpenWrtUciAdapter:
     ) -> ReconciliationResult:
         with self._lock:
             self._settle_interrupted_profiles()
-            if self._ppsk is not None and not self._ppsk.accepts(update.ppsk_profiles):
+            if self._ppsk is not None and not (
+                self._ppsk.accepts(update.ppsk_profiles)
+                and (
+                    self._ppsk.interrupted is None
+                    or all(wlan.security.ppsk_profile_id is None for wlan in update.wlans)
+                )
+            ):
                 # Taking new profiles would lose the ones that may be in use.
+                # An SSID with a profile would get keys that may be old.
                 return ReconciliationResult(
                     applied=False,
                     changed=False,
