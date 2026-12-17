@@ -285,8 +285,8 @@ def test_failed_batch_reverts_without_reload(tmp_path):
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
 
-    assert ["uci", "revert", "network"] in runner.calls
     assert ["/etc/init.d/network", "reload"] not in runner.calls
+    assert not adapter._busy.locked()  # nothing to wait for
     # The watchdog already runs, but finds no note and leaves the config alone.
     network = tmp_path / "network"
     network.write_text("config interface 'lan'  # later\n")
@@ -481,11 +481,13 @@ def test_change_leaves_a_pending_note_on_flash(tmp_path):
 
 def test_failed_batch_leaves_no_pending_note(tmp_path):
     scheduled = []
-    adapter, _ = _adapter(tmp_path, _Runner(batch_rc=1), reachable=True, scheduled=scheduled)
+    adapter, spawned = _adapter(tmp_path, _Runner(batch_rc=1), reachable=True, scheduled=scheduled)
 
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
 
+    assert not list((tmp_path / "state").glob("pending.*"))
+    _run_script(spawned[0])
     assert list((tmp_path / "state").iterdir()) == []
 
 
@@ -1175,3 +1177,49 @@ def test_files_without_a_note_are_removed_at_startup(tmp_path):
     (tmp_path / "state" / "commit.def").touch()
     assert adapter.recover_after_reboot() == 0 and scheduled == []
     assert list((tmp_path / "state").iterdir()) == []
+
+
+def test_only_the_watchdog_puts_files_back_after_a_failed_batch(tmp_path):
+    """Two of them at once could undo a later change."""
+    network = tmp_path / "network"
+    scheduled = []
+    adapter, spawned = _adapter(tmp_path, _SavedThenFailedRunner(network), reachable=True, scheduled=scheduled)
+    seen = []
+    alive = adapter._watchdog_alive
+
+    def watch(token):
+        seen.append((adapter._busy.locked(), network.read_text(), alive(token)))
+        return seen[-1][2]
+
+    adapter._watchdog_alive = watch
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert all(locked for locked, _, _ in seen)  # no other change until the watchdog is done
+    assert "static" in seen[0][1]  # the agent itself put nothing back
+    assert network.read_text() == "config interface 'lan'\n" and len(spawned) == 1
+    # The setting was never tried, so it is not refused the next time.
+    assert adapter.reconcile(_static(), _caps()).changed
+
+
+def test_a_network_change_keeps_a_wifi_reload_that_is_due(tmp_path):
+    class Runner(_Runner):
+        wifi = 1
+
+        def run(self, args, *, input_text=None):
+            result = super().run(args, input_text=input_text)
+            return CommandResult(self.wifi) if args == ["wifi", "reload"] else result
+
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter._owe_reload({"network": True, "wifi": True, "moved": False})
+    assert adapter.reconcile(_static(), _caps()).changed
+    scheduled[1]()
+    assert adapter._reload_due == {"network": False, "wifi": True, "moved": False}
+    assert (tmp_path / "run" / "reload.json").exists()
+
+    adapter._owe_reload({"network": True, "wifi": False, "moved": False})  # a later rollback
+    assert len(scheduled) == 2  # one retry at a time
+    adapter._runner.wifi = 0
+    scheduled[0]()
+    assert adapter._runner.calls.count(["wifi", "reload"]) == 1
+    assert not adapter._reload_due and not (tmp_path / "run" / "reload.json").exists()

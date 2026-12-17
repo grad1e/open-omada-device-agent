@@ -575,50 +575,27 @@ class OpenWrtIpSettings:
             raise
 
         result = run_uci_batch(self._runner, [*batch, *commits], file=commit_file)
+        commit_file.unlink(missing_ok=True)
         if result.returncode != 0:
-            self._runner.run(["uci", "revert", "network"])
-            if wireless:
-                self._runner.run(["uci", "revert", "wireless"])
-            # One commit may have saved before another failed (network
-            # written, wireless not). Nothing would guard that change, so the
-            # copies taken above go back.
-            restored = []
-            try:
-                os.rename(note, self._state_dir / f"rolling.{token}")
-            except OSError:
-                # The watchdog was faster and puts the old config back.
-                self._see_through(
-                    token, started=started, reload=True, wireless=wireless, moved=moved,
-                    fingerprint=fingerprint, may_keep=False,
-                )
-                return
-            try:
-                for copy, config in (
-                    (rollback, self._network_config),
-                    *([(wireless_rollback, self._wireless_config)] if wireless else []),
-                ):
-                    if _restore_if_changed(copy, config):
-                        restored.append(config.name)
-            except OSError as exc:
-                # Keep the copies and the note: the watchdog tries again.
-                log.error("IP Settings: uci batch failed, and the old config could not be put back: %s", exc)
-                self._see_through(
-                    token, started=started, reload=True, wireless=wireless, moved=moved,
-                    fingerprint=fingerprint, may_keep=False,
-                )
-                return
-            if restored:
-                log.warning("IP Settings: uci batch failed; put back the saved %s config", " and ".join(restored))
-            else:
+            copies = [(rollback, self._network_config), *([(wireless_rollback, self._wireless_config)] if wireless else [])]
+            if all(_same_file(copy, config) for copy, config in copies) and self._keep(token):
                 log.warning("IP Settings: uci batch failed; nothing changed")
-            self._forget(token)
+                return
+            # A part may be saved. Only the watchdog puts files back, so that
+            # two of them never do it at once. Nothing is reloaded until then.
+            log.error("IP Settings: uci batch failed; the old config goes back when the timer is up")
+            self._see_through(
+                token, started=started, reload=True, wireless=wireless, moved=moved,
+                fingerprint=fingerprint, may_keep=False,
+            )
+            # The setting itself was not tried, so it may come again.
+            self._rejected_file.unlink(missing_ok=True)
             return
         try:
             (self._state_dir / f"committed.{token}").touch(mode=0o600)
             _sync_dir(self._state_dir)
         except OSError as exc:
             log.warning("IP Settings: could not note that the change is saved: %s", exc)
-        commit_file.unlink(missing_ok=True)
         release_vlan_bridges(self._runner, batch)
         self._see_through(
             token, started=started, reload=True, wireless=wireless, moved=moved, fingerprint=fingerprint
@@ -694,16 +671,19 @@ class OpenWrtIpSettings:
 
     def _owe_reload(self, due: dict[str, Any]) -> None:
         """Reload in the background until it works. It does not hold the lock."""
-        self._reload_due = due
-        self._owed.save(due)
-        self._schedule(self._retry_reload)
+        running = bool(self._reload_due)
+        self._reload_due = {
+            key: bool(due.get(key) or self._reload_due.get(key)) for key in ("network", "wifi", "moved")
+        }
+        self._owed.save(self._reload_due)
+        if not running:
+            self._schedule(self._retry_reload)
 
     def _retry_reload(self) -> None:
         while due := self._reload_due:
+            commands = _reload_commands(bool(due.get("wifi")), network=bool(due.get("network")))
             # A change that is being checked reloads the network itself.
-            if not self._busy.locked() and not self._run_reloads(_reload_commands(bool(due.get("wifi")))):
-                if self._reload_due is due:
-                    self._reload_done()
+            if not self._busy.locked() and not self._run_reloads(commands):
                 log.warning("IP Settings: the reload after the rollback worked now")
                 if due.get("moved"):
                     self._sleep(ROLLBACK_SETTLE)
@@ -711,10 +691,11 @@ class OpenWrtIpSettings:
                 return
             self._sleep(RETRY_INTERVAL)
 
-    def _reload_done(self) -> None:
-        if self._reload_due:
-            self._reload_due = {}
-            self._owed.save({})
+    def _reload_done(self, service: str) -> None:
+        if self._reload_due.get(service):
+            left = {**self._reload_due, service: False}
+            self._reload_due = left if left.get("network") or left.get("wifi") else {}
+            self._owed.save(self._reload_due)
 
     def _note_start(self, note: Path, started: float) -> None:
         """Tell a later agent run when the watchdog acts."""
@@ -771,7 +752,6 @@ class OpenWrtIpSettings:
             if reloads:
                 reloads = self._run_reloads(reloads)
                 continue
-            self._reload_done()  # one that was due from before is done with this
             if not self._is_live():
                 continue
             endpoint = self._endpoint()
@@ -807,6 +787,7 @@ class OpenWrtIpSettings:
                     "IP Settings: %s failed: %s", " ".join(command), (result.stderr or result.stdout or "").strip()
                 )
                 return commands[index:]
+            self._reload_done("wifi" if command[0] == "wifi" else "network")
         return []
 
     def _is_live(self) -> bool:
@@ -822,8 +803,8 @@ class OpenWrtIpSettings:
         return interface_is_live(parse_interface_show(shown.stdout, self._interface), live)
 
 
-def _reload_commands(wireless: bool) -> list[list[str]]:
-    return [["/etc/init.d/network", "reload"], *([["wifi", "reload"]] if wireless else [])]
+def _reload_commands(wifi: bool, *, network: bool = True) -> list[list[str]]:
+    return [*([["/etc/init.d/network", "reload"]] if network else []), *([["wifi", "reload"]] if wifi else [])]
 
 
 def interface_is_live(options: dict[str, Any], live: dict[str, Any]) -> bool:
@@ -891,15 +872,11 @@ def _write_note(note: Path, fields: dict[str, str]) -> None:
     _sync_dir(note.parent)
 
 
-def _restore_if_changed(copy: Path, config: Path) -> bool:
-    """Put ``copy`` back over ``config`` when they differ; True if it did.
-
-    Raises OSError when it cannot.
-    """
-    if config.exists() and filecmp.cmp(copy, config, shallow=False):
+def _same_file(copy: Path, config: Path) -> bool:
+    try:
+        return filecmp.cmp(copy, config, shallow=False)
+    except OSError:
         return False
-    _durable_copy(copy, config)
-    return True
 
 
 def _durable_copy(source: Path, target: Path) -> None:
