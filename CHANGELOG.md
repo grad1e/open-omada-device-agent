@@ -196,6 +196,13 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- When the agent cannot tell if a Wi-Fi change was saved, it waits with the
+  PPSK profiles until it can. Before, it could use profiles that were not saved
+  or lose ones that were.
+- A PPSK key the controller replaces or deletes stops working at once, also
+  when the SSID is not in the same change.
+- Clients of a new SSID are not disconnected for an expired key of the SSID
+  that was there before.
 - A rollback of IP Settings or the Management VLAN that was cut off, for
   example by a reboot, is always finished. Before, the agent could keep a mix
   of the old and the new config when the controller answered.

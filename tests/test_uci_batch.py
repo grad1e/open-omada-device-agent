@@ -1,7 +1,7 @@
 import pytest
 
 from open_omada_device_agent.adapters.outbound.openwrt.command_runner import CommandResult
-from open_omada_device_agent.adapters.outbound.openwrt.uci_batch import committed_configs, run_uci_batch
+from open_omada_device_agent.adapters.outbound.openwrt.uci_batch import committed_configs, maybe_committed_configs, run_uci_batch
 
 
 class _Runner:
@@ -72,12 +72,13 @@ class _Stopped(_Runner):
     ({"network": NETWORK, "wireless": "wireless.old=wifi-iface\n"}, ("network",)),
     ({"network": NETWORK, "wireless": WIRELESS + "wireless.old=wifi-iface\n"}, ("network",)),
     ({"network": NETWORK, "wireless": WIRELESS}, ("network", "wireless")),
-    ({"network": NETWORK}, ("network", "wireless")),  # cannot be read: better one reload too many
+    ({"network": NETWORK}, ("network",)),  # cannot be read: not reported as saved
 ])
 def test_a_stopped_batch_reports_what_it_saved(code, shown, committed) -> None:
     result = run_uci_batch(_Stopped(code, shown), LINES)
     assert result.returncode == code
     assert committed_configs(result) == committed
+    assert maybe_committed_configs(result) == (("network", "wireless") if "wireless" not in shown else committed)
 
 
 def test_a_stopped_batch_leaves_nothing_staged() -> None:

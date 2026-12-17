@@ -19,11 +19,17 @@ class FailedBatch(CommandResult):
     """A batch that failed after some of its commits may have worked."""
 
     committed: tuple[str, ...] = ()
+    unknown: tuple[str, ...] = ()  # could not be read, so saved or not
 
 
 def committed_configs(result: CommandResult) -> tuple[str, ...]:
     """The configs a failed batch has saved all the same."""
     return result.committed if isinstance(result, FailedBatch) else ()
+
+
+def maybe_committed_configs(result: CommandResult) -> tuple[str, ...]:
+    """Those, and the ones nobody can tell: enough reason for a reload, not for more."""
+    return (*result.committed, *result.unknown) if isinstance(result, FailedBatch) else ()
 
 
 def run_uci_batch(runner: CommandRunner, lines: Sequence[str], *, file: Path | None = None) -> CommandResult:
@@ -47,9 +53,12 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str], *, file: Path | N
         return result
     configs = list(dict.fromkeys(line.split()[1] for line in lines if _is_commit(line)))
     failed: list[str] = []
+    unread: list[str] = []
     for config in configs:
         changes = runner.run(["uci", "changes", config])
-        if changes.returncode == 0 and changes.stdout.strip():
+        if changes.returncode != 0:
+            unread.append(config)
+        elif changes.stdout.strip():
             failed.append(config)
     committed = tuple(config for config in configs if config not in failed)
     for config in failed:
@@ -57,8 +66,12 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str], *, file: Path | N
     if result.returncode != 0:
         # It was stopped or timed out. A config with nothing staged was either
         # saved or not reached yet.
-        saved = tuple(config for config in committed if _holds(runner, config, lines))
-        return FailedBatch(result.returncode, result.stdout, result.stderr, saved)
+        holds = {config: None if config in unread else _holds(runner, config, lines) for config in committed}
+        return FailedBatch(
+            result.returncode, result.stdout, result.stderr,
+            tuple(config for config, held in holds.items() if held),
+            tuple(config for config, held in holds.items() if held is None),
+        )
     if not failed:
         return result
     detail = (result.stderr or result.stdout).strip()
@@ -66,10 +79,9 @@ def run_uci_batch(runner: CommandRunner, lines: Sequence[str], *, file: Path | N
     return FailedBatch(1, result.stdout, f"{message}: {detail}" if detail else message, committed)
 
 
-def _holds(runner: CommandRunner, config: str, lines: Sequence[str]) -> bool:
-    """Whether the config reads as ``lines`` leave it.
+def _holds(runner: CommandRunner, config: str, lines: Sequence[str]) -> bool | None:
+    """Whether the config reads as ``lines`` leave it; None when it cannot be read.
 
-    True as well when that cannot be told: a reload too many does no harm.
     Lists are not compared.
     """
     expected: dict[tuple[str, str], str] = {}
@@ -88,7 +100,7 @@ def _holds(runner: CommandRunner, config: str, lines: Sequence[str]) -> bool:
         return True
     shown = runner.run(["uci", "-q", "show", config])
     if shown.returncode != 0:
-        return True
+        return None
     state = parse_uci_show(shown.stdout, config)
     return all(state.get(section, {}).get(option, "") == value for (section, option), value in expected.items())
 

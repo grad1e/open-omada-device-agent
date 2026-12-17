@@ -86,6 +86,7 @@ class PpskProfileStore:
         # What an earlier agent run staged and never published or dropped.
         self._interrupted: dict[int, PpskProfile] | None = None
         self._interrupted_mark = ""
+        self._staged_mark = ""
         self._load()
         if not self._closed_key:
             self._closed_key = secrets.token_urlsafe(48)[:63]
@@ -136,7 +137,7 @@ class PpskProfileStore:
 
     def save_again(self) -> None:
         """Save profiles that are in use but not in the file yet."""
-        if self._unsaved and self._save(self._state_file):
+        if self._unsaved and self._interrupted is None and self._save(self._state_file):
             self._unsaved = False
             self._drop_staged_file()
             log.info("PPSK v3: %d profile(s) saved", len(self._profiles))
@@ -148,9 +149,11 @@ class PpskProfileStore:
         between the commit and ``publish()``, the next run finds the same mark
         in UCI and in the file, or not (``settle_interrupted``).
         """
+        self._staged_mark = ""
         mark = secrets.token_hex(8)
         if not self._staged or self._staged_file is None or not self._save(self._staged_file, mark=mark):
             return []
+        self._staged_mark = mark
         return [
             f"set wireless.{MARK_SECTION}=openomada",
             f"set wireless.{MARK_SECTION}.{MARK_OPTION}='{mark}'",
@@ -187,6 +190,15 @@ class PpskProfileStore:
             self._staged = False
             self._drop_staged_file()
 
+    def hold(self, profiles: dict[int, PpskProfile]) -> None:
+        """Go back to ``profiles``, but keep the staged ones: nobody knows yet if their commit happened."""
+        if not self._staged or not self._staged_mark:
+            self.restore(profiles)
+            return
+        self._interrupted, self._interrupted_mark = self._profiles, self._staged_mark
+        self._profiles = dict(profiles)
+        self._staged = False
+
     def resolve(
         self, update: ApplyDeviceConfigurationCommand, *, publish: bool = True
     ) -> ApplyDeviceConfigurationCommand:
@@ -214,9 +226,9 @@ class PpskProfileStore:
             wlans.append(wlan)
         return replace(update, wlans=tuple(wlans))
 
-    def keys(self, profile: PpskProfile, now: datetime) -> tuple[PpskKey, ...]:
+    def keys(self, profile: PpskProfile | None, now: datetime) -> tuple[PpskKey, ...]:
         """The keys to write for the profile now (a random one when none is active)."""
-        active = profile.active_keys(now)
+        active = profile.active_keys(now) if profile is not None else ()
         if not active:
             return (PpskKey(key=SecretValue(self._closed_key)),)
         return tuple(PpskKey(key=key.key, mac=key.mac, vlan=key.vlan) for key in active)

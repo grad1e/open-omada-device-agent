@@ -14,11 +14,12 @@ from open_omada_device_agent.adapters.outbound.openwrt.uci import OpenWrtUciAdap
 from open_omada_device_agent.application.contracts import PlatformCapabilities
 from open_omada_device_agent.contexts.networking.domain import LanIpv6Setting
 from test_ppsk_v3 import (
-    DAILY, EVENING, KEY_A, KEY_B, MORNING, PROFILE, SECTION, _body, _caps, _psk, _Runner, _section_show,
+    DAILY, EVENING, KEY_A, KEY_B, MORNING, PROFILE, SECTION, SSID, _body, _caps, _psk, _Runner, _section_show,
     _wait_for_disconnect,
 )
 
 NETWORK_RELOAD = ("ubus", "call", "network", "reload")
+WHO = f"{SSID}/{PROFILE}"
 WIFI_RELOAD = ("wifi", "reload")
 STATUS = '{"radio0": {"interfaces": [{"section": "%s", "ifname": "phy0-ap1"}]}}' % SECTION
 
@@ -287,10 +288,10 @@ def test_a_client_hostapd_does_not_drop_is_tried_again(tmp_path):
 
     runner = Refuses(_section_show("0"), STATUS, {"02:aa:bb:cc:dd:01": {}})
     adapter = OpenWrtUciAdapter(runner, sleep=lambda _: None)
-    adapter._kick = {SECTION: (1, 0)}
+    adapter._kick = {SECTION: (1, 0, WHO)}
     adapter.tick()
     _wait_for_disconnect()
-    assert adapter._kick == {SECTION: (1, 1)}
+    assert adapter._kick == {SECTION: (1, 1, WHO)}
     runner.refuse = False
     adapter.tick()
     _wait_for_disconnect()
@@ -309,12 +310,12 @@ def test_one_disconnect_runs_at_a_time_and_newer_work_stays(tmp_path):
 
     runner = FlakyRunner(_section_show("0"), STATUS, {"02:aa:bb:cc:dd:01": {}})
     adapter = OpenWrtUciAdapter(runner, sleep=sleep)
-    adapter._kick = {SECTION: (1, 0)}
+    adapter._kick = {SECTION: (1, 0, WHO)}
     adapter.tick()
     assert started.wait(5)
     adapter.tick()
     assert sum(thread.name == "ppsk-expiry" for thread in threading.enumerate()) == 1
-    adapter._kick[SECTION] = (2, 0)  # another key expired meanwhile
+    adapter._kick[SECTION] = (2, 0, WHO)  # another key expired meanwhile
     go_on.set()
     _wait_for_disconnect()
     _wait_for_disconnect()
@@ -429,3 +430,165 @@ def test_profiles_are_staged_before_the_wireless_commit(tmp_path):
     with pytest.raises(SystemExit):
         adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps())
     assert list(PpskProfileStore(state, clock=lambda: MORNING).interrupted) == [PROFILE]
+
+
+def _interrupted(tmp_path):
+    """Staged profiles (KEY_B) of a run that was cut off, and their mark lines for ``uci show``."""
+    state = tmp_path / "ppsk.json"
+    store = PpskProfileStore(state, clock=lambda: MORNING)
+    store.apply(parse_config_body(_body([_psk(KEY_A)])).ppsk_profiles)
+    store.apply(parse_config_body(_body([_psk(KEY_B)])).ppsk_profiles, publish=False)
+    mark = "\n".join(line.removeprefix("set ") for line in store.stage()) + "\n"
+    return PpskProfileStore(state, clock=lambda: MORNING), mark
+
+
+def _first_key(store):
+    return store.profiles[PROFILE].keys[0].key.reveal()
+
+
+def test_a_mark_that_is_only_staged_is_no_commit(tmp_path):
+    store, mark = _interrupted(tmp_path)
+
+    class Staged(_Runner):
+        staged = mark
+
+        def run(self, args, *, input_text=None):
+            if args == ["uci", "changes", "wireless"]:
+                return CommandResult(0, self.staged, "")
+            if args == ["uci", "revert", "wireless"]:
+                self.staged = ""
+            if args[:3] == ["uci", "-q", "show"]:
+                return CommandResult(0, self.show + self.staged, "")
+            return super().run(args, input_text=input_text)
+
+    runner = Staged(_section_show("0"))
+    OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store).tick()
+    assert _first_key(store) == KEY_A and store.interrupted is None
+    assert runner.staged == ""  # or the next commit would save it
+
+
+@pytest.mark.parametrize("command", [("uci", "-q", "show", "wireless"), ("uci", "changes", "wireless")])
+def test_new_profiles_wait_until_the_earlier_change_is_settled(tmp_path, command):
+    store, mark = _interrupted(tmp_path)
+    runner = FlakyRunner(_section_show("0") + mark, fail=[command])
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store)
+    result = adapter.reconcile(_profile_alone(_psk("made-up-key-three")), _caps())
+    assert not result.applied and "earlier PPSK change" in result.error
+    assert store.interrupted is not None and (tmp_path / "ppsk.json.staged").exists()
+
+    runner.fail.clear()
+    adapter.tick()
+    assert _first_key(store) == KEY_B
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_profiles_wait_when_nobody_knows_if_they_were_saved(tmp_path, saved):
+    class Cut(_Uci):
+        blind = cut = False
+
+        def run(self, args, *, input_text=None):
+            if self.blind and args[:2] == ["uci", "-q"] and args[2] == "show":
+                return CommandResult(1, "", "")
+            if self.cut and "commit wireless" in (input_text or ""):
+                self.blind = True
+                if saved:
+                    super().run(args, input_text=input_text)
+                else:
+                    self.staged = []
+                return CommandResult(124, "", "timed out")
+            return super().run(args, input_text=input_text)
+
+    runner = Cut()
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store, skip_unchanged_reload=True)
+    assert adapter.reconcile(parse_config_body(_body([_psk(KEY_A)])), _caps()).applied
+    runner.cut = True
+    assert not adapter.reconcile(parse_config_body(_body([_psk(KEY_B)])), _caps()).applied
+    assert _first_key(store) == KEY_A and store.interrupted is not None
+
+    runner.cut = runner.blind = False
+    reloads = runner.count(WIFI_RELOAD)
+    adapter.tick()
+    assert _first_key(store) == (KEY_B if saved else KEY_A)
+    assert runner.count(WIFI_RELOAD) == reloads + 1  # in both cases: one too many does no harm
+    assert _first_key(PpskProfileStore(tmp_path / "ppsk.json")) == _first_key(store)
+
+
+def test_a_vlan_device_stays_when_the_network_commit_is_not_known(monkeypatch):
+    from open_omada_device_agent.adapters.outbound.openwrt import uci
+
+    class Cut(FlakyRunner):
+        blind = False
+
+        def run(self, args, *, input_text=None):
+            if args[:3] == ["uci", "-q", "batch"]:
+                self.blind = True
+                return CommandResult(124, "", "timed out")
+            if self.blind and args[:3] == ["uci", "-q", "show"]:
+                return CommandResult(1, "", "")
+            return super().run(args, input_text=input_text)
+
+    released = []
+    monkeypatch.setattr(uci, "release_vlan_bridges", lambda runner, batch: released.append(batch))
+    runner = Cut("wireless.radio0=wifi-device\nwireless.radio0.band='2g'\n")
+    adapter = OpenWrtUciAdapter(runner)
+    assert not adapter.reconcile(_vlan_ssid(), _caps(supports_ssid_vlan=True)).applied
+    assert released == [] and adapter._network_reload_owed
+
+
+@pytest.mark.parametrize("who", ["77/", f"{SSID}/1"])  # another SSID, or the same one with another profile
+def test_clients_of_an_ssid_that_took_the_place_stay(who):
+    runner = FlakyRunner(_section_show("0"), STATUS, {"02:aa:bb:cc:dd:01": {}})
+    adapter = OpenWrtUciAdapter(runner, sleep=lambda _: None)
+    adapter._kick = {SECTION: (1, 0, who)}
+    adapter.tick()
+    _wait_for_disconnect()
+    assert adapter._kick == {}
+    assert not any("del_client" in args for args, _ in runner.calls)
+
+
+def _installed(key):
+    station = "wireless.openomada_ppsk_2g_3_0"
+    return _section_show("0") + f"{station}.key='{key}'\n{station}.mac='00:00:00:00:00:00'\n"
+
+
+def _alone_after(tmp_path, change, runner):
+    store = PpskProfileStore(tmp_path / "ppsk.json", clock=lambda: MORNING)
+    store.apply(parse_config_body(_body([_psk(KEY_A)])).ppsk_profiles)
+    adapter = OpenWrtUciAdapter(runner, clock=lambda: MORNING, ppsk_profiles=store, sleep=lambda _: None)
+    result = adapter.reconcile(change, _caps())
+    _wait_for_disconnect()
+    batches = [text for args, text in runner.calls if args == ("uci", "-q", "batch")]
+    return store, result, batches
+
+
+def test_a_profile_alone_replaces_the_key_on_its_ssid(tmp_path):
+    runner = FlakyRunner(_installed(KEY_A), STATUS, {"02:aa:bb:cc:dd:01": {}})
+    store, result, (batch,) = _alone_after(tmp_path, _profile_alone(_psk(KEY_B)), runner)
+    assert result.applied and result.changed and _first_key(store) == KEY_B
+    assert "delete wireless.openomada_ppsk_2g_3_0" in batch
+    assert KEY_B in batch and KEY_A not in batch and batch.rstrip().endswith("commit wireless")
+    assert runner.count(WIFI_RELOAD) == 1
+    assert any("del_client" in args for args, _ in runner.calls)  # its clients used the old key
+
+
+def test_a_deleted_profile_leaves_its_ssid_with_no_known_key(tmp_path):
+    runner = FlakyRunner(_installed(KEY_A), STATUS)
+    change = parse_config_body({"configVersionInc": 1, "ppskV3": {"ppsks": [{"id": PROFILE, "operation": 2}]}})
+    store, result, (batch,) = _alone_after(tmp_path, change, runner)
+    assert result.applied and store.profiles == {}
+    assert "openomada_ppsk_active='none'" in batch and ".key='" in batch and KEY_A not in batch
+
+
+def test_rate_limits_alone_write_nothing_to_the_ssid(tmp_path):
+    runner = FlakyRunner(_installed(KEY_A), STATUS)
+    store, result, batches = _alone_after(tmp_path, _profile_alone(_psk(KEY_A, down=2000, up=2000)), runner)
+    assert result.applied and not result.changed and batches == []
+    assert store.limits() == {PROFILE: (2000, 2000)}
+
+
+def test_a_profile_alone_with_a_vlan_needs_an_ssid_that_takes_one(tmp_path):
+    runner = FlakyRunner(_installed(KEY_A), STATUS)
+    store, result, batches = _alone_after(tmp_path, _profile_alone(_psk(KEY_B, vlan=20)), runner)
+    assert not result.applied and "in the same change" in result.error
+    assert batches == [] and _first_key(store) == KEY_A
