@@ -95,6 +95,8 @@ class WirelessClientState:
     activity: int | None = None
     # True for a client of a Guest Network SSID (Omada ``guest``).
     guest: bool | None = None
+    # The 802.1X identity of a WPA-Enterprise client (Omada ``radiusUsername``).
+    radius_username: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "mac", MacAddress(self.mac).value)
