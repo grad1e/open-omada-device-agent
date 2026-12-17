@@ -191,13 +191,14 @@ class _Watchdogs:
     def start(self, script, at=None):
         token = script.split("confirmed.")[1].split("'")[0]
         self.running[token] = [script, (self.clock() if at is None else at) + self.timeout, None]
+        self.rolling = {**getattr(self, "rolling", {}), token: Path(script.split("[ ! -f '")[1].split("'")[0])}
 
     def alive(self, token):
         for name, entry in list(self.running.items()):
             script, acts, done = entry
-            if done is None and self.clock() >= acts:
+            if done is None and (self.clock() >= acts or self.rolling[name].exists()):
                 _run_script(script, self.reload)
-                entry[2] = acts + self.extra
+                entry[2] = min(acts, self.clock()) + self.extra
             if entry[2] is not None and self.clock() >= entry[2]:
                 del self.running[name]
         return token in self.running
@@ -246,7 +247,7 @@ def test_change_is_answered_first_then_applied_and_confirmed(tmp_path):
     assert runner.batch.rstrip().endswith("commit network")
     assert ["/etc/init.d/network", "reload"] in runner.calls
     (script,) = spawned
-    assert "sleep 60" in script and "/etc/init.d/network reload" in script
+    assert "-lt 60 ]" in script and "/etc/init.d/network reload" in script
     confirmed = list((tmp_path / "state").glob("confirmed.*"))
     rollbacks = list((tmp_path / "state").glob("network.*"))
     assert len(confirmed) == 1 and len(rollbacks) == 1
@@ -272,7 +273,7 @@ def _run_script(script, reload="true"):
     import re
     import subprocess
 
-    script = re.sub(r"^sleep \d+", "sleep 0", script).replace("sleep 5", "sleep 0").replace("sleep 1;", "sleep 0.02;")
+    script = re.sub(r"^n=0; while \[ \$n -lt \d+ \]", "n=0; while [ $n -lt 0 ]", script).replace("sleep 5", "sleep 0").replace("sleep 1;", "sleep 0.02;")
     script = script.replace("/etc/init.d/network reload", reload).replace("wifi reload", "true")
     subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True)
 
@@ -767,7 +768,7 @@ def test_a_failed_restore_keeps_the_copy_for_the_watchdog(tmp_path, monkeypatch)
     adapter, spawned = _adapter(tmp_path, Runner(batch_rc=1), reachable=True, scheduled=scheduled)
     adapter.reconcile(_static(), _caps())
     scheduled[0]()
-    assert len(spawned) == 1 and adapter._clock() >= 60
+    assert len(spawned) == 1 and adapter._clock() < 60
     assert network.read_text() == "config interface 'lan'\n"
 
 
@@ -1074,7 +1075,7 @@ def test_a_half_written_config_is_undone_also_when_the_controller_answers(tmp_pa
     assert (tmp_path / "wireless").read_text() == "old wireless\n"
     assert list((tmp_path / "state").iterdir()) == []
     (script,) = spawned
-    assert script.startswith("sleep 0;")  # nothing to wait for
+    assert script.startswith("n=0; while [ $n -lt 0 ]")  # nothing to wait for
 
 
 def test_a_complete_change_is_still_kept_after_a_reboot(tmp_path):
@@ -1196,6 +1197,7 @@ def test_only_the_watchdog_puts_files_back_after_a_failed_batch(tmp_path):
     scheduled[0]()
     assert all(locked for locked, _, _ in seen)  # no other change until the watchdog is done
     assert "static" in seen[0][1]  # the agent itself put nothing back
+    assert adapter._clock() < 60  # at once, not when the timer is up: a Wi-Fi SET meanwhile would be lost
     assert network.read_text() == "config interface 'lan'\n" and len(spawned) == 1
     # The setting was never tried, so it is not refused the next time.
     assert adapter.reconcile(_static(), _caps()).changed
@@ -1223,3 +1225,56 @@ def test_a_network_change_keeps_a_wifi_reload_that_is_due(tmp_path):
     scheduled[0]()
     assert adapter._runner.calls.count(["wifi", "reload"]) == 1
     assert not adapter._reload_due and not (tmp_path / "run" / "reload.json").exists()
+
+
+def test_the_watchdog_undoes_at_once_when_the_agent_asks(tmp_path):
+    import subprocess
+    import time
+
+    from open_omada_device_agent.adapters.outbound.openwrt.ip_settings import _watchdog_script
+
+    (tmp_path / "network.t1").write_text("old\n")
+    (tmp_path / "rolling.t1").write_text("")
+    live = tmp_path / "live"
+    live.write_text("new\n")
+    script = _watchdog_script(
+        rollback=tmp_path / "network.t1", confirm=tmp_path / "confirmed.t1", network_config=live,
+        timeout=60, rejected=tmp_path / "rejected", fingerprint="f", note=tmp_path / "pending.t1",
+        rolling=tmp_path / "rolling.t1",
+    ).replace("/etc/init.d/network reload", "true")
+    begin = time.monotonic()
+    subprocess.run(["/bin/sh", "-c", script], check=False, capture_output=True, timeout=30)
+    assert time.monotonic() - begin < 20
+    assert live.read_text() == "old\n"
+
+
+def test_a_failed_batch_that_left_something_staged_is_not_kept(tmp_path):
+    """The next commit would save it, and the watchdog would be gone."""
+
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args == ["uci", "changes", "network"]:
+                self.calls.append(list(args))
+                return CommandResult(0, "network.lan.proto='static'\n")  # the revert failed
+            return super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, Runner(batch_rc=1), reachable=True, scheduled=scheduled)
+    adapter.reconcile(_static(), _caps())
+    scheduled[0]()
+    assert not list((tmp_path / "state").glob("confirmed.*"))
+
+
+def test_a_reload_added_during_the_last_retry_is_run(tmp_path):
+    class Runner(_Runner):
+        def run(self, args, *, input_text=None):
+            if args == ["/etc/init.d/network", "reload"] and not adapter._reload_due.get("wifi"):
+                adapter._owe_reload({"network": False, "wifi": True, "moved": False})
+            return super().run(args, input_text=input_text)
+
+    scheduled = []
+    adapter, _ = _adapter(tmp_path, Runner(), reachable=True, scheduled=scheduled)
+    adapter._owe_reload({"network": True, "wifi": False, "moved": False})
+    scheduled[-1]()
+    assert ["wifi", "reload"] in adapter._runner.calls
+    assert not adapter._reload_due
