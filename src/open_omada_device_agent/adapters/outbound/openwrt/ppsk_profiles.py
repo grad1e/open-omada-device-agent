@@ -111,6 +111,16 @@ class PpskProfileStore:
         """
         if change is None:
             return False
+        profiles = self._merged(change)
+        if profiles == self._profiles:
+            return False
+        self._profiles = profiles
+        self._staged = True
+        if publish:
+            self.publish()
+        return True
+
+    def _merged(self, change: PpskProfileChange) -> dict[int, PpskProfile]:
         profiles = {} if change.complete else dict(self._profiles)
         for profile in change.profiles:
             if profile.deleted:
@@ -119,13 +129,16 @@ class PpskProfileStore:
                 # The operation is not saved, so a profile read back from the
                 # file compares equal to the same profile sent again.
                 profiles[profile.profile_id] = replace(profile, operation=None)
-        if profiles == self._profiles:
+        return profiles
+
+    def accepts(self, change: PpskProfileChange | None) -> bool:
+        """False while an earlier change is not finished: there is room for one in the staged file."""
+        if change is None:
+            return True
+        if self._interrupted is not None:
             return False
-        self._profiles = profiles
-        self._staged = True
-        if publish:
-            self.publish()
-        return True
+        self.save_again()
+        return not self._unsaved or self._merged(change) == self._profiles
 
     def publish(self) -> None:
         """Save the profiles and use their rate limits."""
