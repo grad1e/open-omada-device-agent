@@ -217,6 +217,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- An AP with no internet whose image lists two feeds with the same package
+  (OpenWrt's and a mirror's, as some custom images do) now gets all its
+  packages. Before, apk could look for the package next to the other feed's
+  index and stop with "package mentioned in index not found". Seen on a
+  D-Link M30 image with eko.one.pl feeds.
 - The AP keeps reporting to the controller when openNDS stops answering. Before, each report waited 2 minutes for it. The agent now waits at most 10 seconds.
 - The guest Log Out page opens without a delay of about 7 seconds. Browsers try HTTPS first, and the AP dropped that try silently. It now refuses it at once, so the browser goes on to HTTP.
 - An SSID with Conditional SSID Broadcast on no longer makes the agent refuse

@@ -139,11 +139,21 @@ human_size() {
     awk -v b="$1" 'BEGIN { if (b >= 1048576) printf "%.1f MB", b / 1048576; else printf "%d KB", (b + 1023) / 1024 }'
 }
 
+# The last two folders of a feed URL: "aarch64_cortex-a53/base" for
+# .../packages/aarch64_cortex-a53/base/packages.adb.
+feed_kind() {
+    printf '%s\n' "$1" | awk -F/ '{ print $(NF - 2) "/" $(NF - 1) }'
+}
+
 # Downloads each package in $3 from the first feed in $2 that has it, into
 # $1/files. Prints one line per package, so a slow download shows how far it
 # got. Sets FETCHED_COUNT and FETCHED_BYTES.
+# Some images list two feeds of the same kind (OpenWrt's and a third-party
+# mirror) with the same package. apk may take it from either, and looks for
+# the file next to that feed's index. So the package is also fetched from the
+# other feeds of the same kind.
 fetch_package_files() {
-    local work=$1 feeds=$2 names=$3 total i=0 file url base rel found bytes
+    local work=$1 feeds=$2 names=$3 total i=0 file url base rel found bytes kind more
     total=$(printf '%s\n' "$names" | grep -c . || true)
     FETCHED_COUNT=0
     FETCHED_BYTES=0
@@ -157,6 +167,7 @@ fetch_package_files() {
             mkdir -p "$work/files/$rel"
             if bytes=$(curl -fsS -w '%{size_download}' -o "$work/files/$rel$file" "$base$file" 2>/dev/null); then
                 found=1
+                kind=$(feed_kind "$url")
                 break
             fi
             rm -f "$work/files/$rel$file"
@@ -166,6 +177,19 @@ fetch_package_files() {
             bytes=${bytes:-0}
             FETCHED_COUNT=$((FETCHED_COUNT + 1))
             FETCHED_BYTES=$((FETCHED_BYTES + bytes))
+            for url in $feeds; do
+                base=${url%packages.adb}
+                rel=${base#*://}
+                [ -e "$work/files/$rel$file" ] && continue
+                [ "$(feed_kind "$url")" = "$kind" ] || continue
+                mkdir -p "$work/files/$rel"
+                if more=$(curl -fsS -w '%{size_download}' -o "$work/files/$rel$file" "$base$file" 2>/dev/null); then
+                    more=${more%%.*}
+                    FETCHED_BYTES=$((FETCHED_BYTES + ${more:-0}))
+                else
+                    rm -f "$work/files/$rel$file"
+                fi
+            done
             printf '[%*d/%d] %s  %s\n' "${#total}" "$i" "$total" "$file" "$(human_size "$bytes")"
         else
             echo "Warning: could not download $file" >&2
