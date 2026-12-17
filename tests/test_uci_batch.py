@@ -93,3 +93,40 @@ def test_a_batch_that_did_not_start_saved_nothing() -> None:
     result = run_uci_batch(runner, ["commit system"])
     assert result.returncode == 127 and committed_configs(result) == ()
     assert runner.calls == [("uci", "-q", "batch")]
+
+
+@pytest.mark.parametrize(("lines", "before", "after"), [
+    # Only a list changes: the rest of the section reads the same before and after.
+    (
+        ["delete wireless.a", "set wireless.a=wifi-iface", "add_list wireless.a.maclist='two'",
+         "add_list wireless.a.maclist='it'\\''s'"],
+        "wireless.a=wifi-iface\nwireless.a.maclist='one'\n",
+        "wireless.a=wifi-iface\nwireless.a.maclist='two' 'it'\\''s'\n",
+    ),
+    (
+        ["delete wireless.a", "set wireless.a=wifi-iface", "add_list wireless.a.maclist='two'"],
+        "wireless.a=wifi-iface\nwireless.a.maclist='one' 'two'\n",
+        "wireless.a=wifi-iface\nwireless.a.maclist='two'\n",
+    ),
+    (  # an option that is gone
+        ["delete wireless.a", "set wireless.a=wifi-iface"],
+        "wireless.a=wifi-iface\nwireless.a.hidden='1'\n",
+        "wireless.a=wifi-iface\n",
+    ),
+    (
+        ["delete wireless.a.maclist", "add_list wireless.a.maclist='two'"],
+        "wireless.a=wifi-iface\nwireless.a.maclist='one' 'two'\n",
+        "wireless.a=wifi-iface\nwireless.a.maclist='two'\n",
+    ),
+    (
+        ["del_list wireless.a.maclist='one'", "add_list wireless.a.maclist='two'"],
+        "wireless.a=wifi-iface\nwireless.a.maclist='zero' 'one'\n",
+        "wireless.a=wifi-iface\nwireless.a.maclist='zero' 'two'\n",
+    ),
+])
+def test_a_stopped_batch_that_only_removes_or_changes_a_list(lines, before, after) -> None:
+    lines = [*lines, "commit wireless"]
+    stopped = run_uci_batch(_Stopped(124, {"wireless": before}), lines)
+    assert maybe_committed_configs(stopped) == ()
+    saved = run_uci_batch(_Stopped(124, {"wireless": after}), lines)
+    assert committed_configs(saved) == ("wireless",)
