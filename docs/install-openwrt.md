@@ -2,8 +2,10 @@
 
 This guide takes a freshly reset OpenWrt device to an access point adopted by
 your Omada controller. It was written and tested on a JioRouter AX6000
-(JIDU6101) with OpenWrt 25.12.6; see [JioRouter AX6000 notes](#jiorouter-ax6000-jidu6101-notes)
-for what is specific to it.
+JIDU6101 with OpenWrt 25.12.6, and also tested on a JIDU6J01. See the
+[JIDU6101 notes](#jiorouter-ax6000-jidu6101-notes) and the
+[JIDU6J01 notes](#jiorouter-ax6000-jidu6j01-notes) for what is specific to
+each.
 
 You need:
 
@@ -270,6 +272,25 @@ launcher, installs and enables the `open-omada-agent` boot service if it is
 missing, restarts it, and prints the last lines of `logread -e open_omada`.
 Run `scripts/deploy-openwrt.sh --help` for all options, such as
 `--remote-dir` and `--no-restart`.
+
+## JioRouter AX6000 (JIDU6J01) notes
+
+OpenWrt has one image, JIDU6J01, for the JIDU6201, JIDU6401, JIDU6601 and
+JIDU6701. Use it for any of them.
+
+- Validated (JIDU6401, OpenWrt 25.12.6, Controller 6.3.0.112, 2026-12-17):
+  the setup wizard installed the agent with no internet on the router (63
+  packages through the computer). The router came up in factory state, was
+  adopted, and ran the site's SSIDs on both bands with no errors on the
+  router or the controller.
+- OpenWrt reports the board as `jiorouter,ax6000-jidu6j01`. Both radios are
+  4x4, one for each of its 8 antennas. The agent shows it as an EAP683 UR,
+  the same model as the JIDU6101.
+- The tested unit has its MAC in flash, so the wizard did not ask for the
+  label MAC. If yours asks, see the JIDU6101 notes below.
+- A fresh OpenWrt has no Wi-Fi country, so the wizard asks you to type it.
+- The other models (JIDU6201, JIDU6601, JIDU6701) are not tested (Inferred
+  to work: same OpenWrt image).
 
 ## JioRouter AX6000 (JIDU6101) notes
 

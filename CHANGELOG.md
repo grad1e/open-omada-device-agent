@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- The JioRouter AX6000 JIDU6J01 (sold as JIDU6201, JIDU6401, JIDU6601 and
+  JIDU6701) is tested: a JIDU6401 installs with the setup wizard and shows as
+  an EAP683 UR. See the install guide's JIDU6J01 notes.
+
 - The setup wizard saves each run to `logs/setup-<date>-<time>.log`, for
   reporting problems. Hidden passwords are not in it. `--no-log` turns it off.
 
