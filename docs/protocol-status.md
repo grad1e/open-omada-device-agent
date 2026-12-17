@@ -66,7 +66,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | Configuration Result | ✅ Each section of a change shows as applied, failed or not supported, as on an EAP. Results lost in a disconnect are sent again after reconnect | [SET](#set) |
 | Guest Network | ✅ Guest SSIDs keep their clients off private addresses (DNS and DHCP still work), and the controller sees them as guests | [Guest Network SSIDs](#guest-network-ssids) |
 | OWE (Enhanced Open) | ✅ An open SSID plus a hidden OWE one (needs OpenWrt 25.12). Tested: a phone joins the OWE one and a laptop the open one | [WLAN/radio config](#wlanradio-config) |
-| WPA-Enterprise with RADIUS | 🟡 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; WPA3-Enterprise, a backup server and 802.11r tested with virtual clients. WPA3 192-bit is not tested. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
+| WPA-Enterprise with RADIUS | 🟡 Needs the full `wpad` package. WPA2-Enterprise tested with a phone (PEAP) and RADIUS accounting with interim updates; the controller shows each client's user name; WPA3-Enterprise, a backup server and 802.11r tested with virtual clients. WPA3 192-bit is not tested. RADIUS CoA (Disconnect) tested with a phone on both radios. RADIUS Proxy goes through the controller (tested with a phone and MAC authentication). RadSec is refused | [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius) |
 | RADIUS MAC authentication | 🟡 Open and WPA-Personal SSIDs, all six MAC formats, Empty Password and VLAN Assignment. Tested with a phone and virtual clients. Refused with LDAP, a portal, PPSK or WPA-Enterprise | [WLAN/radio config](#wlanradio-config) |
 | PPSK without RADIUS | ✅ One key per client or group, each key optionally on its own VLAN. PPSK v3 adds the profile's rate limit per client and key expiry (Permanent, Valid Dates, Validity Length, Daily) | [PPSK config](#ppsk-config) |
 | Dynamic VLAN (RADIUS VLAN Assignment) | ✅ WPA-Enterprise SSIDs and SSIDs with RADIUS MAC authentication. hostapd puts each client on the VLAN its RADIUS server names | [Dynamic VLAN config](#dynamic-vlan-config) |
@@ -418,6 +418,13 @@ Status: 🟡
   - Observed, lab: `pskVer` 1 WPA-PSK, 2 WPA2-PSK, 3 WPA/WPA2-PSK, 4 WPA2-PSK/WPA3-SAE; `pskCipher` 1 Auto, 3 AES; `pmfMode` 1 Mandatory, 2 Capable, 3 Disable; `fastTransition` {`enable11r`, `mobilityDomain`, `keyRrb`}.
   - Configuration Result still lists PMF as not supported. Inferred: on an EAP the controller ties it to the `mdns` component, which the agent does not report because it has no mDNS support. Observed: lab, 6.3.0.111, the controller sends `pmfMode` anyway and it is applied.
 - The SSID's Security (`securityMode`) decides whether a key is used: None (0) is open even if an old key is still sent, WPA-Personal (3, Observed) needs its key, WPA-Enterprise (2, Observed) needs a RADIUS server (see [WPA-Enterprise and RADIUS](#wpa-enterprise-and-radius)), PPSK without RADIUS (4, Observed) needs at least one key (see [PPSK config](#ppsk-config)), and PPSK with RADIUS (5, Inferred from the controller's Security list) is refused rather than created open.
+
+#### 802.1X user name
+
+- Each client of a WPA-Enterprise SSID is sent with `radiusUsername`, the identity it logged in with. The EAP225 sends the key empty for clients of other SSIDs (Observed, 2026-12-09). The agent leaves it out for them.
+- hostapd's ubus object does not give the identity. The agent asks hostapd's control socket (`/var/run/hostapd/<ifname>`, `STA <mac>`), which answers with `dot1xAuthSessionUserName` (Observed: lab Jio, wpad-mbedtls 2025.08.26). hostapd runs as the `network` user, so the agent makes its reply socket writable by it.
+- Validated (lab Jio, Controller 6.3.0.112, 2026-12-17, one Android phone, PEAP with MSCHAPv2, SSID on RADIUS profile with VLAN Assignment off): the INFORM carried `"radiusUsername":"labuser1"`, and the controller's client list showed `dot1xIdentity` `labuser1` and `authInfo` [{`authType` 22, `info` `labuser1`}].
+- Not tested: EAP-TLS and TTLS, and a client that roams to the Jio with 802.11r (hostapd may not have the identity then; the key is left out).
 
 #### WPA-Enterprise and RADIUS
 
@@ -1692,7 +1699,7 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 Lab with a phone:
 
 1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
-2. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) and `radiusUsername` in [Other client keys](#other-client-keys) (a phone on the 802.1X SSID). Est. 30 min each in the lab, then 1 to 2 h to build.
+2. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) Est. 30 min in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
@@ -1751,12 +1758,12 @@ Why it is parked:
   - `txFP` and `txRP`, failed and retried frames. The controller stores `txFP` as the client's failed download packets, and its anomaly checks read both. The EAP225 always sent 0 for both (Observed: 5,732 client records, 2026-12-08 to 2026-12-12, up to 291,195 packets sent to one client).
     - The lab Jio's driver (mt7915e) mostly gives the same number for `tx failed` and `tx retries` in `iw station dump`. The reason is in the mt76 source (commit 39c960c3, the one on the Jio): it adds the retries to `tx failed`. So the frames really lost are `tx failed` minus `tx retries` (Inferred from the source; one client had 227 and 224, so 3 lost). mt7996 counts the same way. mt7921 and mt7925 count only lost frames in `tx failed`. With WED offload on, mt7915e uses other counters.
   - `ps`, power save, 0 or 1 on the EAP. hostapd and `iw` do not report it. The kernel's `PS_STA` flag (debugfs `stations/<mac>/flags`) does not help on the Jio: mt7915e handles sleeping clients in firmware and never sets it (mt76 source; Observed 0 for two clients over 24 s). Only mt7603 and mt76x02 set it.
-  - `ccq` (the EAP sent 0), `type` (always `unknown`), `radiusUsername` (empty on a PSK SSID) and `ap` (the EAP's own MAC; the controller does not read it).
+  - `ccq` (the EAP sent 0), `type` (always `unknown`) and `ap` (the EAP's own MAC; the controller does not read it).
+- `radiusUsername` is now sent. See [802.1X user name](#8021x-user-name).
 
 What would unblock it (est. 1 to 2 hours each):
 
 1. `txFP` and `txRP`: nothing to do. Decided 2026-12-15: leave them out. The EAP225 always sends 0, and real counts could raise anomalies in the controller that an EAP225 would not. If a newer EAP is seen sending real values, send `tx retries`, and `tx failed` minus `tx retries` on mt7915e and mt7996 (est. 1 to 2 hours).
-2. `radiusUsername`: on an 802.1X SSID, find whether hostapd reports the identity, then send it.
 
 ### Other INFORM keys (radio PHY errors, `txMulP`/`txMulB`, `chanRec`, `wSettings` extras)
 

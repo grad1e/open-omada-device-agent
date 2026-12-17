@@ -125,6 +125,8 @@ def client_stats_payload(clients: tuple[WirelessClientState, ...]) -> list[dict]
         if client.guest is not None:
             # The controller marks the client as a guest when this is 1.
             item["guest"] = 1 if client.guest else 0
+        if client.radius_username:
+            item["radiusUsername"] = client.radius_username
         payload.append(item)
     return payload
 
@@ -204,6 +206,7 @@ def _merge_client(
         wifi_mode=overlay.wifi_mode if overlay.wifi_mode is not None else base.wifi_mode,
         activity=overlay.activity if overlay.activity is not None else base.activity,
         guest=overlay.guest if overlay.guest is not None else base.guest,
+        radius_username=overlay.radius_username or base.radius_username,
     )
 
 

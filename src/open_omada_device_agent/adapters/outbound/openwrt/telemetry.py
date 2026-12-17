@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -22,6 +22,7 @@ from .phy_rate import top_phy_rate
 from .vlan_bridge import client_vlan_of, network_vlan_id
 from .station_counters import RadioCounterTotals, merge_station_dumps
 from .command_runner import CommandRunner, SubprocessRunner
+from .hostapd_ctrl import radius_user_names
 from ....application.contracts import PlatformCapabilities
 from .capabilities import detect_platform_capabilities
 
@@ -337,9 +338,11 @@ class OpenWrtHostapdClientTelemetry:
         association_times: AssociationTimes | None = None,
         activity: ClientActivity | None = None,
         sys_net: Path = Path("/sys/class/net"),
+        user_names: Callable[[str, Iterable[str]], Mapping[str, str]] | None = None,
     ) -> None:
         self._runner = runner or SubprocessRunner()
         self._sys_net = sys_net
+        self._user_names = user_names or radius_user_names
         self._association_times = association_times
         self._activity = activity
 
@@ -394,6 +397,9 @@ class OpenWrtHostapdClientTelemetry:
                     states = with_connected_seconds(states, connected)
                     states = with_client_vlans(states, vlans)
                     states = with_snr(states, self._channel_noise(interface.ifname))
+                    states = with_radius_usernames(
+                        states, self._user_names(interface.ifname, [c.mac for c in states])
+                    )
                 clients.extend(states)
         if self._association_times is not None:
             if complete:
@@ -544,6 +550,15 @@ def with_client_vlans(
     """Put clients that have their own VLAN on it, over the SSID's VLAN."""
     return tuple(
         replace(client, vlan_id=vlans[client.mac]) if client.mac in vlans else client
+        for client in clients
+    )
+
+
+def with_radius_usernames(
+    clients: tuple[WirelessClientState, ...], names: Mapping[str, str]
+) -> tuple[WirelessClientState, ...]:
+    return tuple(
+        replace(client, radius_username=names[client.mac]) if client.mac in names else client
         for client in clients
     )
 

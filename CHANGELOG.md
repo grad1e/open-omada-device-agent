@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Clients of a WPA-Enterprise SSID show the user name they logged in with in
+  the controller (`radiusUsername` in INFORM). The agent reads it from
+  hostapd's control socket.
+
 - The agent restarts openNDS when it has not answered for 2 minutes, so new
   guests can log in again. It does this at most every 10 minutes.
 - Enhanced IoT Connectivity on an SSID is accepted instead of refused. It comes
