@@ -196,6 +196,15 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A portal SSID is refused when its clients would join another bridge than
+  openNDS works on, or when the rules that keep guests off the AP are for
+  another bridge.
+- An open portal SSID that works is no longer removed when a VLAN for it is
+  refused.
+- Guest Log Out writes nothing until the AP's uplink is known and the guest
+  rules are loaded. It then tries again by itself.
+- A guest whose login is already over by the controller's clock is not let in.
+  Before, the guest got one minute.
 - After an IP or VLAN change is rolled back, the agent takes the next change
   only when the rollback is really done. A change can no longer be reported as
   kept while it is being undone.

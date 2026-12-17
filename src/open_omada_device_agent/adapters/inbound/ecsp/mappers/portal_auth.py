@@ -92,8 +92,8 @@ def _session_seconds(start: Any, end: Any, now: float, trusted: bool) -> int | N
 
     The controller fills ``start``/``end`` from the portal's Authentication
     Timeout. A guest who logged in earlier (a reconnect, another AP) gets the
-    time that is left. A login that is over by the controller's own clock gets
-    the shortest time there is. When ``now`` is not between the two otherwise,
+    time that is left, and 0 when it is over by the controller's own clock.
+    When ``now`` is not between the two otherwise,
     the clock is wrong, and the full length is used. Values in milliseconds
     are detected by magnitude.
     """
@@ -110,7 +110,7 @@ def _session_seconds(start: Any, end: Any, now: float, trusted: bool) -> int | N
     else:
         unit = 1
     if trusted and now >= end_value:
-        return 1
+        return 0
     begin = int(now) if start_value < now < end_value else start_value
     return max(1, (end_value - begin) // unit)
 

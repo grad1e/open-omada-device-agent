@@ -352,15 +352,20 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
     portal_network = settings.portal_network or startup_bootstrap.portal_network()
     if capabilities.supports_portal_logout and portal_network:
         zone = firewall_zone_for_network(SubprocessRunner(), portal_network)
-        started = (
-            portal_logout.start(startup_bootstrap.opennds_interface(), zone)
-            if zone
-            else None
-        )
-        if started is None:
+        logged: list[str] = []
+
+        def start_logout() -> bool:
+            started = portal_logout.start(startup_bootstrap.opennds_interface(), zone or "")
+            if not started.applied and started.error not in logged:
+                logged.append(started.error)
+                log.warning("%s", started.error)
+            return started.applied
+
+        if zone is None:
             log.warning("Guest Log Out off: no firewall zone holds network %s", portal_network)
-        elif not started.applied:
-            log.warning("%s", started.error)
+        else:
+            # Again later: right after a boot the uplink may not be known yet.
+            run_until_done(start_logout, name="portal-logout-start")
     return AgentRuntime(
         configuration=ApplyDeviceConfiguration(
             capability_detector=lambda: capabilities,
@@ -371,6 +376,8 @@ def build_runtime(settings: AgentSettings) -> AgentRuntime:
                     redirect_port=settings.portal_redirect_port,
                     controller_host=controller_host,
                     portal_ports=controller_portal_ports,
+                    portal_network=portal_network,
+                    lan_interface=settings.openwrt_lan_interface,
                 ),
             ),
             command_ports=(

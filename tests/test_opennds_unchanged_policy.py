@@ -19,6 +19,8 @@ class _Runner:
     def run(self, args, *, input_text=None):
         command = tuple(args)
         self.calls.append(command)
+        if command == ("nft", "list", "table", "inet", "openomada_guest_guard"):
+            return CommandResult(returncode=0, stdout='iifname != "br-guest" accept\n')
         if command == ("uci", "-q", "get", "opennds.@opennds[0].gatewayinterface"):
             return CommandResult(returncode=0, stdout="br-guest\n")
         if command == ("ip", "-4", "route", "show", "default"):

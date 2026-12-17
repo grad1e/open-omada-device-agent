@@ -84,21 +84,27 @@ class RequiredGuard:
     script: str | None = None
 
 
-def ensure_guest_guard_loaded(runner: CommandRunner) -> str | None:
-    """Load the guard table if it should be there and is not; the error if that fails.
+def ensure_guest_guard_loaded(runner: CommandRunner, interface: str) -> str | None:
+    """Load the guard table for ``interface`` if it is not; the error if that fails.
 
-    Called before openNDS is used. With no file and nothing required by
-    bootstrap, the user set openNDS up, so there is nothing to check.
+    Called before openNDS is used. With no table, no file and nothing required
+    by bootstrap, the user set openNDS up, so there is nothing to check.
     """
-    if runner.run(["nft", "list", "table", "inet", GUARD_TABLE]).returncode == 0:
+    match = f'iifname != "{interface}"'
+    listed = runner.run(["nft", "list", "table", "inet", GUARD_TABLE])
+    if listed.returncode == 0 and match in listed.stdout:
         return None
-    if RequiredGuard.script is not None:
-        # The file may be missing or unreadable (flash full).
-        result = runner.run(["nft", "-f", "-"], input_text=RequiredGuard.script)
-    elif runner.run(["cat", GUARD_PATH]).returncode != 0:
-        return None
-    else:
-        result = runner.run(["nft", "-f", GUARD_PATH])
+    script = RequiredGuard.script
+    command = ["nft", "-f", "-"]  # the file may be missing or unreadable (flash full)
+    if script is None:
+        saved = runner.run(["cat", GUARD_PATH])
+        if saved.returncode != 0 and listed.returncode != 0:
+            return None
+        script = saved.stdout if saved.returncode == 0 else ""
+        command = ["nft", "-f", GUARD_PATH]
+    if match not in script:
+        return f"openNDS not used: the rules that keep guests off the AP are not for its bridge {interface}"
+    result = runner.run(command, input_text=script if command[-1] == "-" else None)
     if result.returncode == 0:
         return None
     detail = (result.stderr or result.stdout or "nft failed").strip()

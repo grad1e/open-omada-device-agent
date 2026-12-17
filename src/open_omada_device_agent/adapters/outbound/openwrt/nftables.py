@@ -85,7 +85,7 @@ def remove_leftover_tables(runner: CommandRunner, names: set[str]) -> bool:
 
 
 def run_until_done(
-    job: Callable[[], bool], *, sleep: Callable[[float], None] = time.sleep
+    job: Callable[[], bool], *, sleep: Callable[[float], None] = time.sleep, name: str = "nft-cleanup"
 ) -> threading.Thread | None:
     """Run ``job`` now, and in the background again until it returns True."""
     if job():
@@ -99,6 +99,6 @@ def run_until_done(
                 return
             wait = min(wait * 2, RETRY_MAX_SECONDS)
 
-    thread = threading.Thread(target=run, name="nft-cleanup", daemon=True)
+    thread = threading.Thread(target=run, name=name, daemon=True)
     thread.start()
     return thread

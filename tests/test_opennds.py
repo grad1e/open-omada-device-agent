@@ -23,6 +23,7 @@ from open_omada_device_agent.application.contracts import PlatformCapabilities
 
 # A safe AP: openNDS on a guest bridge, uplink on another device.
 SAFE_UPLINK_ANSWERS = {
+    ("nft", "list", "table", "inet", "openomada_guest_guard"): 'iifname != "br-guest" accept\n',
     ("uci", "-q", "get", "opennds.@opennds[0].gatewayinterface"): "br-guest\n",
     ("ip", "-4", "route", "show", "default"): "default via 192.0.2.1 dev wan\n",
 }
@@ -443,6 +444,8 @@ class _UplinkRunner:
     def run(self, args, *, input_text=None):
         command = tuple(args)
         self.calls.append(command)
+        if command == ("nft", "list", "table", "inet", "openomada_guest_guard"):
+            return CommandResult(returncode=0, stdout='iifname != "br-guest" accept\n')
         if command == ("uci", "-q", "get", "opennds.@opennds[0].gatewayinterface"):
             return CommandResult(returncode=0, stdout=self.gateway_interface + "\n")
         if command == ("ip", "-4", "route", "show", "default"):
