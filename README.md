@@ -19,6 +19,9 @@ This project is developed and tested on these devices:
 | Controller | Omada Network Application 6.3.0.112 (software controller) and 6.3.14.2 (built into an Omada gateway) |
 | Shows up as | EAP683 UR |
 
+Also tested: the D-Link AQUILA PRO AI M30 A1, which shows up as an EAP650. See
+the [install guide](docs/install-openwrt.md#d-link-aquila-pro-ai-m30-a1-notes).
+
 The agent only uses standard OpenWrt tools (`uci`, `hostapd`, `iw`, `ubus`),
 so other OpenWrt access points will probably work too, but nobody has
 checked them yet. If you run it on another device, please open a pull
