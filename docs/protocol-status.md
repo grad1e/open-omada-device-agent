@@ -824,6 +824,7 @@ Status: ✅
 Status: ✅
 
 - A sysfs brightness adapter applies `led.enable`. Without `OMADA_LED_*_PATH` the agent uses the status LED the device tree names (alias `led-running`, else `led-boot`). Validated (lab Jio, 2026-12-09, no LED lines in `.env`): the agent found `red:status`, and Locate on and off from the controller set the trigger to `timer` and back to `none` with brightness 1.
+- On writes the LED's own `max_brightness` (1 if it cannot be read), unless `OMADA_LED_ON_VALUE` is set. Observed (D-Link M30, home, 2026-12-19): its `white:status` goes up to 255, and the "1" the agent wrote before left it almost dark after adoption. Writing 255 lit it.
 - An optional trigger adapter applies `led.locate`, written in the order Linux LED rules need so the LED keeps its On/Off state after Locate (Validated: lab, Controller 6.3.0.111).
 - `wifiControlLed` is still rejected.
 

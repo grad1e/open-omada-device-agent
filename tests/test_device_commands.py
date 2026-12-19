@@ -50,6 +50,27 @@ def test_sysfs_led_adapter_writes_configured_brightness_path(tmp_path):
     assert brightness.read_text(encoding="ascii") == "0\n"
 
 
+def test_sysfs_led_adapter_turns_the_led_on_at_its_max_brightness(tmp_path):
+    # A 0-255 LED written "1" stays almost dark (D-Link M30).
+    brightness = tmp_path / "brightness"
+    (tmp_path / "max_brightness").write_text("255\n", encoding="ascii")
+    update = parse_config_body({"led": {"enable": "on"}})
+
+    result = SysfsLedAdapter(brightness_path=str(brightness), on_value="").reconcile(update, _caps())
+
+    assert result.applied is True
+    assert brightness.read_text(encoding="ascii") == "255\n"
+
+
+def test_sysfs_led_adapter_writes_1_when_max_brightness_is_missing(tmp_path):
+    brightness = tmp_path / "brightness"
+    update = parse_config_body({"led": {"enable": "on"}})
+
+    SysfsLedAdapter(brightness_path=str(brightness), on_value="").reconcile(update, _caps())
+
+    assert brightness.read_text(encoding="ascii") == "1\n"
+
+
 def test_sysfs_led_adapter_ignores_led_enable_when_capability_is_disabled(tmp_path, caplog):
     brightness = tmp_path / "brightness"
     update = parse_config_body({"led": {"enable": "on"}})

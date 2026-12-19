@@ -53,7 +53,18 @@ class SysfsLedAdapter:
         self._enabled: bool | None = None
 
     def _brightness_value(self, enabled: bool) -> str:
-        return str(self._on_value if enabled else self._off_value)
+        if not enabled:
+            return str(self._off_value)
+        return str(self._on_value) if self._on_value else self._max_brightness()
+
+    def _max_brightness(self) -> str:
+        """The LED's full brightness. A "1" lights a 0-1 LED but leaves a
+        0-255 one almost dark (Observed: D-Link M30, white:status)."""
+        try:
+            value = (Path(self._brightness_path).parent / "max_brightness").read_text(encoding="ascii").strip()
+        except OSError:
+            return "1"
+        return value if value.isdigit() and int(value) > 0 else "1"
 
     def _current_enabled(self) -> bool:
         """Read the On/Off state from sysfs when no SET has set it yet.
