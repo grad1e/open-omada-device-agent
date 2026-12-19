@@ -295,8 +295,13 @@ Run `scripts/deploy-openwrt.sh --help` for all options, such as
 - The tested image came from eko.one.pl, not from OpenWrt's own downloads,
   which have only the stock layout. Its package list has both OpenWrt's
   feeds and eko.one.pl's. Use a version of this repository from 2026-12-18
-  or later, which installs packages correctly with both. An install with no
-  internet after that fix is not tested yet.
+  or later, which installs packages correctly with both.
+- Validated (same image, 2026-12-19): after a firstboot, the setup wizard
+  installed the agent with no internet in one run. The computer downloaded
+  all 63 packages and none failed. The M30 showed as Pending within about
+  30 s of booting on a home LAN, was adopted as an EAP650 and ran its SSIDs
+  on both bands under country IN, with no errors on the M30 or the
+  controller.
 - The OpenWrt image with the stock layout is not tested.
 - Do not use Attended Sysupgrade on the OpenWrt U-Boot layout. It may install
   OpenWrt's stock-layout image (Inferred: not tried). Update the same way you
