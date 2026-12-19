@@ -304,6 +304,15 @@ Run `scripts/deploy-openwrt.sh --help` for all options, such as
   30 s of booting on a home LAN, was adopted as an EAP650 and ran its SSIDs
   on both bands under country IN, with no errors on the M30 or the
   controller.
+- Validated (home controller 6.3.0.112, country IN, 2026-12-19): the M30's
+  own radio settings in the controller apply on both bands, each with
+  `error=0`: channel, width, Tx power (Low gave 5 dBm, High 26 dBm, Custom
+  15 dBm), and turning the 2.4 GHz radio off and on. Under IN the controller
+  offers no DFS channels for it (only 36-48 and 149-165), so the widest 5 GHz
+  width is 80 MHz. DFS and 160 MHz are not tested.
+- With 2.4 GHz on Auto (40 MHz), the radio ran at 20 MHz (Observed: home).
+  The likely cause is OpenWrt's 20/40 MHz rule, which steps down when other
+  networks are near (Inferred).
 - The OpenWrt image with the stock layout is not tested.
 - Do not use Attended Sysupgrade on the OpenWrt U-Boot layout. It may install
   OpenWrt's stock-layout image (Inferred: not tried). Update the same way you
