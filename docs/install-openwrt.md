@@ -52,7 +52,9 @@ The wizard also:
   then keeps its address and Wi-Fi.
 - shows the Omada model the AP will report, before it installs anything. It
   works this out on your computer with Python 3.11 or newer. Without it, the
-  install shows the model instead (`Shows in the controller as: ...`).
+  install shows the model instead (`Shows in the controller as: ...`). To
+  read the radios under the Wi-Fi country you chose, both set it on the AP
+  for a few seconds and then put the old one back.
 - saves each run to `logs/setup-<date>-<time>.log` in the repository folder:
   what it and the installer print, and your answers. Passwords you type at a
   hidden prompt are not in it. Send this file when you report a problem. To
