@@ -372,11 +372,15 @@ class OpenWrtWlanOptimization:
         if not channels:
             return None
         result: dict[str, Any] = {"radioId": radio_id, "channels": channels}
-        # A radio that is off has no channel width; the field is left out.
         if ap:
             width = interface_width_code(self._run(["iw", "dev", ifname, "info"]) or "")
-            if width is not None:
-                result["chWidth"] = width
+        else:
+            # The scan interface listens at 20 MHz. Without chWidth the
+            # controller still reported "no scan result" for the band
+            # (Observed: home, 6.4.0.53), so it is always sent.
+            width = WIDTH_CODE_BY_MHZ[20]
+        if width is not None:
+            result["chWidth"] = width
         return result
 
     def scan_content(self, request: ChannelDeployRequest) -> dict[str, Any] | None:

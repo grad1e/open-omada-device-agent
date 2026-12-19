@@ -437,6 +437,7 @@ def test_background_scan_scans_a_radio_that_is_off_with_a_temporary_interface():
     two_g, five_g = notification.content["channelDeploy"]["scanResult"]
     assert two_g == {
         "radioId": 0,
+        "chWidth": 2,
         "channels": [{"ch": 6, "cu": 20, "nf": -90, "bss": [{"m": "02-AA-BB-CC-DD-21", "r": -65, "b": 2}]}],
     }
     assert five_g["radioId"] == 1

@@ -1671,8 +1671,9 @@ Status: 🟡
 - A radio that is off is scanned too.
   - Observed (home, 6.4.0.53, 2026-12-20, two runs): two Jios had 2.4 GHz off and, before this, scanned only 5 GHz. Optimization History showed "Failed to optimize the 2.4 GHz band of the device because of no scan result" for them. Two EAP650s with 2.4 GHz off showed no error, so a real EAP answers for a radio that is off.
   - The controller then turned 2.4 GHz on for the Jios and for one EAP650, and kept it off on the other EAP650. So the optimisation may turn on a radio that was off, on an EAP too (Observed).
-  - The agent now adds a station interface `<phy>-scan` on the phy of a radio with no AP interface (`iw phy <phy> interface add <phy>-scan type managed`), brings it up, runs `iw dev <phy>-scan scan` and the survey, and deletes it. The result has no `chWidth`, since the radio has no width while off.
-  - Not tested on an AP yet.
+  - The agent now adds a station interface `<phy>-scan` on the phy of a radio with no AP interface (`iw phy <phy> interface add <phy>-scan type managed`), brings it up, runs `iw dev <phy>-scan scan` and the survey, and deletes it. The result carries `chWidth` 2 (20 MHz, the scan interface's width).
+  - `chWidth` is needed. Observed (home, 02:38 run): without it the controller still showed "no scan result" for the band, though the 5 GHz result in the same message was used. The controller's planning code reads only a stored result per AP and radio (Inferred: controller code), so the result is likely dropped before it is stored.
+  - Validated (home, 6.4.0.53, 2026-12-20 02:54, Global): with `chWidth` 2 both Jios showed "2.4 GHz: Disabled → Enabled", channel Auto → 1 at 20 MHz, like the EAP650s. No `ERROR` or `Exception` in `server.log`.
 
 Not tested:
 
