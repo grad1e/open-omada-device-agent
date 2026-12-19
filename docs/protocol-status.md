@@ -1713,7 +1713,7 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 
 Lab, needs the owner there (a phone, cables or a second AP):
 
-1. [SSID multicast phone test](#ssid-multicast-phone-test): mDNS, the exception group and ARP-to-Unicast passed (2026-12-20, home). IGMP and ND are left. ND needs a LAN that gives clients IPv6 (est. 30 min).
+1. [SSID multicast phone test](#ssid-multicast-phone-test): mDNS, the exception group and ARP-to-Unicast passed (2026-12-20, home). IGMP and ND are left. Do them in the lab, which gives clients IPv6 (est. 30 min).
 2. [Mesh](#mesh): a second AP and an unplugged uplink. The D-Link M30 can be the second AP: it was forgotten from the home controller on 2026-12-19 and is free for the lab. It also unblocks [Speed test](#speed-test-and-l3-accessibility).
 3. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) Est. 30 min in the lab, then 1 to 2 h to build.
 
@@ -2024,7 +2024,7 @@ Left:
 1. IGMP filtering: a phone app that joins a multicast group (for example a DLNA or IPTV player). Expect its stream to stop with IGMP filtered.
 2. ND filtering: needs a LAN that gives clients an IPv6 address. Expect the phone to lose it, as the UI warns. Then turn ND off.
 
-Unblock: a LAN that gives clients IPv6. Whether the lab does is Unknown (est. 30 min).
+Unblock: the lab LAN gives clients IPv6 (owner, 2026-12-20), so both can be done there with two phones (est. 30 min).
 
 ### Speed test and L3 accessibility
 
