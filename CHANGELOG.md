@@ -220,6 +220,10 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The status LED is now fully on when the controller turns it on, on boards
+  whose LED goes up to 255, such as the D-Link M30. Before, the agent wrote
+  1, which left that LED almost dark.
+
 - The install now shows the Omada model on a freshly reset AP too. Before,
   it printed nothing while the AP had no Wi-Fi country yet.
 

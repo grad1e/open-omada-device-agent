@@ -204,7 +204,8 @@ CLIENT_SNOOP_INTERFACES = os.getenv("OMADA_CLIENT_SNOOP_INTERFACES", "auto").str
 # Optional Linux/OpenWrt sysfs LED control. Leave unset unless the operator has
 # mapped a real AP status LED brightness file.
 LED_BRIGHTNESS_PATH = os.getenv("OMADA_LED_BRIGHTNESS_PATH", "").strip()
-LED_ON_VALUE = os.getenv("OMADA_LED_ON_VALUE", "1")
+# Empty: the LED's own max_brightness (1 on most boards, 255 on PWM LEDs).
+LED_ON_VALUE = os.getenv("OMADA_LED_ON_VALUE", "").strip()
 LED_OFF_VALUE = os.getenv("OMADA_LED_OFF_VALUE", "0")
 LED_TRIGGER_PATH = os.getenv("OMADA_LED_TRIGGER_PATH", "").strip()
 LED_LOCATE_TRIGGER = os.getenv("OMADA_LED_LOCATE_TRIGGER", "timer")

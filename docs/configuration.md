@@ -476,7 +476,7 @@ clients don't linger as active clients in Omada.
 | Variable | Default | Description |
 | --- | --- | --- |
 | `OMADA_LED_BRIGHTNESS_PATH` | found | sysfs brightness file for `led.enable` |
-| `OMADA_LED_ON_VALUE` | `1` | Value written when Controller enables the LED |
+| `OMADA_LED_ON_VALUE` | the LED's `max_brightness` | Value written when Controller enables the LED (1 if it cannot be read) |
 | `OMADA_LED_OFF_VALUE` | `0` | Value written when Controller disables the LED |
 | `OMADA_LED_TRIGGER_PATH` | found | sysfs trigger file for `led.locate` |
 | `OMADA_LED_LOCATE_TRIGGER` | `timer` | Trigger value while locate is active |
