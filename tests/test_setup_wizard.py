@@ -5,6 +5,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -123,7 +124,9 @@ def run_wizard(fake: Path, detect: str, answers: list[str], check: str = "ok\n",
         (fake / "account-saved").write_text("")
     env = dict(os.environ)
     env.update(
-        PATH=f"{fake / 'bin'}:{env['PATH']}",
+        # The wizard runs python3 for the model line: use the tests' own
+        # Python, since macOS's python3 is too old (3.9).
+        PATH=f"{fake / 'bin'}:{Path(sys.executable).parent}:{env['PATH']}",
         FAKE_DIR=str(fake),
         DEPLOY_SCRIPT=str(fake / "deploy.sh"),
         HOME=str(fake),
