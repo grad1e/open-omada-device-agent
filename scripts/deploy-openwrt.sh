@@ -529,15 +529,23 @@ model=$(ssh $SSH_OPTS "$OPENWRT_HOST" "REMOTE_DIR='$REMOTE_DIR' REMOTE_PYTHON='$
 # --- model line (tests/test_omada_model_script.py) ---
 cd "$REMOTE_DIR" 2>/dev/null || exit 0
 m=$(sed -n 's/^OMADA_DEVICE_MODEL=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
-# The match uses the power limits of the current Wi-Fi country. If the agent
-# will set another one, say nothing rather than a model that may be wrong.
+# The match uses the power limits of the Wi-Fi country. A freshly reset AP
+# has none yet (00), so read its radios under the country the agent will set
+# and put the old one back, as the setup wizard does.
 want=$(sed -n 's/^OMADA_WIFI_COUNTRY=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"' " | tr 'a-z' 'A-Z')
 cur=$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z0-9]*\):.*/\1/p' | head -n 1)
 case "$m" in
     (""|auto|AUTO|Auto)
-        [ -z "$want" ] || [ "$want" = "$cur" ] || exit 0
         bands=$(sed -n 's/^OMADA_RADIO_BANDS=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
-        iw list 2>/dev/null | "$REMOTE_PYTHON" -I scripts/omada_model.py "$bands" 2>/dev/null | cut -f1
+        if [ -n "$want" ] && [ "$want" != "$cur" ]; then
+            iw reg set "$want" 2>/dev/null || exit 0
+            sleep 2
+            radios=$(iw list 2>/dev/null)
+            iw reg set "${cur:-00}" 2>/dev/null
+        else
+            radios=$(iw list 2>/dev/null)
+        fi
+        printf '%s\n' "$radios" | "$REMOTE_PYTHON" -I scripts/omada_model.py "$bands" 2>/dev/null | cut -f1
         ;;
     (*) echo "$m" ;;
 esac

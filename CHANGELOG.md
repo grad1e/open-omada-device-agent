@@ -220,6 +220,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- The install now shows the Omada model on a freshly reset AP too. Before,
+  it printed nothing while the AP had no Wi-Fi country yet.
+
 - An AP with no internet whose image lists two feeds with the same package
   (OpenWrt's and a mirror's, as some custom images do) now gets all its
   packages. Before, apk could look for the package next to the other feed's

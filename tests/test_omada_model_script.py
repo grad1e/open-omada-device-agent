@@ -49,10 +49,15 @@ def _run_snippet(tmp_path: Path, env_lines: str) -> str:
     iw = bin_dir / "iw"
     iw.write_text(
         "#!/bin/sh\n"
-        'if [ "$1" = reg ]; then printf "global\\ncountry DE: DFS-ETSI\\n"; exit 0; fi\n'
+        f'echo "$*" >> "{tmp_path}/iw-calls"\n'
+        'if [ "$1 $2" = "reg get" ]; then printf "global\\ncountry DE: DFS-ETSI\\n"; exit 0; fi\n'
+        'if [ "$1" = reg ]; then exit 0; fi\n'
         f"cat '{IW_LIST}'\n"
     )
     iw.chmod(0o755)
+    sleep = bin_dir / "sleep"
+    sleep.write_text("#!/bin/sh\nexit 0\n")
+    sleep.chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}",
                REMOTE_DIR=str(remote), REMOTE_PYTHON=sys.executable)
     result = subprocess.run(["sh", "-s"], input=_model_line_snippet(), capture_output=True,
@@ -74,8 +79,11 @@ def test_deploy_shows_the_model_when_the_country_is_already_set(tmp_path):
     assert _run_snippet(tmp_path, env) == "EAP683 UR\n"
 
 
-def test_deploy_says_nothing_before_the_agent_sets_another_country(tmp_path):
+def test_deploy_reads_the_radios_under_the_country_the_agent_will_set(tmp_path):
     # Power limits change with the country, and the match uses them: a fresh
-    # D-Link M30 matched AP7650 with no country and EAP650 under IN.
+    # D-Link M30 matched AP7650 with no country and EAP650 under IN. A fresh
+    # AP has no country yet, so the line must switch to it for the read.
     env = "OMADA_DEVICE_MODEL=auto\nOMADA_RADIO_BANDS=2g,5g\nOMADA_WIFI_COUNTRY=IN\n"
-    assert _run_snippet(tmp_path, env) == ""
+    assert _run_snippet(tmp_path, env) == "EAP683 UR\n"
+    calls = (tmp_path / "iw-calls").read_text().splitlines()
+    assert calls == ["reg get", "reg set IN", "list", "reg set DE"]
