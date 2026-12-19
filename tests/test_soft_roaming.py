@@ -368,3 +368,32 @@ def test_interface_list_has_a_timeout(tmp_path):
 
     listed = [c for c in runner.calls if "list" in c]
     assert listed and listed[0][:3] == ("ubus", "-t", "5")
+
+
+def test_a_roaming_item_without_the_switches_keeps_non_stick(tmp_path):
+    # After WLAN Optimization the controller sent a roaming item without the
+    # switches (it leaves out empty fields), and Non-Stick went off.
+    port = _port(tmp_path)
+    port.reconcile(parse_config_body({"roaming": {**NON_STICK, "forceDisassoc": 1}}), _caps())
+
+    result = port.reconcile(parse_config_body({"roaming": {"fullNeighborIntv": 60}}), _caps())
+
+    assert result.applied and not result.changed
+    assert port.settings == NonStickSettings(enabled=True, force_disassociation=True)
+
+
+def test_a_missing_force_disassociation_keeps_its_value(tmp_path):
+    port = _port(tmp_path)
+    port.reconcile(parse_config_body({"roaming": {**NON_STICK, "forceDisassoc": 1}}), _caps())
+
+    port.reconcile(parse_config_body({"roaming": {"nonStickRoaming": 1}}), _caps())
+
+    assert port.settings.force_disassociation
+
+
+def test_roaming_keys_the_controller_left_out_are_none():
+    roaming = parse_config_body({"roaming": {"nonStickRoaming": 0}}).roaming
+
+    assert roaming.non_stick is False
+    assert roaming.ai_roaming is None
+    assert roaming.force_disassociation is None
