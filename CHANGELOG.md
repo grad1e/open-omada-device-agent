@@ -217,6 +217,9 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- WLAN Optimization now scans a radio that is off, as an EAP does. Before,
+  the controller showed "no scan result" for that band.
+
 - A `roaming` SET that leaves out some switches no longer turns them off.
   The controller leaves out empty fields. After WLAN Optimization this
   turned Non-Stick Roaming off on the AP while the controller still showed

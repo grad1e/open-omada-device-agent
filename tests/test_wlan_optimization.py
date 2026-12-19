@@ -374,3 +374,89 @@ def test_dev_cap_reports_background_scan_with_wlan_optimization():
     assert profile.dev_cap()["supportBackground"] == 1
     profile._capabilities = _caps(supports_wlan_optimization=False)
     assert "supportBackground" not in profile.dev_cap()
+
+
+IW_DEV_5G_ONLY = f"""phy#1
+\tInterface phy1-ap0
+\t\taddr {OWN_5G}
+\t\ttype AP
+\t\tchannel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz
+"""
+
+IW_PHY = """Wiphy phy1
+\tBand 2:
+\t\tFrequencies:
+\t\t\t* 5180.0 MHz [36] (23.0 dBm)
+Wiphy phy0
+\tBand 1:
+\t\tFrequencies:
+\t\t\t* 2412.0 MHz [1] (30.0 dBm)
+\t\t\t* 2437.0 MHz [6] (30.0 dBm)
+"""
+
+SURVEY_2G = """Survey data from phy0-scan
+\tfrequency:\t\t\t2437 MHz
+\tnoise:\t\t\t\t-90 dBm
+\tchannel active time:\t\t100 ms
+\tchannel busy time:\t\t20 ms
+"""
+
+SCAN_2G = f"""BSS {NEAR}(on phy0-scan)
+\tfreq: 2437.0
+\tsignal: -65.00 dBm
+\tDS Parameter set: channel 6
+"""
+
+
+def test_background_scan_scans_a_radio_that_is_off_with_a_temporary_interface():
+    # A Jio with 2.4 GHz off got "no scan result" for that band; an EAP650
+    # with the radio off did not.
+    runner = Runner(
+        {
+            ("iw", "dev", "phy1-ap0", "survey", "dump"): [_survey(100, 10), _survey(250, 70)],
+            ("iw", "dev", "phy1-ap0", "scan", "ap-force"): SCAN_5200,
+            ("iw", "dev", "phy1-ap0", "info"): IW_INFO_5G,
+            ("iw", "dev", "phy0-scan", "survey", "dump"): SURVEY_2G,
+            ("iw", "dev", "phy0-scan", "scan"): SCAN_2G,
+            ("iw", "dev", "phy0-scan", "del"): "",
+            ("iw", "dev"): IW_DEV_5G_ONLY,
+            ("iw", "phy", "phy0", "interface", "add"): "",
+            ("iw", "phy"): IW_PHY,
+            ("ip", "link", "set", "phy0-scan", "up"): "",
+        }
+    )
+    optimizer, notifications = _optimizer(runner)
+
+    optimizer.reconcile(parse_config_body({"channelDeploy": {"scanChannel": {"cmdId": 2, "type": 1}}}), _caps())
+
+    assert ("iw", "phy", "phy0", "interface", "add", "phy0-scan", "type", "managed") in runner.calls
+    # The interface is gone before the next radio is scanned.
+    assert runner.calls.index(("iw", "dev", "phy0-scan", "del")) < runner.calls.index(
+        ("iw", "dev", "phy1-ap0", "scan", "ap-force"))
+    [notification] = notifications.drain()
+    two_g, five_g = notification.content["channelDeploy"]["scanResult"]
+    assert two_g == {
+        "radioId": 0,
+        "channels": [{"ch": 6, "cu": 20, "nf": -90, "bss": [{"m": "02-AA-BB-CC-DD-21", "r": -65, "b": 2}]}],
+    }
+    assert five_g["radioId"] == 1
+
+
+def test_scan_interface_is_deleted_when_the_scan_fails():
+    runner = Runner(
+        {
+            ("iw", "dev", "phy0-scan", "survey", "dump"): "",
+            ("iw", "dev", "phy0-scan", "scan"): CommandResult(240, "", "busy"),
+            ("iw", "dev", "phy0-scan", "del"): "",
+            ("iw", "dev"): "",
+            ("iw", "phy", "phy0", "interface", "add"): "",
+            ("iw", "phy"): IW_PHY,
+            ("ip", "link", "set", "phy0-scan", "up"): "",
+        }
+    )
+    optimizer, notifications = _optimizer(runner)
+
+    optimizer.reconcile(parse_config_body({"channelDeploy": {"scanChannel": {"cmdId": 2, "type": 1}}}), _caps())
+
+    assert ("iw", "dev", "phy0-scan", "del") in runner.calls
+    assert notifications.drain() == []
