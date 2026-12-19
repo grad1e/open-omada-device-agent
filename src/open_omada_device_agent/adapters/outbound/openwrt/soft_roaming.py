@@ -274,6 +274,10 @@ class NonStickPolicy:
             )
 
 
+def _shown(value: bool | None) -> str:
+    return "not sent" if value is None else str(value)
+
+
 class OpenWrtSoftRoaming:
     """Command port for SET key ``roaming``; the polling thread starts with ``start``."""
 
@@ -311,17 +315,27 @@ class OpenWrtSoftRoaming:
         log.info(
             "Site roaming: Non-Stick=%s, Force Disassociation=%s, Ping-Pong Suppression=%s (not applied), "
             "AI Roaming=%s (not applied), Fast Roaming=%s (802.11r is set per SSID)",
-            roaming.non_stick,
-            roaming.force_disassociation,
-            roaming.ping_pong_suppression,
-            roaming.ai_roaming,
-            roaming.fast_roaming,
+            *(_shown(value) for value in (
+                roaming.non_stick,
+                roaming.force_disassociation,
+                roaming.ping_pong_suppression,
+                roaming.ai_roaming,
+                roaming.fast_roaming,
+            )),
+        )
+        # A switch the controller left out keeps its current value.
+        current = self._settings
+        non_stick = current.enabled if roaming.non_stick is None else roaming.non_stick
+        force = (
+            current.force_disassociation
+            if roaming.force_disassociation is None
+            else roaming.force_disassociation
         )
         wanted = NonStickSettings(
-            enabled=roaming.non_stick and capabilities.supports_non_stick,
-            force_disassociation=roaming.non_stick and roaming.force_disassociation,
+            enabled=non_stick and capabilities.supports_non_stick,
+            force_disassociation=non_stick and force,
         )
-        if roaming.non_stick and not capabilities.supports_non_stick:
+        if non_stick and not capabilities.supports_non_stick:
             log.info("Non-Stick Roaming needs hostapd with 802.11v (full wpad); not applied")
         if wanted == self._settings:
             return ReconciliationResult(applied=True, changed=False)

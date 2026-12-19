@@ -482,8 +482,9 @@ def _parse_roaming(raw: Any) -> RoamingSettings | None:
     # Ping-Pong Suppression also sends ``pingpangParameter`` (15 thresholds).
     # Nothing uses them, so they are not read.
 
-    def flag(key: str) -> bool:
-        return bool(_optional_bool(data.get(key)))
+    # A missing key stays None: the controller leaves out empty fields.
+    def flag(key: str) -> bool | None:
+        return _optional_bool(data.get(key))
 
     return RoamingSettings(
         non_stick=flag("nonStickRoaming"),

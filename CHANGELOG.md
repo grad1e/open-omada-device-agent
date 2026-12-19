@@ -217,6 +217,11 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- A `roaming` SET that leaves out some switches no longer turns them off.
+  The controller leaves out empty fields. After WLAN Optimization this
+  turned Non-Stick Roaming off on the AP while the controller still showed
+  it on.
+
 - The status LED is now fully on when the controller turns it on, on boards
   whose LED goes up to 255, such as the D-Link M30. Before, the agent wrote
   1, which left that LED almost dark.

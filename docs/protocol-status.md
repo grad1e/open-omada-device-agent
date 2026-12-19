@@ -1244,6 +1244,8 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
   - An AP that already advertised `roaming` before the agent applied Non-Stick itself gets no full sync from the update, so the setting arrives at the next save of Wireless Features.
 - `roaming` body (Observed): `fastRoaming`, `dualBand`, `forceDisassoc`, `nonPingpangRoaming`, `aiRoaming`, `nonStickRoaming` (0 or 1). With Ping-Pong on it also carries `pingpangParameter` (15 thresholds, for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes").
   - These wire names differ from the field names in the controller's message classes.
+  - Every field is optional. The controller leaves out empty fields (`JsonInclude` NON_EMPTY on its message class, Observed: 6.4.0.53), so a `roaming` item may carry only some switches. The agent keeps the current value of a switch that is missing.
+  - Observed (home, 6.4.0.53, 2026-12-20): a WLAN Optimization run sent each Jio a `roaming` item that the agent then read as every switch off, while Wireless Features still showed them on. Before the fix the agent turned Non-Stick off. Force Provision put it back. The body itself was not logged, so which fields it carried is Unknown.
 - `bandSteering` body with `bandSteer` 1.1 (Observed): `{"mode": 0}` Disable, `1` Prefer 5 GHz / 6 GHz, `2` Balance.
   - With 1.0 the body is `enable` plus `connectionThreshold` 30, `differenceThreshold` 4 and `maxFailures` 5, and Prefer and Balance send the same body. The agent reads it as on or off.
 - A full sync (adoption, or `configVersion` 0) carries both keys. A reconnect that reports the saved `configVersion` gets nothing. When the component list changed since the last session, the agent reports `configVersion` 0 once to get them (Observed). It saves the new list only after a full SET is applied, so a failed sync is asked for again.
@@ -1666,6 +1668,7 @@ Status: 🟡
   - Validated: lab Jio and EAP225, Global mode. The Jio sent 2 radios (13 and 27 channels) within seconds. The run finished as Success in Optimization History, and `server.log` had no `ERROR` or `Exception`.
   - A full scan takes the radio off its channel for a few seconds in short steps. Clients may notice a short delay.
 - `OMADA_CAP_WLAN_OPTIMIZATION=false` stops listing the components and `supportBackground`, so the controller excludes the AP again.
+- A radio that is off is not scanned. Observed (home, 6.4.0.53, 2026-12-20, manual run from the app): two Jios had 2.4 GHz off and scanned only 5 GHz. Optimization History showed "Failed to optimize the 2.4 GHz band of the device because of no scan result" for them, and the run still finished as Successful. The controller then turned their 2.4 GHz radio on in the device config and sent it, and the agent applied it. Unknown: what a real EAP with a radio off does.
 
 Not tested:
 

@@ -29,11 +29,16 @@ class RoamingSettings:
     Only ``non_stick`` changes what the agent does. Fast Roaming is applied
     per SSID (802.11r), and Ping-Pong Suppression and AI Roaming have no
     OpenWrt counterpart; they are kept so the agent can log them.
+
+    ``None`` means the controller left the switch out. It leaves out empty
+    fields, so a ``roaming`` item may carry only some of them (Inferred:
+    controller 6.4.0.53 message class, and Non-Stick going off after WLAN
+    Optimization). A missing switch keeps its value.
     """
 
-    non_stick: bool = False
-    ping_pong_suppression: bool = False
-    ai_roaming: bool = False
-    fast_roaming: bool = False
-    dual_band: bool = False
-    force_disassociation: bool = False
+    non_stick: bool | None = None
+    ping_pong_suppression: bool | None = None
+    ai_roaming: bool | None = None
+    fast_roaming: bool | None = None
+    dual_band: bool | None = None
+    force_disassociation: bool | None = None
