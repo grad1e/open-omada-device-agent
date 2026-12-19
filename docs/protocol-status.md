@@ -1976,6 +1976,7 @@ Why it is parked:
 
 - wireless-regdb gives India `DFS-UNSET`, so hostapd cannot do radar detection and disables the radio.
 - DFS channels and 160 MHz stay hidden (Validated: lab AP, OpenWrt 25.12).
+- With a country that has radar rules, they work. Validated (D-Link M30 set to US on its own, home controller 6.3.0.112, 2026-12-19): the controller offered the DFS bands and 160 MHz, and channel 100 at 80 and 160 MHz passed a 60 s radar check and came up with `error=0`.
 - Patching the local regulatory database was declined.
 
 What would unblock it:

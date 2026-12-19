@@ -309,7 +309,14 @@ Run `scripts/deploy-openwrt.sh --help` for all options, such as
   `error=0`: channel, width, Tx power (Low gave 5 dBm, High 26 dBm, Custom
   15 dBm), and turning the 2.4 GHz radio off and on. Under IN the controller
   offers no DFS channels for it (only 36-48 and 149-165), so the widest 5 GHz
-  width is 80 MHz. DFS and 160 MHz are not tested.
+  width is 80 MHz.
+- Validated (same day, the M30 alone set to country US with
+  `OMADA_WIFI_COUNTRY=US` and `OMADA_CAP_WIFI_COUNTRY=false`): the controller
+  then showed the DFS bands (52-64, 100-144) and offered 160 MHz. To pick a
+  DFS channel by hand, first turn its chips on in Channel Range. Channel 100
+  at 80 MHz and then at 160 MHz each ran a 60 s radar check (CAC), found no
+  radar and came up, with `error=0`. 5 GHz was off the air during each check.
+  This was a short test. In normal use, set the country where the AP is.
 - With 2.4 GHz on Auto (40 MHz), the radio ran at 20 MHz (Observed: home).
   The likely cause is OpenWrt's 20/40 MHz rule, which steps down when other
   networks are near (Inferred).
