@@ -1699,7 +1699,7 @@ Status: 🚧
 
 Known gaps that are not being worked on now, and why.
 
-### Pick-up list (2026-12-12)
+### Pick-up list (2026-12-12, updated 2026-12-19)
 
 Every open item below, sorted by where it can be done. Each links to its own section, which has the steps. Take one per PR.
 
@@ -1708,13 +1708,13 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 Lab, needs the owner there (a phone, cables or a second AP):
 
 1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
-2. [Mesh](#mesh): a second AP and an unplugged uplink. It also unblocks [Speed test](#speed-test-and-l3-accessibility).
+2. [Mesh](#mesh): a second AP and an unplugged uplink. The D-Link M30 can be the second AP: it was forgotten from the home controller on 2026-12-19 and is free for the lab. It also unblocks [Speed test](#speed-test-and-l3-accessibility).
 3. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) Est. 30 min in the lab, then 1 to 2 h to build.
 
 Home only (Omada gateway, VLAN 20 uplink, several APs to walk between):
 
 1. [Controller in another subnet](#controller-in-another-subnet): the gateway sends DHCP option 138 (est. 30 min).
-2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk test first.
+2. [Client steering (`usteer`) for Load Balance](#client-steering-usteer-for-load-balance): the roaming walk was done on 2026-12-19. Not needed for now.
 3. [DHCP Option 82](#dhcp-option-82) on an EAP650 (est. 20 min).
 
 Needs the owner's decision first:
@@ -1731,7 +1731,7 @@ Needs other gear, or waits on someone else:
 1. [802.11 Rate Control on the air](#80211-rate-control-on-the-air): a Wi-Fi sniffer.
 2. [Radio mapping on other boards](#radio-mapping-on-other-boards) and [Portal radio id with an 802.11s mesh](#portal-radio-id-with-an-80211s-mesh): other OpenWrt boards.
 3. [RadSec](#radsec).
-4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
+4. [160 MHz and DFS under country IN](#160-mhz-and-dfs-under-country-in) (upstream wireless-regdb, works under US on the M30), [Periodic rogue AP scan](#periodic-rogue-ap-scan) (cloud controllers only), [WLAN Optimization Adaptive mode](#wlan-optimization-adaptive-mode) (2 to 3 days of research), [Mesh](#mesh) and the speed test.
 5. Driver counters the Jio's mt76 driver does not give: `ps` in [Other client keys](#other-client-keys), and the PHY error counts in [Other INFORM keys](#other-inform-keys-radio-phy-errors-txmulptxmulb-chanrec-wsettings-extras). `txMulP`/`txMulB` wait on their unit, and `chanRec` on a non-empty one from an EAP.
 6. SMS portal login: needs an SMS provider account. See [Captive portal](#captive-portal).
 7. `multicastRateLimit` (no page in the controller sets it) and `loadBalance` thresholds (what an EAP does with them is Unknown). See [SET keys not seen yet](#set-keys-not-seen-yet).
@@ -1951,11 +1951,14 @@ Why it is parked:
 
 - Load Balance only advertises 802.11k/v. usteer now backs site Band Steering (see [Site roaming settings](#site-roaming-settings-wireless-features)), but the per-SSID Load Balance is not mapped to it.
 - usteer only knows APs that run it, so a real EAP is not in its lists.
-- Whether it is needed at all is Unknown until the home roaming test.
+- Home roaming walk (2026-12-19, a phone walked between the rooms, home controller events). Observed:
+  - Joins onto the Jios took 18 to 33 ms with Fast Roaming. One full reconnect took 142 ms.
+  - The phone stayed on a Jio's 2.4 GHz radio for about 1 minute after coming back indoors, then moved. That fits usteer's band steering wait (`band_steering_interval` 120000 ms) (Inferred).
+  - The phone did not stay on a far AP longer than that. Only one phone was tested. The owner chose to leave the settings as they are.
 
 What would unblock it:
 
-- The home roaming test (below) shows clients staying on a far AP with 802.11r on.
+- A later walk shows clients staying on a far AP with 802.11r on.
 - Then map Load Balance to usteer (est. 2 h).
 
 ### Switch and other device profiles
@@ -2412,6 +2415,7 @@ carries VLANs. Run them on a lab controller, never a production one.
 
 - On an OpenWrt board whose radio0 is 5 GHz, and on one with two 5 GHz radios: do the controller's band settings and SSIDs land on the right radio, does telemetry report each radio under its band, and does startup keep each 5 GHz radio's own Auto channels?
 - The lab AP has radio0 = 2.4 GHz, so this is tested by unit tests only (est. 15 min).
+- The D-Link M30 also has radio0 = 2.4 GHz (Observed, 2026-12-19), so it does not cover this. Its radio tests passed, but they test the usual layout.
 
 ### Portal radio id with an 802.11s mesh
 
