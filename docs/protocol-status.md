@@ -1668,7 +1668,11 @@ Status: 🟡
   - Validated: lab Jio and EAP225, Global mode. The Jio sent 2 radios (13 and 27 channels) within seconds. The run finished as Success in Optimization History, and `server.log` had no `ERROR` or `Exception`.
   - A full scan takes the radio off its channel for a few seconds in short steps. Clients may notice a short delay.
 - `OMADA_CAP_WLAN_OPTIMIZATION=false` stops listing the components and `supportBackground`, so the controller excludes the AP again.
-- A radio that is off is not scanned. Observed (home, 6.4.0.53, 2026-12-20, manual run from the app): two Jios had 2.4 GHz off and scanned only 5 GHz. Optimization History showed "Failed to optimize the 2.4 GHz band of the device because of no scan result" for them, and the run still finished as Successful. The controller then turned their 2.4 GHz radio on in the device config and sent it, and the agent applied it. Unknown: what a real EAP with a radio off does.
+- A radio that is off is scanned too.
+  - Observed (home, 6.4.0.53, 2026-12-20, two runs): two Jios had 2.4 GHz off and, before this, scanned only 5 GHz. Optimization History showed "Failed to optimize the 2.4 GHz band of the device because of no scan result" for them. Two EAP650s with 2.4 GHz off showed no error, so a real EAP answers for a radio that is off.
+  - The controller then turned 2.4 GHz on for the Jios and for one EAP650, and kept it off on the other EAP650. So the optimisation may turn on a radio that was off, on an EAP too (Observed).
+  - The agent now adds a station interface `<phy>-scan` on the phy of a radio with no AP interface (`iw phy <phy> interface add <phy>-scan type managed`), brings it up, runs `iw dev <phy>-scan scan` and the survey, and deletes it. The result has no `chWidth`, since the radio has no width while off.
+  - Not tested on an AP yet.
 
 Not tested:
 

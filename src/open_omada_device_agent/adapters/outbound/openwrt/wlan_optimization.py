@@ -35,6 +35,13 @@ of both radios, ``cu`` and ``nf`` 0 and BSSes as ``{"m", "r"}`` (Observed).
 The agent runs one full ``iw ... scan ap-force`` per radio, which takes the
 radio off channel for a few seconds in short steps, and fills ``cu`` and
 ``nf`` from the survey where the driver reports them.
+
+A radio that is off has no AP interface. An EAP650 with 2.4 GHz off still
+answered for it, while a Jio that scanned only its 5 GHz radio got "Failed to
+optimize the 2.4 GHz band of the device because of no scan result"
+(Observed: home, 6.4.0.53). So for a radio with no AP interface the agent
+adds a station interface ``<phy>-scan`` on that phy, brings it up, scans,
+and deletes it again. Nothing is sent on the air but the scan's probes.
 """
 from __future__ import annotations
 
@@ -53,6 +60,7 @@ from ....contexts.wireless.domain import ChannelDeployRequest, RadioBand
 from ....util.mac_format import to_omada
 from .command_runner import CommandRunner, ReconciliationResult, SubprocessRunner
 from .device_profile import RADIO_ID_BY_BAND
+from .iw_phy import parse_iw_list
 from .rogue_ap_scan import ApInterface, parse_ap_interfaces, parse_scan
 
 log = logging.getLogger("open_omada.wlan_optimization")
@@ -298,40 +306,21 @@ class OpenWrtWlanOptimization:
         """Scan every channel of every radio; None if no radio could scan."""
         interfaces = parse_ap_interfaces(self._run(["iw", "dev"]) or "")
         own = {item.mac for item in interfaces if item.mac}
+        phys: dict[RadioBand, str] | None = None
         results = []
         for band, radio_id in sorted(RADIO_ID_BY_BAND.items(), key=lambda item: item[1]):
             interface = _interface_for(interfaces, band)
-            if interface is None:
-                continue
-            survey_before = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
-            scan_args = ["iw", "dev", interface.ifname, "scan", "ap-force"]
-            scan = self._run(scan_args)
-            if scan is None:
-                self._sleep(SCAN_RETRY_SECONDS)
-                scan = self._run(scan_args)
-            if scan is None:
-                log.warning("WLAN Optimization: background scan of radio %d failed", radio_id)
-                continue
-            survey_after = parse_survey(self._run(["iw", "dev", interface.ifname, "survey", "dump"]) or "")
-            channels = []
-            for freq in sorted(survey_after):
-                channel_number = channel_for_frequency(band, freq)
-                if channel_number is None:
+            if interface is not None:
+                result = self._scan_radio(band, radio_id, interface.ifname, own, ap=True)
+            else:
+                if phys is None:
+                    phys = parse_phy_bands(self._run(["iw", "phy"]) or "")
+                phy = phys.get(band)
+                if phy is None:
                     continue
-                channel: dict[str, Any] = {
-                    "ch": channel_number,
-                    "cu": channel_utilization(survey_before.get(freq), survey_after.get(freq)) or 0,
-                    "nf": survey_after[freq].noise or 0,
-                    "bss": scan_result_bss(scan, band, channel_number, own),
-                }
-                channels.append(channel)
-            if not channels:
-                continue
-            result: dict[str, Any] = {"radioId": radio_id, "channels": channels}
-            width = interface_width_code(self._run(["iw", "dev", interface.ifname, "info"]) or "")
-            if width is not None:
-                result["chWidth"] = width
-            results.append(result)
+                result = self._scan_radio_that_is_off(band, radio_id, phy, own)
+            if result is not None:
+                results.append(result)
         if not results:
             # No result is better than an empty one: an empty list would tell
             # the controller every channel is free.
@@ -340,6 +329,55 @@ class OpenWrtWlanOptimization:
         if request.cmd_id is not None:
             content = {"cmdId": request.cmd_id, **content}
         return content
+
+    def _scan_radio_that_is_off(
+        self, band: RadioBand, radio_id: int, phy: str, own: set[str]
+    ) -> dict[str, Any] | None:
+        ifname = f"{phy}-scan"
+        if self._run(["iw", "phy", phy, "interface", "add", ifname, "type", "managed"]) is None:
+            log.warning("WLAN Optimization: radio %d is off and no scan interface could be added", radio_id)
+            return None
+        try:
+            if self._run(["ip", "link", "set", ifname, "up"]) is None:
+                return None
+            log.info("WLAN Optimization: radio %d is off; scanning it with %s", radio_id, ifname)
+            return self._scan_radio(band, radio_id, ifname, own, ap=False)
+        finally:
+            self._run(["iw", "dev", ifname, "del"])
+
+    def _scan_radio(
+        self, band: RadioBand, radio_id: int, ifname: str, own: set[str], *, ap: bool
+    ) -> dict[str, Any] | None:
+        survey_before = parse_survey(self._run(["iw", "dev", ifname, "survey", "dump"]) or "")
+        scan_args = ["iw", "dev", ifname, "scan"] + (["ap-force"] if ap else [])
+        scan = self._run(scan_args)
+        if scan is None:
+            self._sleep(SCAN_RETRY_SECONDS)
+            scan = self._run(scan_args)
+        if scan is None:
+            log.warning("WLAN Optimization: background scan of radio %d failed", radio_id)
+            return None
+        survey_after = parse_survey(self._run(["iw", "dev", ifname, "survey", "dump"]) or "")
+        channels = []
+        for freq in sorted(survey_after):
+            channel_number = channel_for_frequency(band, freq)
+            if channel_number is None:
+                continue
+            channels.append({
+                "ch": channel_number,
+                "cu": channel_utilization(survey_before.get(freq), survey_after.get(freq)) or 0,
+                "nf": survey_after[freq].noise or 0,
+                "bss": scan_result_bss(scan, band, channel_number, own),
+            })
+        if not channels:
+            return None
+        result: dict[str, Any] = {"radioId": radio_id, "channels": channels}
+        # A radio that is off has no channel width; the field is left out.
+        if ap:
+            width = interface_width_code(self._run(["iw", "dev", ifname, "info"]) or "")
+            if width is not None:
+                result["chWidth"] = width
+        return result
 
     def scan_content(self, request: ChannelDeployRequest) -> dict[str, Any] | None:
         """Scan one channel and build the SET_NOTIFY content, or None if it cannot."""
@@ -408,6 +446,18 @@ class OpenWrtWlanOptimization:
             log.warning("%s failed (%d): %s", " ".join(args), result.returncode, result.stderr.strip())
             return None
         return result.stdout
+
+
+def parse_phy_bands(iw_phy_output: str) -> dict[RadioBand, str]:
+    """Map each band to its phy from ``iw phy``; the first phy wins."""
+    found: dict[RadioBand, str] = {}
+    for chunk in re.split(r"^(?=Wiphy )", iw_phy_output, flags=re.MULTILINE):
+        match = re.match(r"Wiphy (\S+)", chunk)
+        if match is None:
+            continue
+        for radio in parse_iw_list(chunk):
+            found.setdefault(radio.band, match.group(1))
+    return found
 
 
 def _interface_for(interfaces: Sequence[ApInterface], band: RadioBand) -> ApInterface | None:
