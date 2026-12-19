@@ -48,7 +48,7 @@ see the [configuration reference](configuration.md#device-identity)).
 | SSID security | 🟡 WPA-PSK, WPA2-PSK, WPA/WPA2-PSK and WPA2-PSK/WPA3-SAE, PMF and 802.11r; Load Balance advertises 802.11k; site Non-Stick Roaming (802.11v requests sent by the agent) and Band Steering through `usteer` | [WLAN/radio config](#wlanradio-config) |
 | MAC filtering | ✅ Deny and Allow lists from MAC groups, per SSID and band, kept across restarts | [MAC filtering](#mac-filtering) |
 | Conditional SSID Broadcast | 🟡 Off by default (`OMADA_CAP_SSID_CONDITION`). Pauses an SSID while the gateway or the internet is unreachable. Only some Wi-Fi 7 EAPs have it, and it was not compared with one | [Conditional SSID Broadcast](#conditional-ssid-broadcast) |
-| SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID; not yet tested with clients | [SSID multicast options](#ssid-multicast-options) |
+| SSID multicast options | 🧪 Off by default (`OMADA_CAP_MCAST_MGMT`). Multicast-to-Unicast limit, ARP-to-Unicast and Multicast Filtering per SSID. mDNS filtering, the exception group and ARP-to-Unicast passed a phone test. IGMP and ND filtering not tested with clients | [SSID multicast options](#ssid-multicast-options) |
 | DHCP Option 82 | 🟡 Adds Option 82 to client DHCP requests on the SSID (ASCII fields), on by default; tested with a phone | [DHCP Option 82 config](#dhcp-option-82-config) |
 | WLAN schedule | ✅ Time ranges turn SSIDs off or on, checked once a minute, also while the controller is away | [WLAN schedule](#wlan-schedule) |
 | 802.11 Rate Control | 🟡 Minimum and management rates and low-rate beacons (1 Mbps on 2.4 GHz, 6 Mbps on 5 GHz), set per radio (OpenWrt has no per-SSID rates) | [802.11 Rate Control](#80211-rate-control) |
@@ -1096,7 +1096,13 @@ Off by default. Turn it on with `OMADA_CAP_MCAST_MGMT=true`. It needs `uci` and 
   - Validated (lab Jio, 2026-12-15, two virtual clients, one with a key on VLAN 20): with mode 7, none of five mDNS packets reached either client. Without the table all five did.
   - Validated (lab Jio, OpenWrt 25.12, 6.3.0.112, 2026-12-10): a SET with `chUtil` 60, `arpCastEn` true and `mode` 7 wrote `proxy_arp`, the limit and the mode on both bands, `SET_RESPONSE` error 0, and the table loaded on `phy0-ap1` and `phy1-ap1`. Temporary counters showed the egress chain sees the SSID's traffic and drops only multicast. The table loads again after an agent restart.
 - Observed (lab Jio, 2026-12-10): with mode 7 (IGMP, mDNS, Others) on PpskTest, the Mac on the LAN announced an mDNS service. In 14 seconds 23 mDNS packets went out on the 5 GHz interface of an unfiltered SSID and 1 on PpskTest's. An iPhone on PpskTest still listed the Mac for Screen Mirroring. iPhones can also find a Mac over AWDL, Apple's direct Wi-Fi link, which does not pass through the AP, so this does not show the filter failed (Inferred).
-- Not tested: discovery from a client on the SSID with a device that has no direct link, IPv6 with ND filtered, clients reaching each other with `ap_isolate`, the channel limit under real load, and the exception group on the AP. See [SSID multicast phone test](#ssid-multicast-phone-test).
+- Validated (home Jio, OpenWrt 25.12, controller 6.3.0.112, 2026-12-20, two phones on a test SSID broadcast from that AP only, 5 GHz). The test device was a network printer in Docker on the wired LAN that announces itself over mDNS (AirPrint):
+  - No filter: both phones listed the printer in the print dialog.
+  - mDNS filtered: neither phone listed it, after rejoining the SSID. The table held the two mDNS drop rules on the SSID's interface only.
+  - The printer's MAC in the exception group: both phones listed it again. The table added an `ether saddr` accept rule before the drops.
+  - ARP-to-Unicast on (`proxy_arp` 1): one phone pinged the other and got replies. The bridge ports had `hairpin_mode` 1, which is likely how they reach each other through the bridge (Inferred).
+  - The switch was turned on for that AP only. Its main SSID then also got `proxy_arp` 1, the controller's default, and its clients stayed connected.
+- Not tested: IGMP filtering with clients, ND filtering (the home LAN gives phones no IPv6 address, so there was nothing to lose), the channel limit under real load. See [SSID multicast phone test](#ssid-multicast-phone-test).
 - Known limits:
   - A MAC group linked before this version (or while the switch was off) arrives only with the next full sync or group change.
   - Unknown: how a real EAP treats the exception group with each protocol, and whether its limit counts all channel use or only Wi-Fi.
@@ -1707,7 +1713,7 @@ Lab, no extra gear (lab controller, lab Jio, lab EAP225): nothing left.
 
 Lab, needs the owner there (a phone, cables or a second AP):
 
-1. [SSID multicast phone test](#ssid-multicast-phone-test): needs a Chromecast or network printer and two phones (est. 45 min).
+1. [SSID multicast phone test](#ssid-multicast-phone-test): mDNS, the exception group and ARP-to-Unicast passed (2026-12-20, home). IGMP and ND are left. ND needs a LAN that gives clients IPv6 (est. 30 min).
 2. [Mesh](#mesh): a second AP and an unplugged uplink. The D-Link M30 can be the second AP: it was forgotten from the home controller on 2026-12-19 and is free for the lab. It also unblocks [Speed test](#speed-test-and-l3-accessibility).
 3. [Other `connRec` records](#other-connrec-records) (a phone that leaves, walks away mid-join, or is on the MAC filter list) Est. 30 min in the lab, then 1 to 2 h to build.
 
@@ -2011,13 +2017,14 @@ What would unblock it (est. 2 to 3 days of research first):
 
 ### SSID multicast phone test
 
-[SSID multicast options](#ssid-multicast-options) were checked on the lab Jio, and with one iPhone for mDNS. An iPhone can find a Mac without the AP, so step 1 needs a device that only uses the network, such as a Chromecast or a network printer. Unblock: such a device, two phones on the lab SSID and the lab controller (est. 45 min).
+Done on 2026-12-20 at home (see [SSID multicast options](#ssid-multicast-options)): mDNS filtering, the exception group and ARP-to-Unicast work with two phones and a network printer.
 
-1. On PpskTest, set filtering to mDNS only. Expect discovery of the Chromecast or printer to fail from a phone on PpskTest and work again with filtering off.
-2. Add one phone's MAC to the exception group. Expect that phone's mDNS to reach the other phone.
-3. With ARP-to-Unicast on (`ap_isolate`), ping one phone from the other: expect replies.
-4. Filter ND: expect the phone to lose its IPv6 address, as the UI warns. Then turn ND off.
-5. Put PpskTest back: IPv6 on, 100 %, ARP off, filtering off, no group.
+Left:
+
+1. IGMP filtering: a phone app that joins a multicast group (for example a DLNA or IPTV player). Expect its stream to stop with IGMP filtered.
+2. ND filtering: needs a LAN that gives clients an IPv6 address. Expect the phone to lose it, as the UI warns. Then turn ND off.
+
+Unblock: a LAN that gives clients IPv6. Whether the lab does is Unknown (est. 30 min).
 
 ### Speed test and L3 accessibility
 
