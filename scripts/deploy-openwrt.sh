@@ -531,13 +531,16 @@ cd "$REMOTE_DIR" 2>/dev/null || exit 0
 m=$(sed -n 's/^OMADA_DEVICE_MODEL=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
 # The match uses the power limits of the Wi-Fi country. A freshly reset AP
 # has none yet (00), so read its radios under the country the agent will set
-# and put the old one back, as the setup wizard does.
+# and put the old one back, as the setup wizard does. An AP that already has
+# another country may be serving clients: leave its radios alone and say
+# nothing rather than a model that may be wrong.
 want=$(sed -n 's/^OMADA_WIFI_COUNTRY=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"' " | tr 'a-z' 'A-Z')
 cur=$(iw reg get 2>/dev/null | sed -n 's/^country \([A-Z0-9]*\):.*/\1/p' | head -n 1)
 case "$m" in
     (""|auto|AUTO|Auto)
         bands=$(sed -n 's/^OMADA_RADIO_BANDS=//p' .env 2>/dev/null | tail -n 1 | tr -d "\"'")
         if [ -n "$want" ] && [ "$want" != "$cur" ]; then
+            case "$cur" in (""|00) ;; (*) exit 0 ;; esac
             iw reg set "$want" 2>/dev/null || exit 0
             sleep 2
             radios=$(iw list 2>/dev/null)
