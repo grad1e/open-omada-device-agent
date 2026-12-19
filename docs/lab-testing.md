@@ -81,34 +81,6 @@ Some features act on one AP because of another: Lock to AP, roaming, mesh.
 Testing them needs a second real AP that reports to the same lab controller.
 Say in the PR when a test needed one and you did not have it.
 
-## When a reset AP does not show as Pending
-
-An AP waiting to be adopted finds the controller with broadcasts (UDP port
-29810). Some home routers do not pass broadcasts from their LAN ports to
-their Wi-Fi clients. A controller on such a Wi-Fi network then never sees
-the AP. Adopted APs are not affected, because they talk to the controller
-directly.
-
-Observed (lab, Controller 6.3.0.112 in Docker on a Mac, 2026-12-17): the
-Mac was on the parent router's Wi-Fi. After a Forget, a real EAP225 and a
-Jio with the agent both sent discovery every 5 to 10 s. The broadcasts left
-their LAN ports, but the controller saw neither AP. ARP broadcasts were lost
-the same way. With the Mac cabled to a LAN port, both showed as Pending at
-once.
-
-To adopt:
-
-1. Cable the controller's computer to the same LAN as the AP, for example
-   into a free LAN port of an adopted AP.
-2. Or, on an AP with the agent, point discovery at the controller until the
-   next reboot. The value is the controller's IPv4 address in hex
-   (`c000020a` is 192.0.2.10):
-
-   ```sh
-   mkdir -p /tmp/open-omada-agent
-   echo c000020a > /tmp/open-omada-agent/dhcp-option-138
-   ```
-
 ## Read a real EAP's messages
 
 A real EAP encrypts its ECSP messages, so a packet capture does not show them.
