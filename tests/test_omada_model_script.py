@@ -38,7 +38,7 @@ def _model_line_snippet() -> str:
     return match.group(1)
 
 
-def _run_snippet(tmp_path: Path, env_lines: str) -> str:
+def _run_snippet(tmp_path: Path, env_lines: str, country: str = "00") -> str:
     remote = tmp_path / "agent"
     (remote / "scripts").mkdir(parents=True)
     (remote / "scripts" / "omada_model.py").symlink_to(SCRIPT)
@@ -50,7 +50,7 @@ def _run_snippet(tmp_path: Path, env_lines: str) -> str:
     iw.write_text(
         "#!/bin/sh\n"
         f'echo "$*" >> "{tmp_path}/iw-calls"\n'
-        'if [ "$1 $2" = "reg get" ]; then printf "global\\ncountry DE: DFS-ETSI\\n"; exit 0; fi\n'
+        f'if [ "$1 $2" = "reg get" ]; then printf "global\\ncountry {country}: DFS-UNSET\\n"; exit 0; fi\n'
         'if [ "$1" = reg ]; then exit 0; fi\n'
         f"cat '{IW_LIST}'\n"
     )
@@ -76,7 +76,16 @@ def test_deploy_shows_a_model_set_in_the_env(tmp_path):
 
 def test_deploy_shows_the_model_when_the_country_is_already_set(tmp_path):
     env = "OMADA_DEVICE_MODEL=auto\nOMADA_RADIO_BANDS=2g,5g\nOMADA_WIFI_COUNTRY=de\n"
-    assert _run_snippet(tmp_path, env) == "EAP683 UR\n"
+    assert _run_snippet(tmp_path, env, country="DE") == "EAP683 UR\n"
+    assert "reg set" not in (tmp_path / "iw-calls").read_text()
+
+
+def test_deploy_leaves_a_running_ap_with_another_country_alone(tmp_path):
+    # Switching the country of an AP that serves clients can drop them or
+    # restart a DFS wait, so the line says nothing instead.
+    env = "OMADA_DEVICE_MODEL=auto\nOMADA_RADIO_BANDS=2g,5g\nOMADA_WIFI_COUNTRY=IN\n"
+    assert _run_snippet(tmp_path, env, country="DE") == ""
+    assert "reg set" not in (tmp_path / "iw-calls").read_text()
 
 
 def test_deploy_reads_the_radios_under_the_country_the_agent_will_set(tmp_path):
@@ -86,4 +95,4 @@ def test_deploy_reads_the_radios_under_the_country_the_agent_will_set(tmp_path):
     env = "OMADA_DEVICE_MODEL=auto\nOMADA_RADIO_BANDS=2g,5g\nOMADA_WIFI_COUNTRY=IN\n"
     assert _run_snippet(tmp_path, env) == "EAP683 UR\n"
     calls = (tmp_path / "iw-calls").read_text().splitlines()
-    assert calls == ["reg get", "reg set IN", "list", "reg set DE"]
+    assert calls == ["reg get", "reg set IN", "list", "reg set 00"]
