@@ -1326,7 +1326,7 @@ Non-Stick Roaming is applied by the agent itself and needs hostapd with 802.11v 
 - When Band Steering is off, usteer is stopped and its `enabled` option is 0. A running usteer changes the AP even with every policy off: it adds 802.11k/v to the beacons, delays probes and associations up to 100 ms, and replaces hostapd's neighbour list.
   - Right after usteer is installed, the agent stops it until the controller turns Band Steering on (Validated: lab).
 - Validated: lab, 6.3.0.112, OpenWrt 25.12, `wpad-mbedtls` and `usteer` 2025.10.04. Each save reached the AP and `ubus call usteer get_config` showed the new values. Everything off stopped `usteerd`. No controller `ERROR` lines.
-- Unknown: how clients react, and whether a real EAP uses the ping-pong thresholds or reports roaming data (`roamingInform` 2.0 in the template; not advertised).
+- Unknown: how clients react, and what a real EAP does with the ping-pong thresholds beyond reporting a bouncing client (see [Ping-Pong Suppression](#ping-pong-suppression)), or whether it reports roaming data (`roamingInform` 2.0 in the template; not advertised).
 
 ### EAP ACL
 
@@ -2172,7 +2172,7 @@ Closed (2026-12-13): nothing to build.
 Why it is parked:
 
 - The controller sends `nonPingpangRoaming` 1 and `pingpangParameter`, a set of 15 thresholds (for example `unstableConnectCntTh` 4 for the UI's "events within 5 minutes"). The agent logs it and changes nothing (see [Site roaming settings](#site-roaming-settings-wireless-features)).
-- What an EAP does when a client bounces between APs is Unknown. TP-Link says it is for clients that keep moving between two neighbouring APs, and that it steadies them where the signals overlap weakly ([Omada roaming guide](https://support.omadanetworks.com/en/document/13229/)). A TP-Link forum post adds that it may stop a client from joining some APs, and may change an AP's transmit power on its own ([forum topic 811506](https://community.tp-link.com/en/business/forum/topic/811506)). It needs Fast Roaming on, and controller 5.15.24 or later.
+- An EAP650 reports a bouncing client to the controller (Observed, below). What an EAP does to the client is Unknown. TP-Link says it is for clients that keep moving between two neighbouring APs, and that it steadies them where the signals overlap weakly ([Omada roaming guide](https://support.omadanetworks.com/en/document/13229/)). A TP-Link forum post adds that it may stop a client from joining some APs, and may change an AP's transmit power on its own ([forum topic 811506](https://community.tp-link.com/en/business/forum/topic/811506)). It needs Fast Roaming on, and controller 5.15.24 or later.
 - OpenWrt has nothing built in for it, so the agent would have to do it itself. That is a guess at EAP behaviour (Inferred) until a real EAP is watched.
 - Observed (home, three Jios on OpenWrt 25.12, gateway controller 6.3.14.2, 2026-12-08 20:11 to 2026-12-09 12:36 IST, agent logs sent to a syslog server): one client joined and left the three Jios again and again. On one Jio it joined at 21:52:54, 21:53:05, 21:53:46 and 21:54:17, and it joined a second Jio at 21:54:10. That is the pattern this setting targets. The same client also ignored every Non-Stick request.
 - The real EAPs on the same site sent only traffic flow lines to the syslog server, with no roam or join events, so their logs do not show what an EAP does here.
@@ -2206,12 +2206,30 @@ What would unblock it:
    - It sent no new record. Its only `roamRec` was one in the slow round: `succCnt` 0, `failCnt` 1 for the Android phone. Its channel and transmit power did not change. The controller logged no Ping-Pong event.
    - Not seen: whether the EAP225 marked the phones at all. A mark may only change something this test did not look at, such as steering. This EAP225's firmware may also ignore the setting (Unknown).
    - The test was not clean: the Jio's own Non-Stick asked the phones to roam at -76 to -86 dBm, and some moves followed those requests.
-3. Build: only if a real EAP is seen doing something. The EAP225 did nothing visible, so copying an EAP is not possible yet. An agent-only option (Inferred, not EAP behaviour): count each client's joins per AP from hostapd events, and stop Non-Stick and band steering from moving a client that passes the thresholds, so the agent does not add to the bouncing. About half a day, with unit tests using a fake hostapd. Next real data: the same walk with the EAP650 at home.
-4. Lab check (30 min): the bouncing phone settles on one AP, and the agent logs why.
-5. Before building, a home walk with the EAP650 (decided 2026-12-09), on a lab controller:
+3. Done (home, passive, 2026-12-26): a real EAP does report bouncing clients. See "What an EAP650 reports" below.
+4. Capture what the controller sends back (2 to 3 h, lab, two APs running the agent). It has not been seen on the wire. TP-Link describes the setting as being for moves between two neighbouring APs, so have both APs send `unstableConnectEventList` for the same client and read any SET that follows. At home only one AP reported each time, and the controller sent nothing back.
+5. Build, once that SET is known: report the event from the Jio, and apply what the controller asks for. Until then, copying an EAP fully is not possible. An agent-only option (Inferred, not EAP behaviour): count each client's joins per AP from hostapd events, and stop Non-Stick and band steering from moving a client that passes the thresholds, so the agent does not add to the bouncing. About half a day, with unit tests using a fake hostapd.
+6. Lab check (30 min): the bouncing phone settles on one AP, and the agent logs why.
+7. Still useful, a home walk with the EAP650 (decided 2026-12-09), on a lab controller:
    - APs in different rooms, Ping-Pong on with the threshold at 4, 20 to 30 s per room, 5 or more round trips in 5 minutes, phone screen on. Turn Non-Stick off for a clean run.
    - Jio side: `logread` AP-STA-CONNECTED and AP-STA-DISCONNECTED lines and the Non-Stick lines.
    - EAP650 side: the controller's debug log (`READ: ecsp message`). Client MACs are hashed in `clients` and `connRec`, so read the `connRec` stage codes (`0x1`, `0x2`, `0x5` ending in `01` is a join that worked, `0x60010007` is a leave) and `roamRec`, which has the plain MAC.
+
+What an EAP650 reports (Observed: home, EAP650 v1.0 firmware 1.3.13, controller 6.4.0.53, Ping-Pong on with the threshold at 4, controller logs from 2026-12-15 to 2026-12-26 with a gap from 2026-12-20 to 2026-12-22):
+
+- The INFORM's `roaming` object can carry `unstableConnectEventList`. It was sent twice in that time, by the same EAP650 and for the same phone:
+
+  ```json
+  {"unstableConnectEventList": [{"staMac": "02-AA-BB-CC-DD-01", "count": 1, "rid": 1, "rssi": 24, "bssid": "02-AA-BB-CC-DD-02", "ssid": "example", "realTimestamp": 1798122366306, "deviceTimestamp": 1061033207}]}
+  ```
+
+- `realTimestamp` is in milliseconds. `rssi` was 15 and 24, so it is a positive number like SNR, not dBm (Inferred). `rid` 1 is 5 GHz.
+- Both times the phone's traffic on the EAP650 stopped, it joined a Jio 7 and 5 s later, and the event was stamped 3 and 5 s after that join. That fits `assocTransTimeTh` (10 s).
+- Both times the phone had joined that Jio 4 or 5 times in the 5 minutes before the event. In the 15 minutes after the second event it kept moving, but never 4 times in 5 minutes, and no event followed. That fits `unstableConnectCntTh` 4 (Inferred, from two events).
+- The EAP650 did not lock the phone out. Its traffic was on the EAP650 again 52 and 41 s after the events.
+- The controller sent no Ping-Pong SET after either event, only the usual `topo` and `pat` updates.
+- The other EAP650 and the EAP225-Outdoor sent no such event. The Jios never do, because the agent does not report it.
+- Not known: which SET the controller sends when it acts, and what an EAP does with it.
 
 ### AI Roaming
 
